@@ -5,6 +5,8 @@ use ts_rs::TS;
 pub enum CoreError {
     #[error("{0} already contains a universe")]
     AlreadyExists(String),
+    #[error("{0} is a universe's own folder; choose the folder that holds your universes")]
+    InsideUniverse(String),
     #[error("{0} already exists and is not empty; choose another name")]
     FolderNotEmpty(String),
     #[error("'{0}' can't be used as a folder name; use letters or numbers")]
@@ -33,6 +35,7 @@ impl CoreError {
     fn kind(&self) -> &'static str {
         match self {
             Self::AlreadyExists(_) => "AlreadyExists",
+            Self::InsideUniverse(_) => "InsideUniverse",
             Self::FolderNotEmpty(_) => "FolderNotEmpty",
             Self::InvalidName(_) => "InvalidName",
             Self::NotAUniverse(_) => "NotAUniverse",

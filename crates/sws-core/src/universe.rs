@@ -72,6 +72,9 @@ impl Universe {
         name: &str,
         sink: &dyn EventSink,
     ) -> Result<Self, CoreError> {
+        if parent.join(DB_FILE).exists() {
+            return Err(CoreError::InsideUniverse(parent.display().to_string()));
+        }
         let dir = parent.join(folder_name(name)?);
         if dir.join(DB_FILE).exists() {
             return Err(CoreError::AlreadyExists(dir.display().to_string()));
@@ -87,11 +90,31 @@ impl Universe {
         if db.exists() {
             return Err(CoreError::AlreadyExists(dir.display().to_string()));
         }
-        std::fs::create_dir_all(dir.join("assets"))?;
-        let conn = Connection::open(&db)?;
+        let dir_existed = dir.exists();
+        std::fs::create_dir_all(dir)?;
+        match Self::initialise(dir, &db, name) {
+            Ok(conn) => Self::finish_open(dir, conn, sink),
+            Err(e) => {
+                // Leave nothing half-made behind: a stray universe.sqlite would block both Create and Open.
+                for suffix in ["", "-wal", "-shm", "-journal"] {
+                    let _ = std::fs::remove_file(dir.join(format!("{DB_FILE}{suffix}")));
+                }
+                let _ = std::fs::remove_dir(dir.join("assets"));
+                if !dir_existed {
+                    let _ = std::fs::remove_dir(dir);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Creates the database (schema + identity in one transaction) and the assets folder.
+    fn initialise(dir: &Path, db: &Path, name: &str) -> Result<Connection, CoreError> {
+        let mut conn = Connection::open(db)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.execute_batch(include_str!("../migrations/0001_init.sql"))?;
-        conn.execute(
+        let tx = conn.transaction()?;
+        tx.execute_batch(include_str!("../migrations/0001_init.sql"))?;
+        tx.execute(
             "INSERT INTO universe_meta(key, value) VALUES
                ('id', ?1), ('name', ?2), ('schema_version', ?3),
                ('created_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
@@ -101,7 +124,9 @@ impl Universe {
                 SCHEMA_VERSION.to_string(),
             ),
         )?;
-        Self::finish_open(dir, conn, sink)
+        tx.commit()?;
+        std::fs::create_dir(dir.join("assets"))?;
+        Ok(conn)
     }
 
     pub fn open_with(dir: &Path, sink: &dyn EventSink) -> Result<Self, CoreError> {

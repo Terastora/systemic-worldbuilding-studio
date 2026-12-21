@@ -160,3 +160,34 @@ fn create_in_refuses_existing_universe_and_nonempty_folder() {
         1
     );
 }
+
+#[test]
+fn create_in_refuses_a_folder_that_is_itself_a_universe() {
+    let tmp = tempfile::tempdir().unwrap();
+    let world = tmp.path().join("World");
+    Universe::create(&world, "Vena").unwrap();
+    assert!(matches!(
+        Universe::create_in(&world, "Other"),
+        Err(CoreError::InsideUniverse(_))
+    ));
+    assert!(!world.join("Other").exists());
+}
+
+#[test]
+fn failed_create_leaves_no_half_universe() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("assets"),
+        "a file, so assets/ cannot be created",
+    )
+    .unwrap();
+    assert!(matches!(
+        Universe::create(tmp.path(), NAME),
+        Err(CoreError::Io(_))
+    ));
+    let left: Vec<_> = std::fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, vec![std::ffi::OsString::from("assets")]);
+}
