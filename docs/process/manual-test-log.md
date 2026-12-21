@@ -67,3 +67,12 @@ Switching (open B while A is open) has no UI path yet besides close then open. T
 | 6 | H | Switch back to Canon | **Not run**: the owner was using the mouse. Covered by `switching_timeline_reloads_the_sidebar` |
 
 Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px overlap). Fixed in CSS after this run; **not re-checked in the app**. Expanding a category and the filter box were not driven by hand (background clicks cannot reach the sidebar rows); covered by `expanding_a_category_lists_its_entries` and `filter_narrows_the_sidebar_entries`.
+
+**Build I** = release build of `976d0f1` (category pages, review fixes, back/forward, clickable universe cards, hideable details panel).
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 7 | I | Open "Vael Demo" | Pass: Overview fills the width without a details panel; created date, format and folder shown as a small line on the page; Back and Forward greyed out |
+| 8 | I | Click the "3 Characters" card | Pass: a Characters tab opens; the sidebar expands Characters; the details panel shows "3 entries in this timeline" with a "Hide details panel" button; Back becomes available |
+| 9 | I | Back | Pass: returns to the Overview; Forward becomes available |
+| 10 | I | Clicking a universe card (not its Open button), hiding the panel, Alt+arrows and mouse side buttons | **Not run** (background automation cannot click the card body or send those inputs). Covered by `clicking_a_universe_card_opens_it_but_its_other_buttons_do_not`, `the_details_panel_can_be_hidden_and_the_choice_is_remembered`, `alt_arrows_and_mouse_side_buttons_navigate` |
