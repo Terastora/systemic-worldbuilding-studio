@@ -27,3 +27,16 @@ The agent drove the window through Windows accessibility automation. Builds: **A
 Rows 3–6 have not been repeated on build C. The paths they exercise (`Universe::open`, the path guard) did not change, and automated tests cover them.
 
 Not tested by hand: installing either installer, Linux and macOS (CI builds only), screen readers.
+
+## 2026-12-22: universe management (issue #7), Windows 11 Pro 10.0.26300
+
+**Build F** = release build of `209c3f3`, driven in the background through accessibility automation. Test universes went in a scratch folder. The type and entity used to check the duplicate were added directly with SQLite, because entity types have no UI yet (#8).
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | F | First start with no recent list | Pass: "No recent universes yet…" |
+| 2 | F | Create "Vael" (blank) | Pass: opens; status and header show Vael; "Close universe" offered |
+| 3 | F | Close universe | Pass: back to the list; status "No universe open"; Vael listed with Open, Duplicate, Archive, Remove from list |
+| 4 | F | Duplicate Vael | Pass: "Vael (copy)" listed. On disk: new universe id, entity `e-ilse` and the entity type kept. Found: the original's "last opened" time was also bumped; fixed in the next commit (no longer re-touched), not re-run by hand |
+| 5 | F | Create from template (the "Start from" dropdown) | **Not run.** Background automation cannot operate the dropdown. Covered by `template_copies_structure_not_entries` and `create_blank_or_from_a_template` |
+| 6 | F | Archive, Show archived, Unarchive, Remove from list | **Not run.** The owner brought the window to the front, which pauses background automation. Covered by `archive_is_a_flag_in_the_universe_and_deletes_nothing`, `summaries_flag_archived_and_unavailable_universes`, `forget_removes_only_the_list_entry` and the UI tests `row_actions_call_the_backend` and `archived_rows_offer_unarchive` |

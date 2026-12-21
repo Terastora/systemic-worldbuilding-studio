@@ -122,7 +122,6 @@ fn close_universe(app: AppHandle, state: State<AppState>) {
 fn duplicate_universe(state: State<AppState>, path: String) -> Result<UniverseInfo, CoreError> {
     let copy = state.with_universe(&path, |u| Ok(u.duplicate()?.info()))?;
     state.remember(&copy.path)?;
-    state.remember(&path)?; // keep the original on top
     Ok(copy)
 }
 
