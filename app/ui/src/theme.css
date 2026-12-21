@@ -276,6 +276,16 @@ small,
   grid-template-rows: 46px minmax(0, 1fr);
   grid-template-areas: "top top top" "side centre details";
 }
+.workspace.no-details {
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-areas: "top top" "side centre";
+}
+.facts {
+  margin-top: 2.5rem;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .topbar {
   grid-area: top;
   display: flex;

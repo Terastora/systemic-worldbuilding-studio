@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type Category,
@@ -34,6 +34,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const active = history[pos].id;
   const [entry, setEntry] = useState<Entry | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  // The details panel can be hidden; the choice is kept in local storage (never leaves the machine).
+  const [showDetails, setShowDetails] = useState(() => localStorage.getItem("sws.details") !== "hidden");
+  const toggleDetails = () =>
+    setShowDetails((v) => {
+      localStorage.setItem("sws.details", v ? "hidden" : "shown");
+      return !v;
+    });
   const fail = (err: unknown) => setError(errorMessage(err));
 
   useEffect(() => {
@@ -136,7 +143,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
   return (
-    <div className="workspace">
+    <div className={`workspace${active !== OVERVIEW && showDetails ? "" : " no-details"}`}>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
@@ -170,6 +177,17 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             ))}
           </select>
         </label>
+        {active !== OVERVIEW && (
+          <button
+            type="button"
+            className="ghost icon"
+            aria-label={showDetails ? "Hide details panel" : "Show details panel"}
+            title={showDetails ? "Hide details panel" : "Show details panel"}
+            onClick={toggleDetails}
+          >
+            {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
+          </button>
+        )}
         <ThemeButton />
         <button type="button" className="ghost" onClick={onClose}>
           <LogOut size={15} aria-hidden="true" /> Close universe
@@ -249,10 +267,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         </div>
       </main>
 
+      {active !== OVERVIEW && showDetails && (
       <aside className="details" aria-label="Details">
-        {active === OVERVIEW ? (
-          <UniverseDetails universe={universe} />
-        ) : activeCategory ? (
+        {activeCategory ? (
           <>
             <div className="side-heading">Type</div>
             <p className="side-empty">
@@ -263,6 +280,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           entry && <Infobox entry={entry} onOpen={open} />
         )}
       </aside>
+      )}
     </div>
   );
 }
@@ -313,6 +331,10 @@ function Overview({
           </>
         )
       )}
+      <p className="facts">
+        Created {universe.created_at.slice(0, 10)} · Format version {universe.schema_version} ·{" "}
+        <span className="path">{universe.path}</span>
+      </p>
     </article>
   );
 }
@@ -408,28 +430,6 @@ function Infobox({ entry, onOpen }: { entry: Entry; onOpen: (e: EntrySummary) =>
           ))}
         </ul>
       )}
-    </>
-  );
-}
-
-function UniverseDetails({ universe }: { universe: UniverseInfo }) {
-  return (
-    <>
-      <div className="side-heading">Universe</div>
-      <dl className="infobox">
-        <div>
-          <dt>Created</dt>
-          <dd>{universe.created_at.slice(0, 10)}</dd>
-        </div>
-        <div>
-          <dt>Folder</dt>
-          <dd className="path">{universe.path}</dd>
-        </div>
-        <div>
-          <dt>Format</dt>
-          <dd>Version {universe.schema_version}</dd>
-        </div>
-      </dl>
     </>
   );
 }

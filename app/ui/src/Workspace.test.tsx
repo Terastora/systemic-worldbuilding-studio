@@ -51,6 +51,7 @@ beforeEach(() => {
     ],
     place: [{ id: "salt", name: "Saltmarch", summary: "A drowned kingdom" }],
   };
+  localStorage.clear();
   invoke.mockReset();
   invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
     const answers: Record<string, unknown> = {
@@ -250,4 +251,26 @@ test("alt_arrows_and_mouse_side_buttons_navigate", async () => {
   expect(h1()).toBe("Vael");
   fireEvent.mouseUp(window, { button: 4 });
   expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
+});
+
+test("the_overview_has_no_details_panel_and_lists_universe_facts_on_the_page", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await within(sidebar()).findByRole("button", { name: "Characters 2" });
+  expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+  expect(screen.getByRole("article").textContent).toContain("F:/Worlds/Vael");
+});
+
+test("the_details_panel_can_be_hidden_and_the_choice_is_remembered", async () => {
+  const first = render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("complementary", { name: "Details" });
+  fireEvent.click(screen.getByRole("button", { name: "Hide details panel" }));
+  expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+  first.unmount();
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  expect(screen.queryByRole("complementary", { name: "Details" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
+  expect(screen.getByRole("complementary", { name: "Details" })).toBeTruthy();
 });
