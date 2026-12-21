@@ -18,8 +18,7 @@ fn create_then_open_roundtrips() {
     let dir = tmp.path().join("u");
     let created = Universe::create(&dir, NAME).unwrap().info();
     assert_eq!(created.name, NAME);
-    assert_eq!(created.schema_version, 1);
-    assert_eq!(SCHEMA_VERSION, 1);
+    assert_eq!(created.schema_version, SCHEMA_VERSION);
     assert!(dir.join("assets").is_dir());
     assert_eq!(Universe::open(&dir).unwrap().info(), created);
 }
@@ -61,16 +60,14 @@ fn newer_schema_refused() {
     rusqlite::Connection::open(&db)
         .unwrap()
         .execute(
-            "UPDATE universe_meta SET value = '2' WHERE key = 'schema_version'",
-            [],
+            "UPDATE universe_meta SET value = ?1 WHERE key = 'schema_version'",
+            [(SCHEMA_VERSION + 1).to_string()],
         )
         .unwrap();
     let before = std::fs::metadata(&db).unwrap().modified().unwrap();
     match Universe::open(tmp.path()) {
-        Err(CoreError::UnsupportedSchema {
-            found: 2,
-            supported: 1,
-        }) => {}
+        Err(CoreError::UnsupportedSchema { found, supported })
+            if found == SCHEMA_VERSION + 1 && supported == SCHEMA_VERSION => {}
         other => panic!("expected UnsupportedSchema, got {other:?}"),
     }
     assert_eq!(std::fs::metadata(&db).unwrap().modified().unwrap(), before);

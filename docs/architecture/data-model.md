@@ -91,7 +91,7 @@ erDiagram
 
 ## Tables
 
-### Core (in the spike)
+### Core (in the spike; production: migration `0002_core_schema.sql`, issue #6)
 - **`universe_meta`**: format version, universe id, name, default calendar, app versions.
 - **`canon_status`**: key, label, `counts_as_fact`, `builtin`.
 - **`timeline`**: `kind` (canon/alternate), `parent_id`, `diverges_at`. Alternates must have a divergence point; parent and divergence are immutable, so cycles cannot form.
@@ -148,7 +148,9 @@ erDiagram
 
 ## Schema evolution
 
-Type schemas are versioned. Each `entity_version` records the `schema_version` it satisfies. A schema change is a **declarative migration** (add, rename or remove a field; change its type with a conversion; split or merge enum values; move a field to a parent or child type). It is previewed with counts and samples, applied in one transaction after an automatic backup, and recorded in the revision log.
+**Database format (implemented, #6).** The per-universe database carries `universe_meta.schema_version`. Migrations are numbered SQL files embedded in `sws-core`, forward-only, one transaction per step. Opening an older universe first copies it to `backups/pre-migration-v<old>-<UTC time>.sqlite` (`VACUUM INTO`); a newer version is refused untouched. Version 2 adds the core tables above plus `dates_meta` (the author's entered date form) on `entity_version`, `relationship` and `assertion`. Timeline resolution lives in one function (`sws-core` `resolve`), and query-plan tests at 10k entities / 100k relationships fail on any full scan, any sweep through a timeline index, or any AUTOMATIC index on a stored table; the in-query timeline chain (a few rows) may use one, and the whole-timeline listing may scan its own table because its answer is that table.
+
+**Type schemas.** Type schemas are versioned. Each `entity_version` records the `schema_version` it satisfies. A schema change is a **declarative migration** (add, rename or remove a field; change its type with a conversion; split or merge enum values; move a field to a parent or child type). It is previewed with counts and samples, applied in one transaction after an automatic backup, and recorded in the revision log.
 
 A field rename or removal must update **everything keyed by field key**:
 - `entity_version.attributes` of the type and of every child type that inherits the field
