@@ -45,3 +45,20 @@ fn no_network_or_shell_crates() {
         );
     }
 }
+
+#[test]
+fn webview_background_networking_is_off() {
+    let conf = json("tauri.conf.json");
+    let args = conf["app"]["windows"][0]["additionalBrowserArgs"].as_str().unwrap_or("");
+    for flag in [
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--no-pings",
+        // Tauri's own defaults, which setting additionalBrowserArgs replaces:
+        "msWebOOUI",
+        "msPdfOOUI",
+        "msSmartScreenProtection",
+    ] {
+        assert!(args.contains(flag), "additionalBrowserArgs is missing {flag}: {args:?}");
+    }
+}

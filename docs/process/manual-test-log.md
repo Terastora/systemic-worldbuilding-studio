@@ -4,7 +4,7 @@ Runs in the real application, recorded with date, build and OS. Evidence level: 
 
 ## 2026-12-21: walking skeleton (issue #5), Windows 11 Pro 10.0.26300
 
-The agent drove the window through Windows accessibility automation. Builds: **A** = dev build of `ee47f42` (Create wrote straight into the typed folder; superseded). **B** = release build of `658313d` (Create makes a named subfolder). **C** = release build of the fix commit that follows `658313d` (nesting guard, clean-up on failed create). Test universes went in a scratch folder. Row 2 used the owner's existing `World` universe only to check that it is refused, and it was not modified.
+The agent drove the window through Windows accessibility automation. Builds: **A** = dev build of `ee47f42` (Create wrote straight into the typed folder; superseded). **B** = release build of `658313d` (Create makes a named subfolder). **C** = release build of `b237c89` (nesting guard, clean-up on failed create). **D** = C plus WebView2 background-network flags. **E** = D plus light/dark themes. Test universes went in a scratch folder. Row 2 used the owner's existing `World` universe only to check that it is refused, and it was not modified.
 
 | # | Build | Step | Result |
 |---|---|---|---|
@@ -18,7 +18,11 @@ The agent drove the window through Windows accessibility automation. Builds: **A
 | 8 | B | Create the same name again | Refused ("… already contains a universe") |
 | 9 | C | Create with the folder set to a universe's own folder (`…\Vael First Age`) | Refused ("… is a universe's own folder; choose the folder that holds your universes"); no `Nested` folder created |
 | 10 | B, C | Installers produced locally | `.msi` and NSIS `-setup.exe` |
-| 11 | — | **Networking disabled** (airplane mode, switched by the owner) | **Not yet run.** Pending the owner |
+| 11 | B | Network capture: every TCP/UDP endpoint of the app's process tree, sampled every 0.5 s for 80 s while creating and opening a universe | `sws-app.exe` opened **no** connections. Its WebView2 processes opened 5 HTTPS connections to 2 Microsoft address ranges (runtime background services) |
+| 12 | D | Same capture with `--disable-background-networking`, `--disable-component-update`, `--no-pings` and related flags (app idle; the window was in front, so not driven) | `sws-app.exe`: none. WebView2 main process: **1** HTTPS connection to Microsoft (2603:1046::/32). Not removable by launch flags (KI-015) |
+| 13 | — | Networking actually disabled | **Not run.** The owner declined to turn off networking. Offline operation is supported by row 11 (our code makes no network calls; the UI is served from the app bundle) but not proven by a run |
+| 14 | E | App starts in dark mode with a "Light mode" button | Pass |
+| 15 | E | Switching to light mode, and the choice surviving a restart | Not clicked by hand (window was in front). Automated test `toggle_switches_and_is_remembered` |
 
 Rows 3–6 have not been repeated on build C. The paths they exercise (`Universe::open`, the path guard) did not change, and automated tests cover them.
 

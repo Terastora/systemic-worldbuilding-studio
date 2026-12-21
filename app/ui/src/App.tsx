@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { createUniverse, errorMessage, onCoreEvent, openUniverse } from "./api";
+import { useTheme } from "./theme";
 
 export default function App() {
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [status, setStatus] = useState("No universe open");
   const [error, setError] = useState<string | null>(null);
+  const [theme, toggleTheme] = useTheme();
 
   // Status is driven only by core events, proving changes reach the UI without polling.
   useEffect(() => {
@@ -21,8 +23,13 @@ export default function App() {
   };
 
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: 640, margin: "2rem auto", padding: "0 1rem" }}>
-      <h1>Systemic Worldbuilding Studio</h1>
+    <main style={{ maxWidth: 640, margin: "0 auto", padding: "2rem 1rem" }}>
+      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+        <h1>Systemic Worldbuilding Studio</h1>
+        <button type="button" onClick={toggleTheme}>
+          {theme === "dark" ? "Light mode" : "Dark mode"}
+        </button>
+      </header>
       <form onSubmit={(e) => e.preventDefault()} style={{ display: "grid", gap: "0.75rem" }}>
         <label>
           Folder
@@ -42,7 +49,7 @@ export default function App() {
         </div>
       </form>
       <p role="status">{status}</p>
-      {error && <p role="alert" style={{ color: "#b00020" }}>{error}</p>}
+      {error && <p role="alert">{error}</p>}
     </main>
   );
 }

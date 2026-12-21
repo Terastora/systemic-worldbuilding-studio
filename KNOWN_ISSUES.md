@@ -15,6 +15,7 @@ Open limitations of the project in its current state. Each entry: id, descriptio
 | KI-010 | "Ends with participant" (end anchors) is designed but not implemented: in the spike, as-of queries treat a blank end as unbounded; validation skips blank ends on must-exist types | A dead ruler with a blank reign end would show as ruling after death in as-of views | M3 (data-model.md, "End anchors") | Open |
 | KI-011 | Full-text index holds every timeline version, including tombstones | Search must filter by timeline | M1 search issue | Open |
 | KI-012 | Folder is typed as a path; there is no folder picker yet | Awkward for long paths | Workspace basics issue (M1) | Open |
-| KI-013 | Offline run (airplane mode) not yet done by hand | Issue #5's offline criterion is unproven by manual run | Owner run, this PR | Open |
+| KI-013 | Offline run with networking disabled not done (owner declined to switch networking off) | Issue #5's offline criterion is supported by a network capture, not proven by a run | Revisit when convenient | Open |
+| KI-015 | The WebView2 runtime opens one HTTPS connection to Microsoft even with background-networking flags; our code opens none | Not "zero network" at the OS level; the app does not depend on it | Investigate WebView2 policies (e.g. group policy, a fixed-version runtime) in a later milestone | Open |
 | KI-014 | Installer build on Windows fails if the checkout and %TEMP% are on different drives (a Tauri bundler move) | Local builds only; CI unaffected | Workaround in README | Open |
 | KI-006 | The spike is Python; production core is proposed in Rust | Spike code is not reusable | Intentional: stack-neutral evidence; delete/archive after M1 | Accepted |

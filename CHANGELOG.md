@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 ## [Unreleased]
 
 ### Added (M1)
-- Walking skeleton (#5): `sws-core` (universe create/open, schema guard, change events), the `sws` CLI, and a Tauri 2 + React app with typed IPC (ts-rs) and minimal capabilities. Create puts each universe in its own folder named after it. CI builds installers on Windows, Linux and macOS.
+- Walking skeleton (#5): `sws-core` (universe create/open, schema guard, change events), the `sws` CLI, and a Tauri 2 + React app with typed IPC (ts-rs) and minimal capabilities. Create puts each universe in its own folder named after it. CI builds installers on Windows, Linux and macOS. Light and dark themes (dark by default, choice remembered). WebView2 background networking disabled where launch flags allow.
 
 ### Changed
 - ADR-0001 to ADR-0014 accepted after owner approval of D1–D19 (#4).
