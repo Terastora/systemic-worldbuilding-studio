@@ -1,0 +1,150 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Category } from "./bindings/Category";
+import type { Entry } from "./bindings/Entry";
+import type { EntrySummary } from "./bindings/EntrySummary";
+import type { TimelineInfo } from "./bindings/TimelineInfo";
+import type { UniverseInfo } from "./bindings/UniverseInfo";
+import Workspace from "./Workspace";
+
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+
+const vael: UniverseInfo = {
+  id: "u1",
+  name: "Vael",
+  path: "F:/Worlds/Vael",
+  schema_version: 2,
+  created_at: "2026-12-21T00:00:00Z",
+  archived: false,
+};
+const timelines: TimelineInfo[] = [
+  { id: "canon", name: "Canon", parent_id: null },
+  { id: "alt", name: "Ilse never rules", parent_id: "canon" },
+];
+const ilse: Entry = {
+  id: "ilse",
+  type_id: "person",
+  type_name: "Characters",
+  name: "Ilse Varn",
+  summary: "Queen of Saltmarch",
+  body_md: "Rose to power after the Drowned Year.",
+  canon_status: "canon",
+  canon_label: "Canon",
+  attributes: '{"title": "Queen"}',
+  dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}',
+  linked_from: [{ id: "salt", name: "Saltmarch", summary: "" }],
+};
+const salt: Entry = { ...ilse, id: "salt", type_id: "place", type_name: "Places", name: "Saltmarch", summary: "A drowned kingdom", body_md: "", attributes: "{}", dates_meta: "{}", linked_from: [] };
+
+let categories: Category[] = [];
+let entries: Record<string, EntrySummary[]> = {};
+beforeEach(() => {
+  categories = [
+    { type_id: "person", key: "person", name: "Characters", count: 2 },
+    { type_id: "place", key: "place", name: "Places", count: 1 },
+  ];
+  entries = {
+    person: [
+      { id: "ilse", name: "Ilse Varn", summary: "Queen of Saltmarch" },
+      { id: "oren", name: "Oren the Elder", summary: "" },
+    ],
+    place: [{ id: "salt", name: "Saltmarch", summary: "A drowned kingdom" }],
+  };
+  invoke.mockReset();
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
+    const answers: Record<string, unknown> = {
+      list_timelines: timelines,
+      list_categories: args?.timeline === "alt" ? [{ ...categories[0], count: 1 }, categories[1]] : categories,
+      list_entries: entries[args?.typeId] ?? [],
+      get_entry: { ilse, salt }[args?.id as "ilse" | "salt"] ?? null,
+    };
+    return Promise.resolve(answers[cmd]);
+  });
+});
+afterEach(cleanup);
+
+const sidebar = () => screen.getByRole("navigation", { name: "Encyclopedia" });
+const openEntry = async (category: string, entry: string) => {
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: new RegExp(`^${category}`) }));
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: entry }));
+};
+
+test("sidebar_lists_categories_with_counts_in_canon", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  expect(await within(sidebar()).findByRole("button", { name: "Characters 2" })).toBeTruthy();
+  expect(within(sidebar()).getByRole("button", { name: "Places 1" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("list_categories", { timeline: "canon" });
+});
+
+test("expanding_a_category_lists_its_entries", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "Characters 2" }));
+  expect(await within(sidebar()).findByRole("button", { name: "Oren the Elder" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("list_entries", { timeline: "canon", typeId: "person" });
+});
+
+test("opening_an_entry_shows_its_article_and_infobox", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  const article = await screen.findByRole("article");
+  expect(within(article).getByRole("heading", { level: 1 }).textContent).toBe("Ilse Varn");
+  expect(within(article).getByText(/Characters/)).toBeTruthy();
+  expect(within(article).getByText("Canon")).toBeTruthy();
+  expect(within(article).getByText("Rose to power after the Drowned Year.")).toBeTruthy();
+  const details = screen.getByRole("complementary", { name: "Details" });
+  expect(within(details).getByText("389 AF")).toBeTruthy();
+  expect(within(details).getByText("438 AF")).toBeTruthy();
+  expect(within(details).getByText("Queen")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("get_entry", { timeline: "canon", id: "ilse" });
+});
+
+test("linked_from_opens_the_linking_entry_in_a_new_tab", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  const details = await screen.findByRole("complementary", { name: "Details" });
+  fireEvent.click(await within(details).findByRole("button", { name: "Saltmarch" }));
+  expect((await screen.findByRole("heading", { level: 1, name: "Saltmarch" })).textContent).toBe("Saltmarch");
+  const tabs = screen.getByRole("tablist");
+  expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Ilse Varn", "Saltmarch"]);
+});
+
+test("tabs_switch_and_close", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Vael");
+  fireEvent.click(screen.getByRole("button", { name: "Close Ilse Varn" }));
+  expect(screen.queryByRole("tab", { name: "Ilse Varn" })).toBeNull();
+});
+
+test("switching_timeline_reloads_the_sidebar", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await within(sidebar()).findByRole("button", { name: "Characters 2" });
+  fireEvent.change(await screen.findByLabelText("Timeline"), { target: { value: "alt" } });
+  expect(await within(sidebar()).findByRole("button", { name: "Characters 1" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("list_categories", { timeline: "alt" });
+});
+
+test("filter_narrows_the_sidebar_entries", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "Characters 2" }));
+  await within(sidebar()).findByRole("button", { name: "Oren the Elder" });
+  fireEvent.change(screen.getByLabelText("Filter entries"), { target: { value: "ilse" } });
+  expect(within(sidebar()).queryByRole("button", { name: "Oren the Elder" })).toBeNull();
+  expect(within(sidebar()).getByRole("button", { name: "Ilse Varn" })).toBeTruthy();
+});
+
+test("an_empty_universe_invites_the_first_type", async () => {
+  categories = [];
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  expect(await screen.findByText(/No entity types yet/)).toBeTruthy();
+});
+
+test("close_button_calls_onClose", async () => {
+  const onClose = vi.fn();
+  render(<Workspace universe={vael} onClose={onClose} />);
+  fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
+  expect(onClose).toHaveBeenCalled();
+});

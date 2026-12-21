@@ -1,0 +1,301 @@
+import { ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  type Category,
+  type Entry,
+  type EntrySummary,
+  errorMessage,
+  getEntry,
+  listCategories,
+  listEntries,
+  listTimelines,
+  type TimelineInfo,
+  type UniverseInfo,
+} from "./api";
+import ThemeButton from "./ThemeButton";
+
+type Tab = { id: string; name: string };
+const OVERVIEW = "overview";
+
+/** The open universe (direction C): sidebar by category, tabbed articles, details panel. Read-only until #8/#9. */
+export default function Workspace({ universe, onClose }: { universe: UniverseInfo; onClose: () => void }) {
+  const [timelines, setTimelines] = useState<TimelineInfo[]>([]);
+  const [timeline, setTimeline] = useState("canon");
+  const [categories, setCategories] = useState<Category[] | null>(null);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
+  const [filter, setFilter] = useState("");
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [active, setActive] = useState(OVERVIEW);
+  const [entry, setEntry] = useState<Entry | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const fail = (err: unknown) => setError(errorMessage(err));
+
+  useEffect(() => {
+    listTimelines().then(setTimelines).catch(fail);
+  }, [universe.id]);
+
+  // Everything shown is resolved in the selected timeline, so a switch reloads it all.
+  useEffect(() => {
+    setCategories(null);
+    listCategories(timeline).then(setCategories).catch(fail);
+    setEntries({});
+  }, [universe.id, timeline]);
+
+  useEffect(() => {
+    for (const typeId of expanded) {
+      if (entries[typeId]) continue;
+      listEntries(timeline, typeId)
+        .then((list) => setEntries((e) => ({ ...e, [typeId]: list })))
+        .catch(fail);
+    }
+  }, [expanded, entries, timeline]);
+
+  useEffect(() => {
+    setEntry(undefined);
+    if (active === OVERVIEW) return;
+    let live = true;
+    getEntry(timeline, active)
+      .then((e) => live && setEntry(e))
+      .catch(fail);
+    return () => {
+      live = false;
+    };
+  }, [active, timeline]);
+
+  const toggle = (typeId: string) =>
+    setExpanded((x) => (x.includes(typeId) ? x.filter((t) => t !== typeId) : [...x, typeId]));
+  const open = (e: { id: string; name: string }) => {
+    setTabs((t) => (t.some((x) => x.id === e.id) ? t : [...t, { id: e.id, name: e.name }]));
+    setActive(e.id);
+  };
+  const closeTab = (id: string) => {
+    setTabs((t) => t.filter((x) => x.id !== id));
+    if (active === id) setActive(OVERVIEW);
+  };
+  const needle = filter.trim().toLowerCase();
+  const visible = (list: EntrySummary[]) => (needle ? list.filter((e) => e.name.toLowerCase().includes(needle)) : list);
+  const activeTabName = tabs.find((t) => t.id === active)?.name;
+
+  return (
+    <div className="workspace">
+      <header className="topbar">
+        <span className="brand">{universe.name}</span>
+        <label className="search">
+          <Search size={15} aria-hidden="true" />
+          <input aria-label="Filter entries" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </label>
+        <span className="spacer" />
+        <label className="timeline">
+          <History size={15} aria-hidden="true" />
+          <span className="sr-only">Timeline</span>
+          <select aria-label="Timeline" value={timeline} onChange={(e) => setTimeline(e.target.value)}>
+            {(timelines.length ? timelines : [{ id: "canon", name: "Canon", parent_id: null }]).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ThemeButton />
+        <button type="button" className="ghost" onClick={onClose}>
+          <LogOut size={15} aria-hidden="true" /> Close universe
+        </button>
+      </header>
+
+      <nav className="sidebar" aria-label="Encyclopedia">
+        <div className="side-heading">Encyclopedia</div>
+        {categories?.length === 0 && <p className="side-empty">No types yet</p>}
+        <ul className="tree">
+          {categories?.map((c) => {
+            const isOpen = expanded.includes(c.type_id);
+            return (
+              <li key={c.type_id}>
+                <button type="button" className="tree-item" aria-expanded={isOpen} onClick={() => toggle(c.type_id)}>
+                  {isOpen ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                  <span className="grow">{c.name}</span> <span className="count">{c.count}</span>
+                </button>
+                {isOpen && (
+                  <ul className="tree">
+                    {visible(entries[c.type_id] ?? []).map((e) => (
+                      <li key={e.id}>
+                        <button
+                          type="button"
+                          className={`tree-item leaf${active === e.id ? " selected" : ""}`}
+                          onClick={() => open(e)}
+                        >
+                          {e.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="side-heading">Tools</div>
+        <ul className="tree tools">
+          <li><History size={14} aria-hidden="true" /> Timeline <small>later</small></li>
+          <li><MapIcon size={14} aria-hidden="true" /> Maps <small>later</small></li>
+          <li><Network size={14} aria-hidden="true" /> Graph <small>later</small></li>
+        </ul>
+      </nav>
+
+      <main className="centre">
+        <div className="tabs" role="tablist" aria-label="Open pages">
+          {[{ id: OVERVIEW, name: "Overview" }, ...tabs].map((t) => (
+            <div key={t.id} className={`tab${active === t.id ? " active" : ""}`}>
+              <button type="button" role="tab" aria-selected={active === t.id} onClick={() => setActive(t.id)}>
+                {t.name}
+              </button>
+              {t.id !== OVERVIEW && (
+                <button type="button" className="tab-close" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.id)}>
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {error && <p role="alert" className="banner">{error}</p>}
+        <div className="page">
+          {active === OVERVIEW ? (
+            <Overview universe={universe} categories={categories} />
+          ) : entry === null ? (
+            <p className="muted">{activeTabName} isn't part of this timeline.</p>
+          ) : entry ? (
+            <Article entry={entry} />
+          ) : null}
+        </div>
+      </main>
+
+      <aside className="details" aria-label="Details">
+        {active === OVERVIEW ? <UniverseDetails universe={universe} /> : entry && <Infobox entry={entry} onOpen={open} />}
+      </aside>
+    </div>
+  );
+}
+
+function Overview({ universe, categories }: { universe: UniverseInfo; categories: Category[] | null }) {
+  const total = categories?.reduce((n, c) => n + c.count, 0) ?? 0;
+  return (
+    <article>
+      <h1 className="title">{universe.name}</h1>
+      <p className="subtitle">Universe overview</p>
+      {categories?.length === 0 ? (
+        <div className="empty">
+          <p className="empty-title">No entity types yet</p>
+          <p>
+            Types are the kinds of things your world has: characters, places, factions, or whatever it needs. Defining types
+            and writing entries comes next.
+          </p>
+        </div>
+      ) : (
+        categories && (
+          <>
+            <p>
+              {total} {total === 1 ? "entry" : "entries"} across {categories.length} {categories.length === 1 ? "type" : "types"}.
+            </p>
+            <ul className="stat-grid">
+              {categories.map((c) => (
+                <li key={c.type_id}>
+                  <span className="stat">{c.count}</span>
+                  <span className="muted">{c.name}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      )}
+    </article>
+  );
+}
+
+function Article({ entry }: { entry: Entry }) {
+  const paragraphs = entry.body_md.split(/\n\s*\n/).filter((p) => p.trim());
+  return (
+    <article>
+      <h1 className="title">{entry.name}</h1>
+      <p className="subtitle">
+        {entry.type_name} · <span className="tag">{entry.canon_label}</span>
+      </p>
+      {entry.summary && <p className="lede">{entry.summary}</p>}
+      {paragraphs.map((p, i) => (
+        <p key={i}>{p}</p>
+      ))}
+      {!entry.summary && paragraphs.length === 0 && <p className="muted">Nothing written yet.</p>}
+    </article>
+  );
+}
+
+/** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
+function parse(json: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(json);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
+function Infobox({ entry, onOpen }: { entry: Entry; onOpen: (e: EntrySummary) => void }) {
+  const dates = parse(entry.dates_meta) as Record<string, { entered?: string } | undefined>;
+  const rows: [string, string][] = [
+    ...(dates.from?.entered ? [["From", dates.from.entered] as [string, string]] : []),
+    ...(dates.to?.entered ? [["To", dates.to.entered] as [string, string]] : []),
+    ...Object.entries(parse(entry.attributes)).map(([k, v]) => [k, show(v)] as [string, string]),
+  ];
+  return (
+    <>
+      <div className="side-heading">{entry.type_name}</div>
+      {rows.length > 0 && (
+        <dl className="infobox">
+          {rows.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div className="side-heading">Linked from</div>
+      {entry.linked_from.length === 0 ? (
+        <p className="side-empty">Nothing links here yet</p>
+      ) : (
+        <ul className="tree">
+          {entry.linked_from.map((l) => (
+            <li key={l.id}>
+              <button type="button" className="tree-item leaf link" onClick={() => onOpen(l)}>
+                {l.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function UniverseDetails({ universe }: { universe: UniverseInfo }) {
+  return (
+    <>
+      <div className="side-heading">Universe</div>
+      <dl className="infobox">
+        <div>
+          <dt>Created</dt>
+          <dd>{universe.created_at.slice(0, 10)}</dd>
+        </div>
+        <div>
+          <dt>Folder</dt>
+          <dd className="path">{universe.path}</dd>
+        </div>
+        <div>
+          <dt>Format</dt>
+          <dd>Version {universe.schema_version}</dd>
+        </div>
+      </dl>
+    </>
+  );
+}

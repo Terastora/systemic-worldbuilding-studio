@@ -32,7 +32,9 @@ beforeEach(() => {
   coreListener = undefined;
   listed = [row(info("Vael")), gone];
   invoke.mockReset();
-  invoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "list_universes" ? listed : undefined));
+  invoke.mockImplementation((cmd: string) =>
+    Promise.resolve(cmd === "list_universes" ? listed : cmd.startsWith("list_") ? [] : undefined),
+  );
 });
 afterEach(cleanup);
 
