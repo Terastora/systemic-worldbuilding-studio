@@ -148,3 +148,27 @@ test("core_refusals_are_shown", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
   expect((await screen.findByRole("alert")).textContent).toContain("already used");
 });
+
+test("the_review_scrolls_into_view", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  render(<TypeEditor {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
+  await screen.findByRole("dialog");
+  await vi.waitFor(() => expect(scroll).toHaveBeenCalled());
+});
+
+test("the_preview_keeps_a_renamed_fields_value_and_reloads_after_apply", async () => {
+  render(<TypeEditor {...props} />);
+  const preview = await screen.findByRole("complementary", { name: "Preview" });
+  await within(preview).findByText("Queen");
+  fireEvent.click(within(fieldList()).getByRole("button", { name: "Title" }));
+  fireEvent.change(screen.getByLabelText("Key"), { target: { value: "rank" } });
+  expect(within(preview).getByText("Queen")).toBeTruthy();
+  const entryLoads = () => invoke.mock.calls.filter((c) => c[0] === "get_entry").length;
+  const before = entryLoads();
+  fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Apply" }));
+  await vi.waitFor(() => expect(entryLoads()).toBeGreaterThan(before));
+});

@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   applyTypeChange,
   type Category,
@@ -74,6 +74,10 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const [sample, setSample] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
   const fail = (err: unknown) => setError(errorMessage(err));
+  const reviewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (review) reviewRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [review]);
 
   const load = (t: TypeInfo) => {
     setInfo(t);
@@ -83,6 +87,10 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   };
   useEffect(() => {
     getType(typeId).then(load).catch(fail);
+  }, [typeId]);
+  // The preview's sample entry; reloaded after each applied change, since keys may have moved.
+  const version = info?.schema_version;
+  useEffect(() => {
     listEntries(timeline, typeId)
       .then((list) => (list?.[0] ? getEntry(timeline, list[0].id) : null))
       .then((e) => {
@@ -93,7 +101,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
         }
       })
       .catch(() => {});
-  }, [typeId, timeline]);
+  }, [typeId, timeline, version]);
 
   if (!info) return error ? <p role="alert" className="banner">{error}</p> : null;
 
@@ -359,7 +367,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
             {[...info.inherited.map((i) => i.field), ...draft].map((f) => (
               <div key={f.id}>
                 <dt>{f.label}</dt>
-                <dd>{show(sample[f.key])}</dd>
+                <dd>{show(sample[saved.get(f.id)?.key ?? f.key])}</dd>
               </div>
             ))}
           </dl>
@@ -376,7 +384,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
       </div>
 
       {review && (
-        <div role="dialog" aria-label="Review changes" className="review">
+        <div role="dialog" aria-label="Review changes" className="review" ref={reviewRef}>
           <p className="empty-title">These changes will be applied</p>
           <ul>
             {review.map((op, i) => (
