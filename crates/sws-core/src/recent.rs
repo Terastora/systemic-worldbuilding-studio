@@ -46,6 +46,18 @@ impl RecentList {
         }
     }
 
+    /// Like `load`, but a damaged file is moved aside to `<file>.damaged` and an empty list is used: the
+    /// list only holds paths, so losing it must never block creating or opening a universe.
+    pub fn load_or_recover(file: &Path) -> Self {
+        match Self::load(file) {
+            Ok(list) => list,
+            Err(_) => {
+                let _ = std::fs::rename(file, PathBuf::from(format!("{}.damaged", file.display())));
+                Self::default()
+            }
+        }
+    }
+
     /// Written to a temporary file and renamed, so a crash never leaves half a list.
     pub fn save(&self, file: &Path) -> Result<(), CoreError> {
         if let Some(dir) = file.parent() {

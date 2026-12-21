@@ -22,6 +22,9 @@ fn populated(parent: &Path, name: &str) -> Universe {
             "PRAGMA foreign_keys = ON;
              INSERT INTO entity_type(id, key, name) VALUES ('t-person', 'person', 'Person');
              INSERT INTO entity_type(id, key, name, parent_type_id) VALUES ('t-ruler', 'ruler', 'Ruler', 't-person');
+             -- a parent stored after its child, so copying in storage order needs deferred FK checks
+             INSERT INTO entity_type(id, key, name) VALUES ('t-being', 'being', 'Being');
+             UPDATE entity_type SET parent_type_id = 't-being' WHERE id = 't-person';
              INSERT INTO relationship_type(id, key, forward_label, inverse_label) VALUES ('rt-rules', 'rules', 'rules', 'ruled by');
              INSERT INTO canon_status(key, label, counts_as_fact) VALUES ('apocryphal', 'Apocryphal', 0);
              UPDATE canon_status SET label = 'Accepted' WHERE key = 'canon';
@@ -85,7 +88,22 @@ fn template_copies_structure_not_entries() {
         .info();
     let dir = Path::new(&t.path).to_path_buf();
     assert_ne!(t.id, a.info().id);
-    assert_eq!(count(&dir, "SELECT count(*) FROM entity_type"), 2);
+    assert_eq!(count(&dir, "SELECT count(*) FROM entity_type"), 3);
+    assert_eq!(
+        count(
+            &dir,
+            "SELECT count(*) FROM entity_type WHERE parent_type_id = 't-being'"
+        ),
+        1
+    );
+    // Built-in statuses are merged, not deleted and re-inserted: history shows one insert each.
+    assert_eq!(
+        count(
+            &dir,
+            "SELECT count(*) FROM revision WHERE record_kind = 'canon_status' AND record_key = 'draft'"
+        ),
+        1
+    );
     assert_eq!(
         count(
             &dir,
@@ -186,4 +204,20 @@ fn close_reports_which_universe_closed() {
         *sink.0.lock().unwrap(),
         vec![CoreEvent::UniverseClosed { id }]
     );
+}
+
+#[test]
+fn a_newer_template_is_refused_as_newer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = Universe::create_in(tmp.path(), "Future").unwrap().info();
+    db(Path::new(&a.path))
+        .execute(
+            "UPDATE universe_meta SET value = '999' WHERE key = 'schema_version'",
+            [],
+        )
+        .unwrap();
+    match Universe::create_in_from(tmp.path(), "Child", Path::new(&a.path)) {
+        Err(sws_core::CoreError::UnsupportedSchema { found: 999, .. }) => {}
+        other => panic!("expected UnsupportedSchema, got {other:?}"),
+    }
 }

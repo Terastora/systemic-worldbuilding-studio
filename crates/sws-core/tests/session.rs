@@ -1,0 +1,146 @@
+//! Issue #7 review: the app's session logic (open, switch, list, actions from the list) lives in core so it
+//! is tested; the Tauri layer only passes arguments through.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+use sws_core::{CoreError, CoreEvent, EventSink, Session, Universe};
+
+#[derive(Default)]
+struct Recorder(Mutex<Vec<String>>);
+impl EventSink for Recorder {
+    fn emit(&self, e: CoreEvent) {
+        let line = match e {
+            CoreEvent::UniverseOpened(i) => format!("opened {}", i.name),
+            CoreEvent::UniverseClosed { id } => format!("closed {id}"),
+        };
+        self.0.lock().unwrap().push(line);
+    }
+}
+
+fn setup() -> (tempfile::TempDir, Session) {
+    let tmp = tempfile::tempdir().unwrap();
+    let session = Session::new(tmp.path().join("config").join("recent.json"));
+    (tmp, session)
+}
+
+fn path(info: &sws_core::UniverseInfo) -> PathBuf {
+    PathBuf::from(&info.path)
+}
+
+#[test]
+fn switching_opens_the_next_then_closes_and_releases_the_previous() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = Universe::create_in(tmp.path(), "Ash").unwrap().info();
+    let b = Universe::create_in(tmp.path(), "Brine").unwrap().info();
+    s.open(&path(&a), &sink).unwrap();
+    s.open(&path(&b), &sink).unwrap();
+    assert_eq!(
+        *sink.0.lock().unwrap(),
+        ["opened Ash", "opened Brine", &format!("closed {}", a.id)]
+    );
+    assert_eq!(s.current().unwrap().id, b.id);
+    // On Windows an open database file blocks renaming its folder: this proves Ash was released.
+    std::fs::rename(path(&a), tmp.path().join("Ash moved")).unwrap();
+    let names: Vec<String> = s
+        .list(false)
+        .iter()
+        .filter_map(|u| u.info.as_ref().map(|i| i.name.clone()))
+        .collect();
+    assert_eq!(
+        names,
+        ["Brine"],
+        "newest first; the moved folder is listed as unavailable"
+    );
+}
+
+#[test]
+fn reopening_the_open_universe_keeps_it_open() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = Universe::create_in(tmp.path(), "Ash").unwrap().info();
+    s.open(&path(&a), &sink).unwrap();
+    s.open(&path(&a), &sink).unwrap();
+    assert_eq!(*sink.0.lock().unwrap(), ["opened Ash", "opened Ash"]);
+    assert!(s.current().is_some());
+}
+
+#[test]
+fn a_damaged_recent_list_is_set_aside_not_fatal() {
+    let (tmp, mut s) = setup();
+    let file = tmp.path().join("config").join("recent.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{ truncated").unwrap();
+    assert!(s.list(false).is_empty());
+    let a = s
+        .create(tmp.path(), "Ash", None, &Recorder::default())
+        .unwrap();
+    assert_eq!(s.list(false).len(), 1, "create succeeded and is listed");
+    assert_eq!(a.name, "Ash");
+    assert_eq!(
+        std::fs::read_to_string(file.with_extension("json.damaged")).unwrap(),
+        "{ truncated"
+    );
+}
+
+#[test]
+fn actions_on_the_open_universe_use_its_handle() {
+    let (tmp, mut s) = setup();
+    let a = s
+        .create(tmp.path(), "Ash", None, &Recorder::default())
+        .unwrap();
+    s.set_archived(&path(&a), true).unwrap();
+    assert!(s.current().unwrap().archived);
+    let copy = s.duplicate(&path(&a)).unwrap();
+    assert_eq!(copy.name, "Ash (copy)");
+    assert_eq!(s.current().unwrap().id, a.id, "duplicating does not switch");
+    assert_eq!(s.list(true).len(), 2);
+}
+
+#[test]
+fn create_from_a_template_opens_and_lists_it() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = s.create(tmp.path(), "Ash", None, &sink).unwrap();
+    let b = s
+        .create(tmp.path(), "Brine", Some(&path(&a)), &sink)
+        .unwrap();
+    assert_eq!(s.current().unwrap().id, b.id);
+    assert_eq!(
+        sink.0.lock().unwrap().last().unwrap(),
+        &format!("closed {}", a.id)
+    );
+}
+
+/// A universe as the walking-skeleton build wrote it (schema version 1).
+fn v1(dir: &Path) {
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    Connection::open(dir.join("universe.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE universe_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+             INSERT INTO universe_meta VALUES ('id', 'old'), ('name', 'Old'), ('schema_version', '1'),
+               ('created_at', '2026-12-21T00:00:00Z');",
+        )
+        .unwrap();
+}
+
+#[test]
+fn list_actions_refuse_an_older_universe_instead_of_upgrading_it() {
+    let (tmp, mut s) = setup();
+    let old = tmp.path().join("Old");
+    v1(&old);
+    for result in [
+        s.set_archived(&old, true).map(|_| ()),
+        s.duplicate(&old).map(|_| ()),
+    ] {
+        match result {
+            Err(CoreError::NeedsUpgrade { found: 1, .. }) => {}
+            other => panic!("expected NeedsUpgrade, got {other:?}"),
+        }
+    }
+    assert!(!old.join("backups").exists(), "nothing was migrated");
+    assert!(!tmp.path().join("Old (copy)").exists());
+}

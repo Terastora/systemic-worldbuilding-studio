@@ -56,13 +56,13 @@ test("show_archived_asks_for_archived_universes", async () => {
 test("row_actions_call_the_backend", async () => {
   render(<App />);
   const vael = await rowOf("Vael");
-  fireEvent.click(within(vael).getByRole("button", { name: "Open" }));
+  fireEvent.click(within(vael).getByRole("button", { name: "Open Vael" }));
   expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/Worlds/Vael" });
-  fireEvent.click(within(vael).getByRole("button", { name: "Duplicate" }));
+  fireEvent.click(within(vael).getByRole("button", { name: "Duplicate Vael" }));
   expect(invoke).toHaveBeenCalledWith("duplicate_universe", { path: "F:/Worlds/Vael" });
-  fireEvent.click(within(vael).getByRole("button", { name: "Archive" }));
+  fireEvent.click(within(vael).getByRole("button", { name: "Archive Vael" }));
   expect(invoke).toHaveBeenCalledWith("set_archived", { path: "F:/Worlds/Vael", archived: true });
-  fireEvent.click(within(vael).getByRole("button", { name: "Remove from list" }));
+  fireEvent.click(within(vael).getByRole("button", { name: "Remove Vael from list" }));
   expect(invoke).toHaveBeenCalledWith("forget_universe", { path: "F:/Worlds/Vael" });
 });
 
@@ -71,7 +71,7 @@ test("archived_rows_offer_unarchive", async () => {
   render(<App />);
   const old = await rowOf("Old");
   expect(within(old).getByText("Archived")).toBeTruthy();
-  fireEvent.click(within(old).getByRole("button", { name: "Unarchive" }));
+  fireEvent.click(within(old).getByRole("button", { name: "Unarchive Old" }));
   expect(invoke).toHaveBeenCalledWith("set_archived", { path: "F:/Worlds/Old", archived: false });
 });
 

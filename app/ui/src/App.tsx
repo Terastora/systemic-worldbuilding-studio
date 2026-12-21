@@ -98,18 +98,22 @@ export default function App() {
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
                     {u.info && (
                       <>
-                        <button type="button" onClick={() => run(() => openUniverse(u.path))}>
+                        <button type="button" aria-label={`Open ${u.info.name}`} onClick={() => run(() => openUniverse(u.path))}>
                           Open
                         </button>
-                        <button type="button" onClick={() => run(() => duplicateUniverse(u.path))}>
+                        <button type="button" aria-label={`Duplicate ${u.info.name}`} onClick={() => run(() => duplicateUniverse(u.path))}>
                           Duplicate
                         </button>
-                        <button type="button" onClick={() => run(() => setArchived(u.path, !u.info!.archived))}>
+                        <button
+                          type="button"
+                          aria-label={`${u.info.archived ? "Unarchive" : "Archive"} ${u.info.name}`}
+                          onClick={() => run(() => setArchived(u.path, !u.info!.archived))}
+                        >
                           {u.info.archived ? "Unarchive" : "Archive"}
                         </button>
                       </>
                     )}
-                    <button type="button" onClick={() => run(() => forgetUniverse(u.path))}>
+                    <button type="button" aria-label={`Remove ${u.info?.name ?? u.path} from list`} onClick={() => run(() => forgetUniverse(u.path))}>
                       Remove from list
                     </button>
                   </div>

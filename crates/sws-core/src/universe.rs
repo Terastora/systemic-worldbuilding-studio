@@ -137,6 +137,16 @@ impl Universe {
     }
 
     pub fn open_with(dir: &Path, sink: &dyn EventSink) -> Result<Self, CoreError> {
+        Self::open_inner(dir, sink, true)
+    }
+
+    /// Opens without ever upgrading: an older universe is refused (`NeedsUpgrade`). For quick actions
+    /// from the universe list, which must not migrate a universe the author did not open.
+    pub fn open_current(dir: &Path) -> Result<Self, CoreError> {
+        Self::open_inner(dir, &NoopSink, false)
+    }
+
+    fn open_inner(dir: &Path, sink: &dyn EventSink, upgrade: bool) -> Result<Self, CoreError> {
         let db = dir.join(DB_FILE);
         if !db.is_file() {
             return Err(CoreError::NotAUniverse(dir.display().to_string()));
@@ -146,6 +156,12 @@ impl Universe {
         let version = schema_version(&conn)?;
         if version > SCHEMA_VERSION {
             return Err(CoreError::UnsupportedSchema {
+                found: version,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        if version < SCHEMA_VERSION && !upgrade {
+            return Err(CoreError::NeedsUpgrade {
                 found: version,
                 supported: SCHEMA_VERSION,
             });
@@ -168,7 +184,8 @@ impl Universe {
         self.info.clone()
     }
 
-    /// Reads a universe's identity without writing anything: no migration, no backup. For lists.
+    /// Reads a universe's identity without changing its data: no migration, no backup. For lists.
+    /// (SQLite may still create its `-shm`/`-wal` side files for a WAL database.)
     pub fn peek(dir: &Path) -> Result<UniverseInfo, CoreError> {
         let db = dir.join(DB_FILE);
         if !db.is_file() {
@@ -246,11 +263,17 @@ impl Universe {
     /// types, canon statuses), never its entries. The template is only read.
     pub fn create_in_from(parent: &Path, name: &str, template: &Path) -> Result<Self, CoreError> {
         let tpl = Self::peek(template)?;
-        if tpl.schema_version != SCHEMA_VERSION {
-            return Err(CoreError::Db(format!(
-                "the template '{}' uses an older format (v{}); open it once to upgrade it, then try again",
-                tpl.name, tpl.schema_version
-            )));
+        if tpl.schema_version > SCHEMA_VERSION {
+            return Err(CoreError::UnsupportedSchema {
+                found: tpl.schema_version,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        if tpl.schema_version < SCHEMA_VERSION {
+            return Err(CoreError::NeedsUpgrade {
+                found: tpl.schema_version,
+                supported: SCHEMA_VERSION,
+            });
         }
         let dir = parent.join(folder_name(name)?);
         let dir_existed = dir.exists();
@@ -272,8 +295,10 @@ impl Universe {
             let tx = self.conn.transaction()?;
             tx.execute_batch(
                 "PRAGMA defer_foreign_keys = ON;
-                 INSERT OR REPLACE INTO canon_status(key, label, counts_as_fact, builtin)
-                   SELECT key, label, counts_as_fact, builtin FROM tpl.canon_status;
+                 INSERT INTO canon_status(key, label, counts_as_fact, builtin)
+                   SELECT key, label, counts_as_fact, builtin FROM tpl.canon_status WHERE true
+                   ON CONFLICT(key) DO UPDATE SET label = excluded.label,
+                     counts_as_fact = excluded.counts_as_fact, builtin = excluded.builtin;
                  INSERT INTO entity_type(id, key, name, parent_type_id, schema_json, schema_version, builtin)
                    SELECT id, key, name, parent_type_id, schema_json, schema_version, builtin FROM tpl.entity_type;
                  INSERT INTO relationship_type(id, key, forward_label, inverse_label, directed, acyclic,
