@@ -1,0 +1,163 @@
+//! Read-only workspace queries for the app shell: categories, entries, one entry, timelines. Every query
+//! resolves records in the chosen timeline through `resolve`, the one place that decides visibility.
+
+use rusqlite::{OptionalExtension, named_params};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::resolve::{Fact, resolved};
+use crate::{CoreError, Universe};
+
+/// An entity type with how many entries are visible in the timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Category {
+    pub type_id: String,
+    pub key: String,
+    pub name: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EntrySummary {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+}
+
+/// One entry as it stands in a timeline. `attributes` and `dates_meta` are JSON text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Entry {
+    pub id: String,
+    pub type_id: String,
+    pub type_name: String,
+    pub name: String,
+    pub summary: String,
+    pub body_md: String,
+    pub canon_status: String,
+    pub canon_label: String,
+    pub attributes: String,
+    pub dates_meta: String,
+    pub linked_from: Vec<EntrySummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TimelineInfo {
+    pub id: String,
+    pub name: String,
+    pub parent_id: Option<String>,
+}
+
+/// Archived entries stay in the database but are left out of the workspace lists.
+/// (A key lookup per row, not a scan of every entity: guarded by the plan tests.)
+const LIVE: &str =
+    "NOT EXISTS (SELECT 1 FROM entity a WHERE a.id = x.entity_id AND a.archived_at IS NOT NULL)";
+
+impl Universe {
+    pub fn categories(&self, timeline: &str) -> Result<Vec<Category>, CoreError> {
+        let sql = format!(
+            "SELECT t.id, t.key, t.name, count(v.entity_id)
+             FROM entity_type t
+             LEFT JOIN (SELECT x.entity_id, e.type_id FROM ({}) x JOIN entity e ON e.id = x.entity_id) v
+               ON v.type_id = t.id
+             GROUP BY t.id ORDER BY t.name COLLATE NOCASE",
+            resolved(Fact::Entity, LIVE)
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(named_params! {":tl": timeline}, |r| {
+            Ok(Category {
+                type_id: r.get(0)?,
+                key: r.get(1)?,
+                name: r.get(2)?,
+                count: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn entries(&self, timeline: &str, type_id: &str) -> Result<Vec<EntrySummary>, CoreError> {
+        let filter =
+            format!("{LIVE} AND x.entity_id IN (SELECT id FROM entity WHERE type_id = :type)");
+        let sql = format!(
+            "SELECT entity_id, name, summary FROM ({}) ORDER BY name COLLATE NOCASE",
+            resolved(Fact::Entity, &filter)
+        );
+        self.summaries(&sql, named_params! {":tl": timeline, ":type": type_id})
+    }
+
+    pub fn entry(&self, timeline: &str, id: &str) -> Result<Option<Entry>, CoreError> {
+        let sql = format!(
+            "SELECT x.entity_id, e.type_id, t.name, x.name, x.summary, x.body_md, x.canon_status, s.label,
+                    x.attributes, x.dates_meta
+             FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
+             JOIN canon_status s ON s.key = x.canon_status",
+            resolved(Fact::Entity, "x.entity_id = :id")
+        );
+        let entry = self
+            .conn
+            .query_row(&sql, named_params! {":tl": timeline, ":id": id}, |r| {
+                Ok(Entry {
+                    id: r.get(0)?,
+                    type_id: r.get(1)?,
+                    type_name: r.get(2)?,
+                    name: r.get(3)?,
+                    summary: r.get(4)?,
+                    body_md: r.get(5)?,
+                    canon_status: r.get(6)?,
+                    canon_label: r.get(7)?,
+                    attributes: r.get(8)?,
+                    dates_meta: r.get(9)?,
+                    linked_from: Vec::new(),
+                })
+            })
+            .optional()?;
+        let Some(mut entry) = entry else {
+            return Ok(None);
+        };
+        // Only the linker's version resolved in this timeline counts: reference.source_id holds that version's vid.
+        let linking = format!(
+            "{LIVE} AND x.entity_id <> :id AND x.vid IN (
+               SELECT CAST(r.source_id AS INTEGER) FROM reference r WHERE r.source_kind = 'entity_version' AND r.target_id = :id)"
+        );
+        let sql = format!(
+            "SELECT entity_id, name, summary FROM ({}) ORDER BY name COLLATE NOCASE",
+            resolved(Fact::Entity, &linking)
+        );
+        entry.linked_from = self.summaries(&sql, named_params! {":tl": timeline, ":id": id})?;
+        Ok(Some(entry))
+    }
+
+    /// Canon first, then alternates in the order they were made.
+    pub fn timelines(&self) -> Result<Vec<TimelineInfo>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, parent_id FROM timeline ORDER BY kind <> 'canon', rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(TimelineInfo {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                parent_id: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn summaries(
+        &self,
+        sql: &str,
+        params: &[(&str, &dyn rusqlite::ToSql)],
+    ) -> Result<Vec<EntrySummary>, CoreError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |r| {
+            Ok(EntrySummary {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                summary: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}

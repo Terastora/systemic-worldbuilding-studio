@@ -32,7 +32,9 @@ beforeEach(() => {
   coreListener = undefined;
   listed = [row(info("Vael")), gone];
   invoke.mockReset();
-  invoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "list_universes" ? listed : undefined));
+  invoke.mockImplementation((cmd: string) =>
+    Promise.resolve(cmd === "list_universes" ? listed : cmd.startsWith("list_") ? [] : undefined),
+  );
 });
 afterEach(cleanup);
 
@@ -108,4 +110,15 @@ test("shows_core_error", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Open folder" }));
   expect((await screen.findByRole("alert")).textContent).toContain("F:/x is not a universe");
   expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/x" });
+});
+
+test("clicking_a_universe_card_opens_it_but_its_other_buttons_do_not", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByText("Vael"));
+  expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/Worlds/Vael" });
+  invoke.mockClear();
+  fireEvent.click(within(await rowOf("Vael")).getByRole("button", { name: "Archive Vael" }));
+  expect(invoke).not.toHaveBeenCalledWith("open_universe", expect.anything());
+  fireEvent.click(screen.getByText(/Gone is not a universe/));
+  expect(invoke).not.toHaveBeenCalledWith("open_universe", expect.anything());
 });

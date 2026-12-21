@@ -52,3 +52,27 @@ Not tested by hand: installing either installer, Linux and macOS (CI builds only
 | 11 | G | Remove from list | **Not run** (the owner brought the window to the front). Covered by `forget_removes_only_the_list_entry` and `row_actions_call_the_backend` |
 
 Switching (open B while A is open) has no UI path yet besides close then open. The core switch is covered by `switching_opens_the_next_then_closes_and_releases_the_previous`.
+
+## 2026-12-22: app shell, direction C
+
+**Build H** = release build of `d9b2197`. Demo data: a scratch universe "Vael Demo" made with `sws init` in the session scratch folder, seeded by script with four types, seven entries, backlinks and an alternate timeline "Ilse never rules" that tombstones Ilse Varn. The owner's universe was not used.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | H | Start screen | Pass: universe cards with Open, Duplicate, Archive and Remove icon buttons (named per universe in the accessibility tree); New universe and Open folder panels beside them; dark theme |
+| 2 | H | Open "Vael Demo" by folder | Pass: workspace shows the top bar (name, filter, Canon, theme, Close universe), the sidebar (Characters 3, Events 1, Factions 1, Places 2; Tools marked "later"), the Overview (7 entries across 4 types, a count card per type) and the universe details |
+| 3 | H | Open Ilse Varn in a tab | Pass: serif title, "Characters · Canon", summary, two body paragraphs; details show From 389 AF, To 438 AF, Title, House, and Linked from Oren the Elder, Saltmarch, The Drowned Year. (The owner had expanded Characters and opened two tabs by hand; my click switched tabs) |
+| 4 | H | Switch timeline to "Ilse never rules" | Pass: Characters count drops to 2; the Ilse tab says "Ilse Varn isn't part of this timeline." |
+| 5 | H | Light mode, then dark again | Pass: light palette applied across the whole workspace, then dark restored |
+| 6 | H | Switch back to Canon | **Not run**: the owner was using the mouse. Covered by `switching_timeline_reloads_the_sidebar` |
+
+Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px overlap). Fixed in CSS after this run; **not re-checked in the app**. Expanding a category and the filter box were not driven by hand (background clicks cannot reach the sidebar rows); covered by `expanding_a_category_lists_its_entries` and `filter_narrows_the_sidebar_entries`.
+
+**Build I** = release build of `976d0f1` (category pages, review fixes, back/forward, clickable universe cards, hideable details panel).
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 7 | I | Open "Vael Demo" | Pass: Overview fills the width without a details panel; created date, format and folder shown as a small line on the page; Back and Forward greyed out |
+| 8 | I | Click the "3 Characters" card | Pass: a Characters tab opens; the sidebar expands Characters; the details panel shows "3 entries in this timeline" with a "Hide details panel" button; Back becomes available |
+| 9 | I | Back | Pass: returns to the Overview; Forward becomes available |
+| 10 | I | Clicking a universe card (not its Open button), hiding the panel, Alt+arrows and mouse side buttons | **Not run** (background automation cannot click the card body or send those inputs). Covered by `clicking_a_universe_card_opens_it_but_its_other_buttons_do_not`, `the_details_panel_can_be_hidden_and_the_choice_is_remembered`, `alt_arrows_and_mouse_side_buttons_navigate` |

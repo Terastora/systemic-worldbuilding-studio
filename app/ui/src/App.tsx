@@ -1,3 +1,4 @@
+import { Archive, ArchiveRestore, BookOpen, Copy, FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   closeUniverse,
@@ -12,7 +13,8 @@ import {
   type UniverseInfo,
   type UniverseSummary,
 } from "./api";
-import { useTheme } from "./theme";
+import ThemeButton from "./ThemeButton";
+import Workspace from "./Workspace";
 
 export default function App() {
   const [current, setCurrent] = useState<UniverseInfo | null>(null);
@@ -23,7 +25,6 @@ export default function App() {
   const [template, setTemplate] = useState("");
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [theme, toggleTheme] = useTheme();
 
   const refresh = useCallback(() => {
     listUniverses(showArchived)
@@ -53,89 +54,101 @@ export default function App() {
 
   const templates = universes.filter((u) => u.info && !u.info.archived);
 
+  const status = <p role="status" className="sr-only">{current ? `Open: ${current.name} (${current.path})` : "No universe open"}</p>;
+
+  if (current)
+    return (
+      <>
+        {status}
+        <Workspace key={current.id} universe={current} onClose={() => run(closeUniverse)} />
+      </>
+    );
+
   return (
-    <main style={{ maxWidth: 720, margin: "0 auto", padding: "2rem 1rem" }}>
-      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
+    <div className="start">
+      {status}
+      <header className="start-header">
+        <BookOpen size={22} aria-hidden="true" />
         <h1>Systemic Worldbuilding Studio</h1>
-        <button type="button" onClick={toggleTheme}>
-          {theme === "dark" ? "Light mode" : "Dark mode"}
-        </button>
+        <span className="spacer" />
+        <ThemeButton />
       </header>
+      {error && <p role="alert" className="banner">{error}</p>}
 
-      <p role="status">{current ? `Open: ${current.name} (${current.path})` : "No universe open"}</p>
-      {error && <p role="alert">{error}</p>}
-
-      {current ? (
-        <section>
-          <h2>{current.name}</h2>
-          <p>Entities arrive with the encyclopedia work (issues #8 and #9).</p>
-          <button type="button" onClick={() => run(closeUniverse)}>
-            Close universe
-          </button>
-        </section>
-      ) : (
-        <>
-          <section>
-            <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-              <h2>Universes</h2>
-              <label>
-                <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show
-                archived
-              </label>
+      <div className="start-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Your universes</h2>
+            <label className="check">
+              <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
+            </label>
+          </div>
+          {universes.length === 0 && (
+            <div className="empty">
+              <p className="empty-title">Start your first universe</p>
+              <p>Create one here, or open a universe folder you already have.</p>
             </div>
-            {universes.length === 0 && <p>No recent universes yet. Create one below, or open a universe folder.</p>}
-            <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.5rem" }}>
-              {universes.map((u) => (
-                <li key={u.path} className="universe-row">
-                  <div>
-                    <strong>{u.info?.name ?? u.path}</strong> {u.info?.archived && <em>Archived</em>}
-                    <div>
-                      <small>
-                        {u.problem ?? u.path} · last opened {u.last_opened.replace("T", " ").replace("Z", " UTC")}
-                      </small>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem" }}>
-                    {u.info && (
-                      <>
-                        <button type="button" aria-label={`Open ${u.info.name}`} onClick={() => run(() => openUniverse(u.path))}>
-                          Open
-                        </button>
-                        <button type="button" aria-label={`Duplicate ${u.info.name}`} onClick={() => run(() => duplicateUniverse(u.path))}>
-                          Duplicate
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`${u.info.archived ? "Unarchive" : "Archive"} ${u.info.name}`}
-                          onClick={() => run(() => setArchived(u.path, !u.info!.archived))}
-                        >
-                          {u.info.archived ? "Unarchive" : "Archive"}
-                        </button>
-                      </>
-                    )}
-                    <button type="button" aria-label={`Remove ${u.info?.name ?? u.path} from list`} onClick={() => run(() => forgetUniverse(u.path))}>
-                      Remove from list
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+          )}
+          <ul className="universe-list">
+            {universes.map((u) => (
+              // The whole card opens the universe for the mouse; keyboard users have the Open button.
+              <li
+                key={u.path}
+                className={`universe-card${u.info ? " openable" : " unavailable"}`}
+                onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
+              >
+                <div className="universe-main">
+                  <span className="universe-name">{u.info?.name ?? u.path}</span>
+                  {u.info?.archived && <span className="tag">Archived</span>}
+                  <small>{u.problem ?? u.path}</small>
+                  <small>Last opened {u.last_opened.slice(0, 16).replace("T", " ")} UTC</small>
+                </div>
+                <div className="universe-actions" onClick={(e) => e.stopPropagation()}>
+                  {u.info && (
+                    <>
+                      <button type="button" className="primary" aria-label={`Open ${u.info.name}`} onClick={() => run(() => openUniverse(u.path))}>
+                        Open
+                      </button>
+                      <button type="button" className="ghost icon" aria-label={`Duplicate ${u.info.name}`} title="Duplicate" onClick={() => run(() => duplicateUniverse(u.path))}>
+                        <Copy size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost icon"
+                        aria-label={`${u.info.archived ? "Unarchive" : "Archive"} ${u.info.name}`}
+                        title={u.info.archived ? "Unarchive" : "Archive"}
+                        onClick={() => run(() => setArchived(u.path, !u.info!.archived))}
+                      >
+                        {u.info.archived ? <ArchiveRestore size={15} aria-hidden="true" /> : <Archive size={15} aria-hidden="true" />}
+                      </button>
+                    </>
+                  )}
+                  <button type="button" className="ghost icon" aria-label={`Remove ${u.info?.name ?? u.path} from list`} title="Remove from list (the folder is kept)" onClick={() => run(() => forgetUniverse(u.path))}>
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-          <section>
-            <h2>New universe</h2>
-            <form onSubmit={(e) => e.preventDefault()} style={{ display: "grid", gap: "0.75rem" }}>
+        <div className="start-side">
+          <section className="panel">
+            <h2>
+              <Plus size={16} aria-hidden="true" /> New universe
+            </h2>
+            <form onSubmit={(e) => e.preventDefault()} className="form">
               <label>
                 Folder
-                <input value={parent} onChange={(e) => setParent(e.target.value)} placeholder="F:\Worlds" style={{ display: "block", width: "100%" }} />
+                <input value={parent} onChange={(e) => setParent(e.target.value)} placeholder="F:\Worlds" />
               </label>
               <label>
                 Name
-                <input value={name} onChange={(e) => setName(e.target.value)} style={{ display: "block", width: "100%" }} />
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Vael" />
               </label>
               <label>
                 Start from
-                <select value={template} onChange={(e) => setTemplate(e.target.value)} style={{ display: "block", width: "100%" }}>
+                <select value={template} onChange={(e) => setTemplate(e.target.value)}>
                   <option value="">Blank universe</option>
                   {templates.map((u) => (
                     <option key={u.path} value={u.path}>
@@ -144,29 +157,29 @@ export default function App() {
                   ))}
                 </select>
               </label>
-              <small>The new universe gets its own folder inside this one, named after it.</small>
-              <div>
-                <button type="button" onClick={() => run(() => createUniverse(parent, name, template || null))}>
-                  Create
-                </button>
-              </div>
+              <small>The universe gets its own folder inside this one, named after it.</small>
+              <button type="button" className="primary" onClick={() => run(() => createUniverse(parent, name, template || null))}>
+                Create
+              </button>
             </form>
           </section>
 
-          <section>
-            <h2>Open a universe folder</h2>
-            <form onSubmit={(e) => e.preventDefault()} style={{ display: "flex", gap: "0.5rem", alignItems: "end" }}>
-              <label style={{ flex: 1 }}>
+          <section className="panel">
+            <h2>
+              <FolderOpen size={16} aria-hidden="true" /> Open a universe folder
+            </h2>
+            <form onSubmit={(e) => e.preventDefault()} className="form">
+              <label>
                 Universe folder
-                <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="F:\Worlds\Vael" style={{ display: "block", width: "100%" }} />
+                <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="F:\Worlds\Vael" />
               </label>
               <button type="button" onClick={() => run(() => openUniverse(folder))}>
                 Open folder
               </button>
             </form>
           </section>
-        </>
-      )}
-    </main>
+        </div>
+      </div>
+    </div>
   );
 }

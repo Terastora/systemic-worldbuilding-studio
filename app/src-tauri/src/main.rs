@@ -6,7 +6,10 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use sws_core::{CoreError, CoreEvent, EventSink, Session, UniverseInfo, UniverseSummary};
+use sws_core::{
+    Category, CoreError, CoreEvent, Entry, EntrySummary, EventSink, Session, TimelineInfo,
+    UniverseInfo, UniverseSummary,
+};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The session (open universe + recent list) lives in sws-core, where it is tested.
@@ -90,6 +93,39 @@ fn forget_universe(state: State<'_, AppState>, path: String) -> Result<(), CoreE
     session(&state).forget(Path::new(&path))
 }
 
+// Workspace reads on the open universe.
+
+#[tauri::command(async)]
+fn list_timelines(state: State<'_, AppState>) -> Result<Vec<TimelineInfo>, CoreError> {
+    session(&state).with_current(|u| u.timelines())
+}
+
+#[tauri::command(async)]
+fn list_categories(
+    state: State<'_, AppState>,
+    timeline: String,
+) -> Result<Vec<Category>, CoreError> {
+    session(&state).with_current(|u| u.categories(&timeline))
+}
+
+#[tauri::command(async)]
+fn list_entries(
+    state: State<'_, AppState>,
+    timeline: String,
+    type_id: String,
+) -> Result<Vec<EntrySummary>, CoreError> {
+    session(&state).with_current(|u| u.entries(&timeline, &type_id))
+}
+
+#[tauri::command(async)]
+fn get_entry(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+) -> Result<Option<Entry>, CoreError> {
+    session(&state).with_current(|u| u.entry(&timeline, &id))
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -104,7 +140,11 @@ fn main() {
             close_universe,
             duplicate_universe,
             set_archived,
-            forget_universe
+            forget_universe,
+            list_timelines,
+            list_categories,
+            list_entries,
+            get_entry
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

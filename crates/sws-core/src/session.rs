@@ -22,6 +22,14 @@ impl Session {
         self.current.as_ref().map(Universe::info)
     }
 
+    /// Runs a read query on the open universe.
+    pub fn with_current<T>(
+        &self,
+        f: impl FnOnce(&Universe) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(self.current.as_ref().ok_or(CoreError::NoUniverseOpen)?)
+    }
+
     pub fn list(&self, show_archived: bool) -> Vec<UniverseSummary> {
         RecentList::load_or_recover(&self.recent_file).summaries(show_archived)
     }

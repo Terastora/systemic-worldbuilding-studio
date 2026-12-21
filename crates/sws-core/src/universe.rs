@@ -57,7 +57,6 @@ pub struct UniverseInfo {
 
 /// An open universe folder: `universe.sqlite` plus `assets/`.
 pub struct Universe {
-    #[allow(dead_code)] // read by resolve tests now; the entity services (#9) are the real callers
     pub(crate) conn: Connection,
     info: UniverseInfo,
 }
