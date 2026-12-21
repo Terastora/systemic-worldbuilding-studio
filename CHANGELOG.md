@@ -1,0 +1,17 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will follow [Semantic Versioning](https://semver.org/) from the first release.
+
+## [Unreleased]
+
+### Changed
+- ADR-0001 to ADR-0014 accepted after owner approval of D1–D19 (#4).
+- D5 changed by owner: hybrid visual + Markdown editor (ADR-0015, supersedes ADR-0009's editor choice). Owner answers recorded: single user, Windows primary, no early import of existing settings, private/unlicensed.
+
+### Added
+- M0 architectural proposal, feasibility report, decisions for approval, provisional data model, component diagram, revised roadmap.
+- ADR-0001 to ADR-0014 (ADR-0001 accepted; the rest proposed).
+- Throwaway data-model feasibility spike (SQLite schema + 15 executable tests, including a target-scale timing smoke test). Revision 2 after independent review: identity/version model for alternate timelines, NULL-free interval dates, lineage-based overlay resolution, complete revision and search triggers, extensible canon statuses, code-driven graph traversal.
+- Re-verification follow-up: participant visibility per timeline, interim blank-end rule, identity/alias delete logging, `from_hi <= to_hi` checks (17 spike tests).
+- Independent review log (Reviewer-1 and Reviewer-2 as subagents standing in for Codex) and verification log.
+- Repository governance: CI (spike tests on Ubuntu and Windows, relative-link check), PR and issue templates, contributing guide, review process, known-issues register.

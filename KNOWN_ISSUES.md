@@ -1,0 +1,17 @@
+# Known Issues Register
+
+Open limitations of the project in its current state. Each entry: id, description, impact, workaround/plan, status.
+
+| ID | Issue | Impact | Plan | Status |
+|---|---|---|---|---|
+| KI-001 | Codex CLI not available in the development environment | Codex-1/Codex-2 review roles are filled by Claude subagents, which share the author's model (weaker independence) | Use Codex when the owner installs it; see [review process](docs/process/review-process.md) | Open |
+| KI-002 | Web search failed during M0 research | Library comparisons rely on registry/API status checks (2026-12-21) plus prior knowledge, not current reviews or benchmarks | Re-verify each library when first adopted (spike per dependency) | Open |
+| KI-003 | No application exists yet | Nothing UI-related, packaging-related or simulation-related has been run. All of it is assessment | M1 walking skeleton | Open |
+| KI-004 | Spike timings are from an in-memory database on one Windows machine (SQLite 3.35.5) | File-backed/WAL performance and other OS not measured | M1 benchmarks on file databases in CI on three OS | Open |
+| KI-005 | No licence (owner decision: private, all rights reserved) | No outside contributions or distribution | Revisit only if the owner decides to open-source | Accepted |
+| KI-007 | Spike timings differ between SQLite versions (recursive traversal 0.3 ms on 3.35 vs 11.8 ms on 3.39); production would bundle a newer SQLite (3.55) that was not measured | Performance claims are version-specific | M1 benchmarks against the bundled SQLite; traversal implemented in code | Open |
+| KI-008 | Spike revision/update triggers for relationships and assertions are not written (insert/delete only) | Spike does not demonstrate update history for those tables | Production generates all triggers per table; M1 tests | Accepted |
+| KI-009 | Recalled facts not re-verified in M0: Apple Developer Program price, Windows signing costs, WebView2 preinstallation on Windows 11, Library of Congress format listing | Decision D11 inputs may be out of date | Re-check before D11 is decided | Open |
+| KI-010 | "Ends with participant" (end anchors) is designed but not implemented: in the spike, as-of queries treat a blank end as unbounded; validation skips blank ends on must-exist types | A dead ruler with a blank reign end would show as ruling after death in as-of views | M3 (data-model.md, "End anchors") | Open |
+| KI-011 | Full-text index holds every timeline version, including tombstones | Search must filter by timeline | M1 search issue | Open |
+| KI-006 | The spike is Python; production core is proposed in Rust | Spike code is not reusable | Intentional: stack-neutral evidence; delete/archive after M1 | Accepted |

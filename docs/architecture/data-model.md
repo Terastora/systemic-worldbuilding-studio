@@ -1,0 +1,168 @@
+# Provisional Data Model
+
+**Status:** Provisional (M0, revision 2 after independent review). Executable form: [spikes/m0-data-model/schema.sql](../../spikes/m0-data-model/schema.sql), exercised by [the spike tests](../../spikes/m0-data-model/README.md). The production schema is written as versioned migrations in M1 and may differ in detail.
+
+Decisions: [ADR-0004](../adr/0004-entity-model.md), [ADR-0005](../adr/0005-relationships.md), [ADR-0006](../adr/0006-temporal-model.md), [ADR-0007](../adr/0007-canon-timelines-perspectives.md).
+
+## Storage layout
+
+```
+MyUniverse/                    one folder per universe (self-contained, movable)
+├── universe.sqlite            canonical data (this model)
+├── assets/ab/abcd…ef.png      attachments, content-addressed by SHA-256
+└── scenarios/<id>.sqlite      Simulation Laboratory stores (M7+), never canon
+```
+
+Universes are isolated by construction: separate folders, separate databases. **Duplicating** a universe copies the folder and assigns a new universe id. Entity ids stay as they are, because they only need to be unique within one universe, and keeping them preserves every reference. A **cross-universe connection** (planned, unscheduled) is an explicit `external_link` record holding the other universe's id and entity id. It is never a shared table, and the link is shown as unresolved when the other universe is not available.
+
+## Core concepts
+
+### Identity vs version (alternate timelines)
+- **`entity`** is the permanent identity: id, type, home timeline, lifecycle (`archived_at`, `superseded_by`). **Every reference in the system points to `entity.id`**, in every timeline.
+- **`entity_version`** holds the entity's state (name, text, attributes, lifespan, canon status, perspective) **within one timeline**. Canon has one row. An alternate timeline that changes the entity adds its own row (copy-on-write). A tombstone row means "does not exist in this timeline".
+- **Relationships and assertions** use the same pattern within one table: a `lineage_id` (logical id) plus one row per timeline version, unique on `(lineage_id, timeline_id)`.
+
+**Resolution rule** (one function in the query layer, applied to all three):
+1. Walk the timeline chain upward from the requested timeline.
+2. Each logical record resolves to its row in the **nearest** timeline that has one.
+3. A tombstone hides the record.
+4. A row inherited from an ancestor is visible only if it **may have started before the divergence point** (`start_lo < cutoff`; the cutoff is the smallest divergence point on the way down).
+5. Inherited facts keep their recorded end dates until the author overrides them in the branch. A validation rule (info severity) can list inherited facts that extend past the divergence point, for review.
+6. If the nearest version starts after a child timeline's divergence, it has not happened yet when that child branches off. The record is then not visible in the child, and older ancestor versions do not reappear.
+
+7. A relationship is visible only if **both participants exist** in the timeline. If a resolved relationship points at a participant that is tombstoned or not inherited (for example someone born after the divergence point), the relationship is hidden and validation reports a structural error for the author to resolve.
+
+All seven behaviours are verified by spike tests, including nested timelines and the reviewers' edge cases.
+
+### End anchors ("ended when the person died")
+Independent intervals cannot say that a reign ended *at* the ruler's death. As a result, a dead ruler with a blank reign end would appear to rule forever, and an uncertain death would raise warnings against an equally uncertain end. **Design (M3):** relationships get an `end_anchor` (`none` / `source` / `target`). For relationship types whose participants must exist, a blank end defaults to the participant. The effective end used by as-of queries and validation is `min(recorded end, anchored participant's end)`, and anchored ends are never compared against that participant's lifespan. **In the spike:** only the validation half is approximated (a blank end is not compared, test #13b); as-of queries still treat a blank end as unbounded (KI-010).
+
+### Time
+- Internal time: signed int64 **tick** = 1 second on the universe's own timeline.
+- Every date bound is an **interval** `[lo, hi]` stored in two NOT NULL columns. `-2^63` = unbounded past, `2^63-1` = unbounded future. "Unknown" is a wide interval (for example birth `[-2^63, death]`). NULL never carries meaning, and `CHECK (lo <= hi)` holds everywhere.
+- *Definite* at T: `from_hi ≤ T < to_lo`. *Possible* at T: `from_lo ≤ T < to_hi`. Definite always implies possible (randomised test).
+- **The author's entered form is kept** (planned column `dates_meta` JSON on each fact table, not in the spike):
+  - shape: `{"from": {"calendar": "<id>", "entered": "c. 1204 AE", "precision": "year"}, "to": {...}}`
+  - Ticks are authoritative for queries. If a calendar definition is edited, the application lists every date whose entered form would now map to different ticks. The author chooses per batch: keep the ticks (the displayed date changes) or keep the entered form (the ticks are recomputed). Nothing is reinterpreted silently.
+- **Placeholder calendar for M1** (before M3 calendars): a "plain count" calendar with years and days, whose year length is set at universe creation. It is an editable calendar definition, not a built-in assumption.
+- **Known limitation:** one linear timeline per universe. Time travel, realms where time runs differently and cyclic time cannot be modelled as physics; they can be represented through alternate timelines, perspectives and calendars (decision D18).
+
+### Canon, perspective, provenance, lifecycle
+| Column | Meaning |
+|---|---|
+| `canon_status` | FK to the `canon_status` table. Built-in statuses: draft, proposed, canon, disputed, non_canon, superseded. Statuses are data: they can be relabelled and users can add new ones. `counts_as_fact` decides which statuses as-of views and validation treat as facts (default: canon only). |
+| `timeline_id` | Which timeline the version row belongs to |
+| `perspective_id` | NULL = objective fact; else the in-world source entity claiming it (rumours, propaganda, histories) |
+| `source_ref` | Provenance: manual, `import://<batch>`, `scenario://<id>/…`, citation |
+| `entity.archived_at` | Lifecycle "archived". Separate from canon status so that archiving keeps the prior status |
+| `entity.superseded_by` | What replaces a superseded entity |
+
+## Entity-relationship diagram
+
+```mermaid
+erDiagram
+    ENTITY_TYPE ||--o{ ENTITY : "instantiates"
+    ENTITY_TYPE |o--o{ ENTITY_TYPE : "inherits from"
+    ENTITY ||--|{ ENTITY_VERSION : "state per timeline"
+    TIMELINE ||--o{ ENTITY_VERSION : "contains"
+    TIMELINE |o--o{ TIMELINE : "branches from"
+    CANON_STATUS ||--o{ ENTITY_VERSION : "status"
+    ENTITY ||--o{ ENTITY_ALIAS : "has"
+    ENTITY ||--o{ ENTITY_TAG : "tagged"
+    TAG ||--o{ ENTITY_TAG : "applies"
+    RELATIONSHIP_TYPE ||--o{ RELATIONSHIP : "types"
+    ENTITY ||--o{ RELATIONSHIP : "source / target"
+    ENTITY |o--o{ RELATIONSHIP : "perspective (claims)"
+    TIMELINE ||--o{ RELATIONSHIP : "version rows"
+    ENTITY ||--o{ ASSERTION : "time-varying values"
+    TIMELINE ||--o{ ASSERTION : "version rows"
+    ENTITY ||--o{ REFERENCE : "is referenced by"
+    CALENDAR ||--o{ ERA : "defines"
+    MAP ||--o{ MAP_LAYER : "has"
+    MAP_LAYER ||--o{ MAP_FEATURE : "has"
+    MAP_FEATURE }o--|| ENTITY : "depicts"
+    MAP_FEATURE |o--o| MAP : "drills down to"
+    DOCUMENT ||--o{ DOCUMENT_NODE : "chapters/scenes"
+    RULE }o--o{ ENTITY_TYPE : "scoped to"
+    VALIDATION_ISSUE }o--|| TIMELINE : "found in"
+```
+
+`REFERENCE` sources are polymorphic (`source_kind` + `source_id`: entity versions, assertions, map features, documents), so they are not drawn as FK edges.
+
+## Tables
+
+### Core (in the spike)
+- **`universe_meta`**: format version, universe id, name, default calendar, app versions.
+- **`canon_status`**: key, label, `counts_as_fact`, `builtin`.
+- **`timeline`**: `kind` (canon/alternate), `parent_id`, `diverges_at`. Alternates must have a divergence point; parent and divergence are immutable, so cycles cannot form.
+- **`entity_type`**: `schema_json` (field definitions), `schema_version`, `parent_type_id` (inheritance), `builtin` (shipped template, still editable).
+- **`entity`**: permanent identity (see above).
+- **`entity_version`**: per-timeline state: name, summary, `body_md`, `attributes` (JSON, timeless/default values), `schema_version`, `canon_status`, existence interval, `perspective_id`, `source_ref`, `tombstone`.
+- **`entity_alias`**, **`tag`**, **`entity_tag`**: per identity.
+- **`relationship_type`**: labels, `directed`, `acyclic`, `source_must_exist`/`target_must_exist` (used by continuity), `allowed_source_types`/`allowed_target_types` (JSON lists of type ids; enforcement is a service rule, not exercised in the spike), `metadata_schema_json`.
+- **`relationship`**: `lineage_id`, `timeline_id`, type, source, target, valid interval, strength, status, perspective, provenance, metadata, tombstone.
+- **`assertion`**: time-varying attribute value: `lineage_id`, `timeline_id`, `entity_id`, `field_key`, `value` (JSON), valid interval, status, perspective, provenance, tombstone.
+- **`reference`**: `source_kind`, `source_id`, `target_id` (real FK, RESTRICT), `kind` (body_link/field/geometry/mention), `field_key`. Gives backlinks and blocks hard deletion of referenced entities, whatever the source kind.
+- **`revision`**: append-only; `op` (insert/update/delete) and the full row `state` (after insert/update, before delete). No-op updates are not logged. The spike writes the triggers by hand for entity versions (all three operations) and for relationships/assertions (insert and delete). Production generates them for every table.
+- **`entity_fts`**: FTS5; rowid = `entity_version.vid`, kept in sync for versions and aliases.
+- **`validation_issue`**: fingerprint (rule + subjects + timeline), severity, status (open/acknowledged/overridden/resolved), note.
+
+### Planned (designed, not in the spike)
+- **`calendar`**, **`era`**: data-defined calendars (units, months, cycle-based leap rules, epochs, display formats); label-only calendars allowed.
+- **`unit_kind`**, **`unit`**: universe-defined measurement units with conversion factors to a base unit per kind (length, mass, area, currency, or custom kinds). Measurement fields store `{"value": 12.5, "unit": "<unit key>"}`.
+- **`document`**, **`document_node`**: Narrative Studio. Documents (manuscript, journal, report, historical account, biography…) contain an ordered tree of nodes (part/chapter/scene/section) with Markdown bodies. Optional in-world `perspective_id`, optional in-world date. Mentions go to `reference` (`source_kind = 'document'`). Documents get revision history and drafts as named snapshots.
+- **`map`**, **`map_layer`**, **`map_feature`**: base image/tiles and a pixel coordinate space. Features hold GeoJSON geometry, a **mandatory entity id**, a valid interval, a timeline (lineage pattern) and an optional `child_map_id`.
+- **`asset`**: SHA-256, filename, MIME type, size, dimensions.
+- **`rule`**: scope, CEL condition, constraint severity or effects, enabled flag, version.
+- **`saved_query`**: graph presets, smart lists, map layer filters.
+- **Language/naming**: phoneme inventories, syllable patterns, affix rules and naming conventions. M4 decides between tables and JSON documents on language entities.
+- **`import_session`**, **`import_item`**: staged imports awaiting approval.
+- **`package`**: installed content packages (id, version, origin). Keys from packages are namespaced (`<package>/<key>`), so collisions with local types are resolved explicitly at import (map to existing, rename, or skip).
+- **`external_link`**: cross-universe references (see above).
+
+## Type schema (JSON stored in `entity_type.schema_json`)
+
+```json
+{
+  "fields": [
+    {"key": "population", "label": "Population", "type": "number", "min": 0, "indexed": true,
+     "temporal": true},
+    {"key": "government", "type": "reference", "target_types": ["<type id>"]},
+    {"key": "languages", "type": "reference_list", "target_types": ["<type id>"]},
+    {"key": "area", "type": "measurement", "unit_kind": "area"},
+    {"key": "founded", "type": "date"},
+    {"key": "polity_form", "type": "enum",
+     "values": ["empire", "federation", "city_state", "tribal", "nomadic", "corporate", "stateless"],
+     "allow_custom": true},
+    {"key": "density", "type": "calculated", "expression": "entity.population / entity.area.value"}
+  ],
+  "validation": [
+    {"expression": "!has(entity.population) || entity.population >= 0", "severity": "error"}
+  ]
+}
+```
+
+- `temporal: true` allows dated `assertion` rows for the field.
+- `date` fields store the same interval-plus-entered-form structure as fact columns: `{"lo": …, "hi": …, "calendar": "…", "entered": "…", "precision": "…"}`.
+- **Calculated fields** are evaluated against the *resolved* state, so in an as-of view or an alternate timeline they use that view's values. They are never stored. Aggregates over related entities (count, sum over a relationship type) are provided as a small set of built-in expression functions implemented by the core, not by CEL graph access (M3).
+
+## Schema evolution
+
+Type schemas are versioned. Each `entity_version` records the `schema_version` it satisfies. A schema change is a **declarative migration** (add, rename or remove a field; change its type with a conversion; split or merge enum values; move a field to a parent or child type). It is previewed with counts and samples, applied in one transaction after an automatic backup, and recorded in the revision log.
+
+A field rename or removal must update **everything keyed by field key**:
+- `entity_version.attributes` of the type and of every child type that inherits the field
+- `assertion.field_key` rows
+- expression indexes on the field
+- CEL expressions in calculated fields, validation rules and simulation rules
+- saved queries and map layer filters
+- reference rows with that `field_key`
+- type schemas of child types
+
+Expressions that cannot be rewritten automatically are listed for the author before the migration is applied. With inheritance, a parent schema change bumps the parent's version, and child types record the parent version they were last reconciled with.
+
+## Deletion semantics
+
+- Default "delete" in the UI = archive (`entity.archived_at`), which is reversible and keeps the canon status.
+- Hard delete is refused while any `reference` or relationship points at the entity (verified by test). The UI lists the referrers and offers to remove them first. Versions, aliases, tags and assertions cascade.
+- Every deleted version row, the identity row, aliases and cascaded assertions leave their full state in the revision log (verified by test). Tags are not logged in the spike; production logs every table. A hard delete can therefore be reconstructed until the log is pruned. **Restore is a design intent:** the spike verifies that the data is there, not a restore operation.
