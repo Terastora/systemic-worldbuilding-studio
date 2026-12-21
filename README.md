@@ -4,6 +4,23 @@ A professional, offline-first worldbuilding application with interconnected know
 
 > **Status: Milestone M0 (research, architecture, feasibility).** There is no application code yet. The documents below are proposals awaiting owner approval.
 
+## Building and running the app (Windows)
+
+Needs Rust (via rustup; the version is pinned in `rust-toolchain.toml`), the Visual Studio 2022 C++ Build Tools, and Node.js 20 or newer.
+
+```powershell
+cd app
+npm ci
+npm run tauri dev      # run the app with live reload
+npm run tauri build    # installers in target/release/bundle/
+cargo test --workspace # Rust tests (from the repository root)
+npm test               # UI tests (from app/)
+```
+
+If the installer build fails with "cannot move the file to a different disk drive", the checkout is on a different drive from `%TEMP%`. Set `TEMP` and `TMP` to a folder on the checkout's drive for that shell.
+
+The command-line tool: `cargo run -p sws-cli -- init <DIR> --name <NAME>` and `cargo run -p sws-cli -- info <DIR>`.
+
 ## Principles
 
 Fully functional without generative AI or any online service · local-first data you own · no mandatory simulation or time advancement · nothing changes canon without your approval · no built-in fictional setting, technology path or political model · extensible through data, not code.

@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+.superpowers/
+target/
+node_modules/
+app/ui/dist/

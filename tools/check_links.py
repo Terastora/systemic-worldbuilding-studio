@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 broken = []
 for md in ROOT.rglob("*.md"):
-    if ".git" in md.parts:
+    if {".git", "node_modules", "target", ".superpowers"} & set(md.parts):
         continue
     for target in LINK.findall(md.read_text(encoding="utf-8")):
         if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("#"):
