@@ -4,7 +4,7 @@ See [ADR-0001](0001-record-architecture-decisions.md) for the process and [the t
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Proposed |
 | [0002](0002-application-architecture.md) | Tauri 2 shell, Rust core, TypeScript/React UI | Proposed |
 | [0003](0003-storage-sqlite-per-universe.md) | One SQLite database per universe folder | Proposed |
 | [0004](0004-entity-model.md) | JSON attributes validated by user-defined type schemas; UUIDv7 ids | Proposed |

@@ -11,6 +11,7 @@ Users must create new categories and fields without code or DDL changes; referen
 - Searchable/sortable fields get expression indexes created on demand.
 - Reference fields and body links are mirrored into a `reference` table with real foreign keys.
 - Ids are UUIDv7 strings, permanent and never derived from names.
+- **Identity is separate from state:** `entity` holds the permanent identity that all references point to; `entity_version` holds the state per timeline (copy-on-write). See ADR-0007 for resolution.
 - Built-in categories ship as editable templates, never hard-coded types.
 - Schema changes go through declarative, previewed migrations recorded with schema versions.
 

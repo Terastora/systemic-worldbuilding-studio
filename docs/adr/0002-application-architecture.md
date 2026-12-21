@@ -12,7 +12,8 @@ The application needs a desktop experience, offline operation, rich text editing
 - **UI:** TypeScript + React 19 + Vite in the system WebView, talking to the core only through typed Tauri commands and events (TypeScript types generated from Rust).
 
 ## Alternatives considered
-- **Electron + TypeScript:** single language and consistent Chromium rendering, but ~100+ MB footprint, a weaker fit for simulation, and a larger security surface. It remains the fallback if WebView differences (especially Linux WebKitGTK) block maps/graphs. That switch is possible because the core is UI-independent.
+- **Electron + the same Rust core (native Node module, e.g. napi-rs):** keeps the Rust core and gains consistent Chromium rendering, at the cost of ~100+ MB footprint, Chromium update cadence and per-platform native-module builds. **This is the planned fallback** if WebView differences (especially Linux WebKitGTK) block maps or graphs. Only the shell layer would change.
+- **Electron + TypeScript everywhere:** single language, but gives up the Rust core (simulation performance, memory safety, headless CLI in the same language as the app) and has a larger security surface.
 - **Local web server + browser:** not a real desktop app; fragile autosave lifecycle.
 - **Native GUI toolkits:** rich text, graphs and maps would have to be built from scratch.
 - **Svelte instead of React:** lighter, but a thinner ecosystem for docking layouts, data grids and editor integrations.

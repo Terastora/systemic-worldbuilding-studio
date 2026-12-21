@@ -21,6 +21,8 @@ Fully functional without generative AI or any online service · local-first data
 | [ADRs](docs/adr/README.md) | Architecture decision records |
 | [Review process](docs/process/review-process.md) | PR workflow, review roles, evidence levels |
 | [Data-model spike](spikes/m0-data-model/README.md) | Executable feasibility evidence |
+| [Review log](docs/m0/review-log.md) | Independent review findings and how each was handled |
+| [Verification log](docs/m0/verification-log.md) | Commands and results behind version/status claims |
 
 Also: [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [KNOWN_ISSUES.md](KNOWN_ISSUES.md)
 

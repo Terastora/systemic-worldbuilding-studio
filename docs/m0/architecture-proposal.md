@@ -1,6 +1,6 @@
 # M0 Architectural Proposal
 
-**Status:** Proposed. Awaiting owner approval ([decisions-for-approval.md](decisions-for-approval.md)).
+**Status:** Proposed (revision 2, after independent review: [review log](review-log.md)). Awaiting owner approval ([decisions-for-approval.md](decisions-for-approval.md)).
 **Date:** 2026-12-21
 **Scope:** The 18 investigation topics from the M0 assignment. Each section compares viable alternatives, gives a recommendation and states its trade-offs. Formal decisions are recorded as ADRs in [docs/adr](../adr/README.md).
 
@@ -8,8 +8,9 @@ Related: [feasibility report](feasibility-report.md) · [data model](../architec
 
 ## Evidence levels used in this document
 
-- **Measured**: executed in the M0 spike ([spikes/m0-data-model](../../spikes/m0-data-model/README.md)).
-- **Verified status**: project status/versions checked on 2026-12-21 against GitHub, npm and crates.io APIs.
+- **Verified by test**: asserted by an automated test in the M0 spike ([spikes/m0-data-model](../../spikes/m0-data-model/README.md)). Timings are from that spike (in-memory SQLite on one Windows machine, SQLite 3.35.5 and 3.39.4).
+- **Verified status**: project status/versions checked on 2026-12-21 against GitHub, npm and crates.io APIs ([verification log](verification-log.md)).
+- **Prior knowledge**: recalled, not re-checked in M0 (for example prices and platform defaults). Re-verify before relying on it.
 - **Assessment**: engineering judgement, not executed. Most of this document is assessment; nothing here has been tested in a running application, because no application exists yet.
 
 Web search was unavailable during M0 research (see [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md)), so library comparisons rely on the registry checks above plus prior knowledge. Re-verify anything decision-critical when it is first used.
@@ -31,10 +32,11 @@ Web search was unavailable during M0 research (see [KNOWN_ISSUES.md](../../KNOWN
 |---|---|---|
 | **A. Tauri 2 shell + Rust core + web UI** | Small installers (typically ~10–20 MB); core is a plain Rust library that is testable headless and reusable by a CLI; memory safety; good performance for validation and simulation; capability-based IPC permissions | Three different system WebViews (WebView2 / WKWebView / WebKitGTK) with rendering and performance differences, weakest on Linux; two languages; Tauri 3 is in alpha (`tauri 3.0.0-alpha.7`, Dec 2026), so a major migration is likely during the project |
 | **B. Electron + TypeScript everywhere** | One language; identical Chromium everywhere (predictable canvas/WebGL for maps); largest ecosystem; Obsidian proves the model | ~100+ MB installers, high memory; Node core is less suitable for CPU-heavy simulation (needs worker threads/WASM); larger security surface (Node in main process); frequent Chromium security updates to track (Electron 45 current) |
+| B2. Electron + the same Rust core (via a native Node module, e.g. napi-rs) | Keeps the UI-independent Rust core *and* consistent Chromium rendering; simulation performance equal to A | Electron's footprint and Chromium update cadence; native-module build complexity per OS and Electron version; three runtimes (Rust, Node, Chromium) |
 | C. Local web server + system browser | Simplest deployment; any browser | Not a desktop app (no file associations, tray, native dialogs); localhost port and auth issues; browser tab lifecycle is fragile for autosave |
 | D. Native GUI (Qt/C++, Avalonia/.NET, Rust egui/Slint/iced) | Best native feel/performance | Rich-text editing, graph visualisation and interactive maps are far weaker or must be built; much higher UI cost; fewer contributors and AI-assist training data for these toolkits |
 
-**Recommendation: A (Tauri 2 + Rust core + TypeScript web UI).** The decisive factors are a UI-independent core (data integrity, validation, import/export and simulation all live in a library with a CLI, so they can be tested without a UI) and footprint. B is a credible second choice. Its advantage is rendering consistency, and it becomes the better option if Linux WebKitGTK problems turn out to block the map or graph views. The M1 walking skeleton is deliberately designed to expose that risk early (map and graph prototypes on all three OS in M1/M2).
+**Recommendation: A (Tauri 2 + Rust core + TypeScript web UI).** The decisive factors are a UI-independent core (data integrity, validation, import/export and simulation all live in a library with a CLI, so they can be tested without a UI) and footprint. **B2 is the planned fallback**: it keeps the same Rust core and swaps only the shell, so the main cost of choosing A is limited to the shell layer if WebView problems appear. B2 becomes the better option if Linux WebKitGTK problems turn out to block the map or graph views. B (TypeScript core) is viable but gives up the Rust core's strengths. The M1 walking skeleton is deliberately designed to expose that risk early (map and graph prototypes on all three OS in M1/M2).
 
 Mitigations for A: keep the IPC surface thin and typed (generate TypeScript types from Rust, e.g. `specta`/`ts-rs`); avoid bleeding-edge web APIs; CI builds on Windows, Linux and macOS from M1; track Tauri 3 but do not adopt an alpha.
 
@@ -64,7 +66,7 @@ Rationale is ecosystem coverage for complex widgets, not familiarity. Candidate 
 | Server databases (PostgreSQL, Neo4j) | Violates zero-setup offline desktop use. |
 | Dolt / CRDTs (Automerge) | Versioning/collaboration machinery not needed for single-author local use; revisit only if sync/collaboration becomes a goal. |
 
-**Measured:** the provisional schema answers point queries in ≤0.3 ms and a whole-world alternate-timeline snapshot in 13 ms at 10k entities / 100k relationships / 50k time-varying values (spike, in-memory). Two planner pitfalls were found and fixed there; see §13.
+**Spike timings:** point queries ≤0.3 ms and a whole-world alternate-timeline snapshot in 15–18 ms at 10k entities / 100k relationships / 50k time-varying values (in-memory, SQLite 3.35.5 and 3.39.4). The spike also exposed planner behaviour that differs between SQLite versions; see §13.
 
 ## 4. Extensible entity schemas and persistent identifiers
 
@@ -78,20 +80,21 @@ Design ([data model](../architecture/data-model.md)):
 
 - `entity_type` rows hold a **type schema** (JSON): fields with type (text, rich text, number, measurement with unit, boolean, date, enum, reference, reference list, attachment, calculated), validation rules, defaults, display hints, and an optional parent type for inheritance.
 - Each `entity` row stores its timeless/default attribute values as a JSON document, plus the `schema_version` it conforms to.
-- **Indexing on demand:** when a field is marked searchable or sortable, the core creates an expression index on `json_extract(attributes, '$.field')`. This is measured working in the spike.
-- **References inside attributes** (reference fields) are mirrored into a `reference` table with a real foreign key. This gives backlinks and referential integrity for JSON data (measured).
+- **Indexing on demand:** when a field is marked searchable or sortable, the core creates an expression index on `json_extract(attributes, '$.field')`. This is verified by test in the spike.
+- **References inside attributes** (reference fields) are mirrored into a `reference` table with a real foreign key. This gives backlinks and referential integrity for JSON data, and blocks hard deletes of referenced entities whatever the source (verified by test).
 - **Calculated fields** are evaluated by the rule expression engine (§11) and are never stored as canonical values.
 - **Schema evolution:** type schemas are versioned. A schema change produces a declarative migration (add/rename/remove field, change type with a conversion, split/merge enum values). The user previews the migration and then applies it in one transaction. Entities record the schema version they satisfy, so old data is never misread.
+- **Identity vs version:** the permanent identity (`entity`) is separate from per-timeline state (`entity_version`), so every reference stays valid in every alternate timeline (see §7 and the [data model](../architecture/data-model.md#identity-vs-version-alternate-timelines)).
 - **Built-in categories** (characters, species, polities, planets...) are shipped as **editable templates**, not hard-coded types. A universe with no planets simply never instantiates that template.
 
-**Identifiers:** **UUIDv7** strings. They are globally unique (safe for merging imported packages and universes), time-ordered (index-friendly) and never derived from names. Names, slugs and paths are display attributes; renaming or moving an entity changes nothing that references it (measured). Text storage over 16-byte BLOBs is chosen for readability in exports and debugging; the size cost is negligible at the target scale.
+**Identifiers:** **UUIDv7** strings. They are globally unique (safe for merging imported packages and universes), time-ordered (index-friendly) and never derived from names. Names, slugs and paths are display attributes; renaming or moving an entity changes nothing that references it (verified by test). Text storage over 16-byte BLOBs is chosen for readability in exports and debugging; the size cost is negligible at the target scale.
 
 ## 5. Relationship and knowledge-graph architecture
 
 - `relationship_type` rows (data): forward/inverse labels ("rules"/"ruled by"), directedness, allowed source/target types, acyclicity (for descent, containment, prerequisites), and a metadata schema.
 - `relationship` rows: typed, directional edges with valid-time interval (uncertain bounds), strength, status, canon status, timeline, optional perspective, provenance (`source_ref`) and JSON metadata.
 - **Hierarchies** (geographic containment, organisational structure, star system → planet) are relationship types flagged hierarchical/acyclic. They are not a separate tree, so one entity can sit in several hierarchies.
-- **Queries:** bounded recursive CTEs for "indirect relationships within N steps" (measured: 0.3 ms for a 2-hop neighbourhood at target scale, cycle-safe). If interactive exploration needs richer algorithms (shortest paths, centrality), the core builds an in-memory graph on demand (`petgraph`). No separate graph database.
+- **Queries:** graph traversal ("indirect relationships within N steps") runs **in the Rust core as breadth-first indexed lookups**: 0.1–0.2 ms for a 2-hop neighbourhood at target scale on both SQLite versions tested. Recursive SQL was 0.3 ms on SQLite 3.35 but 11.8 ms on 3.39, because the newer planner builds a Bloom filter over the whole table on every call, so it is kept for small bounded queries only. Richer algorithms (shortest paths, centrality) use an in-memory graph built on demand (`petgraph`). No separate graph database.
 - **Visualisation:** Cytoscape.js (MIT, 3.35, active) for interactive ego-graphs with filters, depth control and layouts. Sigma.js 4 + graphology (WebGL) is the option if whole-universe overviews with tens of thousands of nodes are wanted later.
 - The "select a technology, see inventor, prerequisites, applications, organisations, civilisations" view is a **graph query preset**: a saved set of relationship types and depths. It is data, not code.
 
@@ -110,23 +113,26 @@ Design:
 
 - **Internal time** is a signed 64-bit **tick of one second** on the universe's own timeline. That gives a ±292-billion-year range, enough for cosmology as well as daily detail. Calendars are conversions to and from ticks (data-defined), so a universe with 30-hour days or 13 months needs no code change.
 - **Every date is an interval** `[lo, hi]`. "Year 1204" is a year-wide interval, "around 1200" a wider one, an exact moment has `lo = hi`. Unknown bounds are `NULL` = unbounded.
-- **Two answers to every historical question**: *definite* (true under every reading of the uncertain dates) and *possible* (true under some reading). Measured in the spike. This also gives continuity validation its severity model (§7).
-- **Time-varying attributes** are `assertion` rows (entity, field, value, valid interval, canon status, timeline, perspective, source). The entity's own JSON holds timeless/default values. "As of date T" merges defaults with the assertions valid at T, without rewriting anything (measured).
+- **Date bounds are never NULL.** The int64 extremes mean "unbounded", and "unknown" is a wide interval. The first spike used NULL for both meanings and produced contradictory answers.
+- **Two answers to every historical question**: *definite* (true under every reading of the uncertain dates) and *possible* (true under some reading). Definite always implies possible (verified by test, including a randomised test). This also gives continuity validation its severity model (§7).
+- **The author's entered form is kept** with each date (calendar, original text, precision). If a calendar definition changes later, affected dates are listed for the author to resolve, never silently reinterpreted ([data model](../architecture/data-model.md#time)).
+- **Time-varying attributes** are `assertion` rows (entity, field, value, valid interval, canon status, timeline, perspective, source). The entity's own JSON holds timeless/default values. "As of date T" merges defaults with the assertions valid at T, without rewriting anything (verified by test, including per-timeline overrides).
 - **Entities have existence intervals** (birth/death, founding/dissolution, event span).
 - **Historical events are entities** (type `event` from a template) linked to participants, locations, causes and consequences via relationships. That keeps one graph and one search index.
-- **Revision history (real-world "transaction time")** is an append-only `revision` table capturing each record's prior state (measured with a trigger). It answers "what did I change last Tuesday" and enables restore. It is deliberately separate from fictional valid time.
+- **Revision history (real-world "transaction time")** is an append-only `revision` table holding the full row state for every insert, real update and delete. Cascaded deletes are included and no-op updates are skipped (verified by test for entity versions and assertions). It answers "what did I change last Tuesday", and a hard-deleted record can be reconstructed from it; the restore operation itself is M1 work. It is deliberately separate from fictional valid time.
 - **Calendars:** a data-defined calendar model (units, month lists, cycle-based leap rules, eras with epoch offsets, display formats). Multiple calendars per universe, each a view over the same ticks, so conversion between them is exact. Calendars whose rules cannot be expressed (irregular, political, lost) are supported as **label-only calendars**: dates are stored as tick intervals with a free-text label. Relative-only dating ("before the Sundering") is expressed as ordering constraints checked by validation.
+- **Limitation: one linear timeline of ticks per universe.** Time travel, realms where time runs at different speeds and cyclic time cannot be modelled as physics. They can be represented through alternate timelines, perspectives and per-region calendars. This is decision D18.
 
 ## 7. Canonical state management and alternate timelines
 
 Four independent axes on every fact (entity, relationship, assertion, map feature):
 
-1. **Canon status:** `draft`, `proposed`, `canon`, `disputed`, `non_canon`, `archived`, `superseded`. The brief's "alternate timeline" state is represented by axis 2 rather than as a status, so a fact can be "canon within an alternate timeline". This is a decision for approval (D8).
-2. **Timeline:** `canon` (main) or an alternate timeline with a parent and a divergence tick. Alternate timelines are **copy-on-write overlays**: they inherit parent facts that began before the divergence point, and add, override or tombstone records. Canon rows are never modified (measured, including nested timelines).
-3. **Perspective:** `NULL` = objective world fact; otherwise the in-world source (a chronicle, institution, character) that *claims* it. An imperial history and a foreign account can disagree without either being a canon contradiction. Objective queries exclude claims (measured); perspective views include them, and disagreements with objective facts can be listed.
+1. **Canon status:** a data table. The built-ins are draft, proposed, canon, disputed, non-canon and superseded; the author can relabel them and add new ones. Each status declares whether it **counts as fact** for as-of views and validation (default: only canon). The brief's other two states are handled on other axes. **Alternate timeline** is axis 2, so a fact can be "canon within an alternate timeline". **Archived** is a lifecycle flag, so archiving never overwrites the status. Decisions D8 and D17.
+2. **Timeline:** `canon` (main) or an alternate timeline with a parent and a divergence tick. Alternate timelines are **copy-on-write overlays**: they inherit parent facts that began before the divergence point, and add, override or tombstone records. **Entities keep one permanent identity across timelines**; only their per-timeline state is versioned, so references never break. Relationships and time-varying values carry a lineage id with one row per timeline version. Canon rows are never modified. All of this is verified by test, including nested timelines, tombstones, timeline-only entities and the reviewers' edge cases ([resolution rule](../architecture/data-model.md#identity-vs-version-alternate-timelines)).
+3. **Perspective:** `NULL` = objective world fact; otherwise the in-world source (a chronicle, institution, character) that *claims* it. An imperial history and a foreign account can disagree without either being a canon contradiction. Objective queries exclude claims (verified by test for relationships and entities); perspective views include them, and disagreements with objective facts can be listed.
 4. **Provenance:** `source_ref` (manual, import batch, scenario run/event, citation).
 
-**Continuity validation** is a set of rules, built-in and user-defined (§11), run incrementally on save and fully on demand. Findings are persisted in `validation_issue` keyed by a stable fingerprint, so **acknowledgements and intentional overrides survive re-validation**. Severity follows the interval semantics: a contradiction under every reading of the dates is an **error** (definite structural problem); one that holds only under some readings is a **warning** (potential narrative inconsistency). Measured in the spike for lifespans. Validation never edits lore.
+**Continuity validation** is a set of rules, built-in and user-defined (§11), run incrementally on save and fully on demand. Findings are persisted in `validation_issue` keyed by a stable fingerprint, so **acknowledgements and intentional overrides survive re-validation**. Severity follows the interval semantics: a contradiction under every reading of the dates is an **error** (definite structural problem); one that holds only under some readings is a **warning** (potential narrative inconsistency). Verified by test in the spike for lifespans: unknown and one-sided bounds, start and end, source and target participants, per timeline, with tombstones and non-fact statuses excluded. Validation never edits lore.
 
 Built-in rule families planned for M3: chronology (end before start, effect before cause), lifespans vs participation, conflicting exclusive relationships (two sovereigns of one territory at once), missing prerequisites, dangling references, cyclic hierarchies, and user-defined physical/magical constraints.
 
@@ -166,7 +172,7 @@ Design:
 
 - **Separate crate** (`sws-sim`) that depends on the core's **read-only** canon interface and its own scenario store. It has no write path to canon (enforced by types: the simulation receives a `CanonSnapshot`, not a repository).
 - **Deterministic fixed-step kernel.** Configurable step (day/month/year). Modules declare a cadence (e.g. demographics yearly, diplomacy monthly) and their read/write sets. They execute in a fixed, documented order, so the same inputs always give the same outputs.
-- **Data-oriented state:** components in tables (population groups, stockpiles, relation matrices, agent memories) rather than objects. **Aggregate populations** (groups by species × culture × location × class) model billions of inhabitants in thousands of rows; only **notable characters** are individual agents. Entities outside the scenario scope are fixed exogenous inputs (level-of-detail control).
+- **Data-oriented state:** components in tables (population groups, stockpiles, relation matrices, agent memories) rather than objects. **Aggregate populations** (population groups whose dimensions, such as species, culture, location or class, are chosen by the author as data, not built in) model billions of inhabitants in thousands of rows; only **notable characters** are individual agents. Entities outside the scenario scope are fixed exogenous inputs (level-of-detail control).
 - **Decision-making:** utility-based action selection with **recorded consideration scores**, which makes it explainable ("chose to negotiate: scarcity 0.8 × trust 0.6 × doctrine 1.2"). Behaviour policies are data (weights per culture/government/personality trait); rule-based fallbacks and goal hierarchies can be added per module.
 - **Seeded randomness:** a counter-based RNG keyed by (scenario seed, module, tick, entity). Results do not depend on iteration order or threading, so runs are reproducible. Floating-point determinism is preserved by avoiding platform `libm` transcendental functions (use a pure-Rust `libm`) and by fixed iteration order.
 - **Causal event log:** every consequential development records date, participants, prior conditions, trigger, applied rules, modifiers, decision scores, outcome, affected entities and parent events. Together these form a causal DAG that the UI can display and reports can narrate (§21 of the brief).
@@ -175,10 +181,10 @@ Design:
 
 ## 11. Configurable world rules
 
-One rule framework serves three uses: **validation constraints** (M3), **calculated fields** (M1/M2) and **simulation dynamics** (M7+).
+One rule framework serves three uses: **validation constraints** (M3), **calculated fields** (M2) and **simulation dynamics** (M7+).
 
 - A **rule** is a data document: scope (entity types, regions, eras, timelines), a **condition**, and either a **constraint** (must hold → validation issue of a chosen severity) or **effects** (simulation: modify a value, emit an event, propose a relationship).
-- **Expression language: CEL (Common Expression Language)** via `cel-rust` (MIT, 0.16, active). CEL is non-Turing-complete: evaluation always terminates and has no side effects or I/O. It is typed, readable (`entity.population > 1000000 && has(entity.capital)`) and proven in Kubernetes and Envoy. Because `cel-rust` is pre-1.0, it is wrapped behind our own `Expression` interface so it can be replaced.
+- **Expression language: CEL (Common Expression Language)** via `cel-rust` (MIT, 0.16, active). CEL is non-Turing-complete: evaluation always terminates and has no side effects or I/O. Its comprehension macros do iterate over collections, so expressions from imported packages still need cost and size limits. It is typed, readable (`entity.population > 1000000 && has(entity.capital)`) and proven in Kubernetes and Envoy. Because `cel-rust` is pre-1.0, it is wrapped behind our own `Expression` interface so it can be replaced.
 - **Worldbuilder UX:** a form-based rule builder (pick type → field → comparison → value; combine with all/any) that generates CEL, plus a raw expression editor with validation for advanced users. Rules can be tested against sample entities before being enabled.
 - **Alternatives considered:** JSON-Logic (verbose, untyped), Rhai/Lua as the primary language (Turing-complete, so it needs operation limits and is harder to analyse statically), and a custom DSL (maintenance burden).
 - **Advanced scripting** (experimental, M11+): WebAssembly modules under `wasmtime` with fuel/memory limits and no host I/O. That is the strongest isolation for shared content packages. Rhai with operation limits is a lighter alternative. Not part of the first release.
@@ -195,8 +201,14 @@ One rule framework serves three uses: **validation constraints** (M3), **calcula
 
 Targets (to be enforced by benchmarks from M1): 10k entities, 100k relationships, 50k+ time-varying values, 1k documents per universe; interactive queries < 50 ms; search < 100 ms; universe open < 2 s; no UI frame blocked by I/O.
 
-- **Measured** at target scale (in-memory, spike): ≤0.3 ms point/graph/search queries; 13 ms whole-world timeline snapshot.
-- **Found and fixed in the spike:** (1) SQLite's planner chose a per-query *automatic* index after `ANALYZE`, which slowed graph traversal from 0.2 ms to ~800 ms; covering indexes fixed it. (2) The timeline-overlay query took 30 s until override columns were indexed (13 ms after). **Consequence:** the storage layer's tests include query-plan assertions, so regressions fail CI.
+- **Spike timings** at target scale (in-memory): ≤0.3 ms for point, timeline-resolved and search queries; 0.1–0.2 ms for a 2-hop neighbourhood with code-driven traversal; 15–18 ms for a whole-world alternate-timeline snapshot.
+- **Found during the spike (observed during development; the committed code includes the fixes):**
+  1. SQLite 3.35 chose a per-query *automatic* index after `ANALYZE` (0.2 ms became ~800 ms); covering indexes fixed it.
+  2. Unindexed override lookups made overlay resolution take 30 s.
+  3. SQLite 3.39 builds a Bloom filter over the whole table on every recursive traversal (11.8 ms and growing with table size), so traversal moved into code.
+  4. Path-based cycle detection grew exponentially with depth.
+
+  **Consequence:** query plans differ between SQLite versions. The storage layer's tests include query-plan assertions and benchmarks, run against the SQLite version production actually bundles.
 - WAL mode; one writer thread plus a read connection pool in the core.
 - **Event-driven UI:** the core emits change events (record ids) after each transaction; the UI invalidates only affected queries. No polling.
 - Background jobs (import, full validation, map tiling, export, simulation) run off the UI thread with progress reporting and cancellation.
@@ -224,13 +236,13 @@ Targets (to be enforced by benchmarks from M1): 10k entities, 100k relationships
 
 See the [feasibility report](feasibility-report.md) for estimates and the [roadmap](../roadmap.md) for the revised milestones. Summary:
 
-- A complete, independently useful worldbuilding application (M1–M6) is a **large but feasible** project: roughly 30–45 focused engineering weeks with AI-assisted development. It is not a weekend project.
-- The simulation (M7–M10) is the highest-uncertainty part and roughly doubles total effort. The roadmap gates it behind a "Worldbuilding 1.0" release so it cannot delay the core.
+- A complete, independently useful worldbuilding application (M1–M6) is a **large but feasible** project: roughly 33–50 focused engineering weeks with AI-assisted development. It is not a weekend project.
+- The simulation (M7–M9, with reporting in M10) is the highest-uncertainty part and roughly doubles total effort. The roadmap gates it behind a "Worldbuilding 1.0" release so it cannot delay the core.
 - Main revisions to the provisional roadmap: temporal/canon fields and the rule expression engine come **early** (in the data model from M1, in validation by M3); packaging is set up in M1 instead of M12; the content-package format is defined when templates ship (M4) instead of M11.
 
 ## 17. Security, dependency and maintenance risks
 
-- **Untrusted inputs:** imported archives (zip-slip path traversal, zip bombs: validate paths, cap sizes and ratios), Markdown/HTML (sanitise; strict Content Security Policy with no inline scripts and no remote origins), images (decode in Rust with dimension limits), content packages (rules are CEL, which cannot loop or do I/O; scripts are WASM-sandboxed if ever added).
+- **Untrusted inputs:** imported archives (zip-slip path traversal, zip bombs: validate paths, cap sizes and ratios), Markdown/HTML (sanitise; strict Content Security Policy with no inline scripts and no remote origins), images (decode in Rust with dimension limits), content packages (rules are CEL: no I/O and guaranteed termination, plus cost/size limits on imported expressions; scripts are WASM-sandboxed if ever added).
 - **Tauri capabilities:** minimal allow-list (no shell, filesystem scoped to universe folders and user-chosen import/export paths, no HTTP plugin by default).
 - **No telemetry, no network** in normal operation.
 - **Supply chain:** npm dependency trees are the largest exposure. Mitigations: keep the dependency count low, commit lockfiles, `cargo-deny` (licences + advisories) and `npm audit` in CI, Dependabot alerts, a short review note for each new dependency.
@@ -245,3 +257,13 @@ See the [feasibility report](feasibility-report.md) for estimates and the [roadm
 - **Simulation (M7+):** determinism tests (same seed + inputs → identical state hash across runs and OS), scenario-isolation tests (canon file checksum unchanged after any simulation), causal-record completeness checks.
 - **Representative test universes** (fixtures, generated in M1–M3): medieval fantasy kingdom with dynasties; hard-SF interstellar polity with star systems; contemporary/alternate-history setting; stateless nomadic culture; corporate state; a universe with no planets at all (a dream realm); a 13-month, 30-hour-day calendar with two eras; a deliberately incomplete and contradictory universe for validation tests.
 - **Review procedure:** see [review process](../process/review-process.md). Codex is not available in this environment; independent subagents fill the Codex-1 (technical verification) and Codex-2 (architectural review/QA) roles. Every claim of testing states its evidence level: automated test, manual run in the application, or static inspection only.
+
+## 19. Additional design notes (requirements not covered above)
+
+- **Workspace UX:** dark and light themes; a keyboard-first command palette and configurable shortcuts; continuous autosave (every edit is a transaction, so there is no save button); **undo/redo** built on the revision log; breadcrumbs and tabbed documents; a contextual inspector; validation status in the status bar. No decorative game UI or mandatory full-screen views. Detailed in M1/M2 issues.
+- **Accessibility and language:** keyboard reachability for every function, screen-reader labels, sufficient contrast in both themes, honouring reduced-motion settings. The UI is in English at first, with strings externalised from M1 so translation is possible later (decision D19). Universe *content* may be in any language and script (Unicode throughout, with user-supplied fonts for constructed scripts).
+- **Measurement units:** unit kinds and units are universe data with conversion factors to a base unit. Measurement fields store a value and a unit key. Measurement fields ship in M2.
+- **Universe templates, duplication, archival:** a template is a universe without content (types, relationship types, calendars, naming profiles, rules) that new universes copy. Duplication assigns a new universe id. Archived universes are hidden from the selector without deleting data (M1).
+- **Content packages:** keys are namespaced by package, and collisions are resolved explicitly at import (map, rename or skip). Package format v1 arrives with templates in M4.
+- **Language tools (M4):** IPA-aware phoneme input; user-supplied fonts for constructed writing systems; a weighted, seeded name generator driven by phonotactic patterns and per-category naming conventions defined as data. Building a general linguistic engine (full morphology parsing, sound-change simulation) is aspirational, not planned. Simple ordered sound-change rules for historical development are a candidate experimental feature.
+- **Narrative Studio document model:** documents with an ordered tree of parts, chapters, scenes and sections; Markdown bodies; entity mentions recorded as references; an optional in-world date and perspective (so an in-world chronicle is itself a perspective source); named draft snapshots and revision history ([data model](../architecture/data-model.md)).

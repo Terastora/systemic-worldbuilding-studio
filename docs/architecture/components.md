@@ -98,14 +98,14 @@ docs/
 
 `sws-sim` and `sws-report` are added in M7/M10 as separate crates. They are separate so the worldbuilding application builds and ships without them.
 
-## Workspace UX skeleton (assessment, for M1/M2 design)
+## Workspace UX skeleton (assessment, for M1/M2 design; names are placeholders)
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
 │ [Universe ▾]  [ Search everything…                   ]   ⚠ 3  ◐ theme     │
 ├──────────────┬───────────────────────────────────────────┬────────────────┤
-│ Studio       │ [Avallia ×] [Aurel ×] [Timeline ×]        │ Inspector      │
-│  Encyclopedia│ Polities › Avallia                        │ Type: Polity   │
+│ Studio       │ [Vael ×] [Ilse ×] [Timeline ×]            │ Inspector      │
+│  Encyclopedia│ Polities › Vael                           │ Type: Polity   │
 │  Graph       │ ┌─ Overview ─┬─ Attributes ─┬─ History ─┐ │ Status: Canon  │
 │  Timeline    │ │ Markdown body with [links]              │ Timeline: Main │
 │  Maps        │ │ …                                       │ Backlinks (12) │

@@ -1,6 +1,6 @@
 # M0 Feasibility Report
 
-**Date:** 2026-12-21 · **Status:** Submitted for approval
+**Date:** 2026-12-21 · **Status:** Submitted for approval (revision 2, after independent review)
 
 ## Verdict
 
@@ -15,25 +15,28 @@ Conditions:
 
 | Item | Evidence |
 |---|---|
-| Custom entity categories with no DDL; JSON fields indexable | Measured (spike test 1) |
-| Persistent ids: rename-safe references, restricted deletes | Measured (test 2) |
-| Revision log via triggers | Measured (test 3) |
-| FTS5 search incl. aliases with diacritic folding | Measured (test 4) |
-| Uncertain-date as-of queries (definite/possible) | Measured (test 5) |
-| Alternate timelines as copy-on-write overlays, nested, with tombstones; canon untouched | Measured (test 6) |
-| Perspectives excluded from objective facts | Measured (test 7) |
-| Cycle-safe bounded graph traversal | Measured (test 8) |
-| Severity-aware continuity check (error vs warning) | Measured (test 9) |
-| Target scale: ≤0.3 ms point queries, 13 ms whole-world timeline snapshot | Measured (scale test, in-memory DB, Windows 11, SQLite 3.35.5) |
-| Library maintenance status and versions | Verified on GitHub/npm/crates.io on 2026-12-21 |
-| Everything about UI, Tauri, maps, editors, packaging, simulation | **Assessment only.** Nothing has been run. |
+| Custom entity categories with no DDL; JSON fields indexable | Verified by test (spike #1) |
+| Persistent ids: rename-safe references; any `reference` row blocks hard delete | Verified by test (#2) |
+| Revision log with full row state for insert/update/delete, incl. cascades; deleted versions reconstructable | Verified by test (#3) for entity versions and assertions; relationship/assertion *update* triggers not exercised |
+| FTS5 search in sync with names, bodies, alias insert/update/delete | Verified by test (#4) |
+| Uncertain-date as-of queries; definite ⊆ possible | Verified by test (#5, #6 randomised) |
+| Alternate timelines: lineage-based overlays for relationships, entities and assertions; nested; tombstones; timeline integrity; canon untouched | Verified by test (#7–#10) |
+| Perspectives excluded from objective facts (relationships, entities) | Verified by test (#11) |
+| Cycle-safe bounded traversal (SQL and code-driven) | Verified by test (#12) |
+| Severity-aware lifespan continuity incl. unknown bounds, end dates, targets, per timeline | Verified by test (#13) |
+| Canon statuses as data; archive separate from status | Verified by test (#14) |
+| Target-scale timings (see spike README) | Spike timing test, in-memory, Windows 11, SQLite 3.35.5 and 3.39.4 |
+| Library maintenance status and versions | Verified status, 2026-12-21 ([verification log](verification-log.md)) |
+| Everything about UI, Tauri, maps, editors, packaging, simulation, calendars, schema migration | **Assessment only.** Nothing has been run. |
 
-## Findings from the spike
+## Findings from the spike and the reviews
 
-1. **SQLite planner regression after `ANALYZE`.** A non-covering index on `(source_id, type_id)` led SQLite 3.35 to build an *automatic* index per traversal query once statistics existed: about 4,000× slower (0.2 ms → ~800 ms). Covering indexes fixed it.
-2. **Unindexed overlay lookups.** Timeline-overlay resolution took 30 s at target scale until `overrides_id` was indexed (13 ms after).
+1. **SQLite planner regression after `ANALYZE` (3.35).** A non-covering index led to a per-query automatic index (0.2 ms became ~800 ms). Covering indexes fixed it. *Observed during development.*
+2. **Unindexed overlay lookups** made timeline resolution take 30 s at target scale. *Observed during development; fixed.*
+3. **Planner behaviour differs between SQLite versions.** On 3.39, recursive traversal builds a Bloom filter over the whole table on every call (11.8 ms vs 0.3 ms on 3.35). Breadth-first traversal in code is 0.1–0.2 ms on both, so **traversal moves into the Rust core**.
+4. **The independent reviews found correctness bugs in the first spike** (NULL date semantics, overlay resolution, lifespan checks, search triggers) and an **undefined entity identity model across timelines**. All were fixed in revision 2, and the failing cases are now regression tests ([review log](review-log.md)). The lesson: this temporal and overlay logic needs property-based and adversarial tests from the first M1 commit.
 
-**Implication:** performance depends on indexing discipline more than on database choice. The production storage layer keeps `EXPLAIN QUERY PLAN` assertions in its tests, as the spike already does for traversal.
+**Implications:** performance depends on indexing discipline and on the SQLite version, more than on the choice of database. The production storage layer keeps `EXPLAIN QUERY PLAN` assertions and benchmarks, run against the SQLite version it bundles.
 
 ## Risk register
 
@@ -54,6 +57,9 @@ Conditions:
 | R13 | Code-signing costs and macOS notarisation block distribution | Medium | Low | Decision D11; unsigned builds remain usable with warnings |
 | R14 | Single-owner + AI-assisted development: knowledge concentration, review gaps | High | Medium | ADRs, docs-as-deliverables, independent review roles, high test coverage on the core |
 | R15 | Codex unavailable for the specified review roles | Certain (now) | Low | Documented; subagent fallback ([review process](../process/review-process.md)) |
+| R16 | Query plans change between SQLite versions (observed 3.35 vs 3.39) | High | Medium | Bundle one SQLite version; plan assertions and benchmarks in CI; traversal in code |
+| R17 | Single linear time model cannot express time travel or differing time flows | Certain | Low–Medium | Documented limitation (D18); alternate timelines, perspectives and per-region calendars as workarounds |
+| R18 | Temporal/overlay logic subtle enough that the first spike had several wrong cases | High | High | Property-based and adversarial tests from M1; independent review of every storage-layer PR |
 
 ## Disproportionately expensive or impractical items (with alternatives)
 
@@ -69,7 +75,7 @@ Conditions:
 
 ## Effort and schedule
 
-- **M1–M6 (to Worldbuilding 1.0): ~30–45 focused engineering weeks.** At part-time pace this is more than a year of calendar time.
+- **M1–M6 (to Worldbuilding 1.0): ~33–50 focused engineering weeks.** At part-time pace this is more than a year of calendar time.
 - **M7–M12: a further ~35–55 weeks**, with the widest uncertainty in M8/M9.
 - Estimates assume AI-assisted implementation with owner review at each PR, and will be re-estimated at the end of M1 using actual velocity.
 
