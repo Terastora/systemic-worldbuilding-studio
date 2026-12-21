@@ -51,6 +51,8 @@ pub struct UniverseInfo {
     pub path: String,
     pub schema_version: u32,
     pub created_at: String,
+    /// Hidden from the universe list unless archived universes are shown. Nothing is deleted.
+    pub archived: bool,
 }
 
 /// An open universe folder: `universe.sqlite` plus `assets/`.
@@ -110,14 +112,7 @@ impl Universe {
         match Self::initialise(dir, &db, name) {
             Ok(conn) => Self::finish_open(dir, conn, sink),
             Err(e) => {
-                // Leave nothing half-made behind: a stray universe.sqlite would block both Create and Open.
-                for suffix in ["", "-wal", "-shm", "-journal"] {
-                    let _ = std::fs::remove_file(dir.join(format!("{DB_FILE}{suffix}")));
-                }
-                let _ = std::fs::remove_dir(dir.join("assets"));
-                if !dir_existed {
-                    let _ = std::fs::remove_dir(dir);
-                }
+                discard(dir, dir_existed);
                 Err(e)
             }
         }
@@ -163,16 +158,8 @@ impl Universe {
     }
 
     fn finish_open(dir: &Path, conn: Connection, sink: &dyn EventSink) -> Result<Self, CoreError> {
-        let meta = |key: &str| meta_value(&conn, key);
-        let version = schema_version(&conn)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        let info = UniverseInfo {
-            id: meta("id")?,
-            name: meta("name")?,
-            path: dir.display().to_string(),
-            schema_version: version,
-            created_at: meta("created_at")?,
-        };
+        let info = read_info(dir, &conn)?;
         sink.emit(CoreEvent::UniverseOpened(info.clone()));
         Ok(Self { conn, info })
     }
@@ -180,4 +167,173 @@ impl Universe {
     pub fn info(&self) -> UniverseInfo {
         self.info.clone()
     }
+
+    /// Reads a universe's identity without writing anything: no migration, no backup. For lists.
+    pub fn peek(dir: &Path) -> Result<UniverseInfo, CoreError> {
+        let db = dir.join(DB_FILE);
+        if !db.is_file() {
+            return Err(CoreError::NotAUniverse(dir.display().to_string()));
+        }
+        let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        read_info(dir, &conn)
+    }
+
+    /// Archiving only sets a flag inside the universe; it deletes and moves nothing.
+    pub fn set_archived(&mut self, archived: bool) -> Result<(), CoreError> {
+        if archived {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO universe_meta(key, value)
+                 VALUES ('archived_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+                [],
+            )?;
+        } else {
+            self.conn
+                .execute("DELETE FROM universe_meta WHERE key = 'archived_at'", [])?;
+        }
+        self.info.archived = archived;
+        Ok(())
+    }
+
+    pub fn close(self, sink: &dyn EventSink) {
+        let id = self.info.id.clone();
+        drop(self);
+        sink.emit(CoreEvent::UniverseClosed { id });
+    }
+
+    /// An independent copy next to this universe, named "<name> (copy)" (then "(copy 2)", ...), with a
+    /// new universe id. Entity ids, history and assets are kept; backups are not copied.
+    pub fn duplicate(&self) -> Result<Universe, CoreError> {
+        let here = Path::new(&self.info.path);
+        let parent = here.parent().unwrap_or(here);
+        let (name, dir) = (1..)
+            .map(|n| {
+                let name = match n {
+                    1 => format!("{} (copy)", self.info.name),
+                    n => format!("{} (copy {n})", self.info.name),
+                };
+                folder_name(&name).map(|f| (name, parent.join(f)))
+            })
+            .find(|r| r.as_ref().map_or(true, |(_, d)| !d.exists()))
+            .expect("an unused name exists")?;
+        std::fs::create_dir(&dir)?;
+        let copied = (|| -> Result<Universe, CoreError> {
+            let db = dir.join(DB_FILE);
+            self.conn
+                .execute("VACUUM INTO ?1", [db.to_string_lossy()])?;
+            copy_dir(&here.join("assets"), &dir.join("assets"))?;
+            let mut conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            let tx = conn.transaction()?;
+            tx.execute(
+                "UPDATE universe_meta SET value = ?1 WHERE key = 'id'",
+                [uuid::Uuid::now_v7().to_string()],
+            )?;
+            tx.execute(
+                "UPDATE universe_meta SET value = ?1 WHERE key = 'name'",
+                [&name],
+            )?;
+            tx.execute("DELETE FROM universe_meta WHERE key = 'archived_at'", [])?;
+            tx.commit()?;
+            Self::finish_open(&dir, conn, &NoopSink)
+        })();
+        if copied.is_err() {
+            let _ = std::fs::remove_dir_all(&dir); // this call created it, so it holds nothing else
+        }
+        copied
+    }
+
+    /// Like `create_in`, then copies the template universe's structure (entity types, relationship
+    /// types, canon statuses), never its entries. The template is only read.
+    pub fn create_in_from(parent: &Path, name: &str, template: &Path) -> Result<Self, CoreError> {
+        let tpl = Self::peek(template)?;
+        if tpl.schema_version != SCHEMA_VERSION {
+            return Err(CoreError::Db(format!(
+                "the template '{}' uses an older format (v{}); open it once to upgrade it, then try again",
+                tpl.name, tpl.schema_version
+            )));
+        }
+        let dir = parent.join(folder_name(name)?);
+        let dir_existed = dir.exists();
+        let mut universe = Self::create_in(parent, name)?;
+        if let Err(e) = universe.copy_structure(template) {
+            drop(universe);
+            discard(&dir, dir_existed);
+            return Err(e);
+        }
+        Ok(universe)
+    }
+
+    fn copy_structure(&mut self, template: &Path) -> Result<(), CoreError> {
+        self.conn.execute(
+            "ATTACH DATABASE ?1 AS tpl",
+            [template.join(DB_FILE).to_string_lossy()],
+        )?;
+        let copied = (|| -> Result<(), CoreError> {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(
+                "PRAGMA defer_foreign_keys = ON;
+                 INSERT OR REPLACE INTO canon_status(key, label, counts_as_fact, builtin)
+                   SELECT key, label, counts_as_fact, builtin FROM tpl.canon_status;
+                 INSERT INTO entity_type(id, key, name, parent_type_id, schema_json, schema_version, builtin)
+                   SELECT id, key, name, parent_type_id, schema_json, schema_version, builtin FROM tpl.entity_type;
+                 INSERT INTO relationship_type(id, key, forward_label, inverse_label, directed, acyclic,
+                     source_must_exist, target_must_exist, allowed_source_types, allowed_target_types,
+                     metadata_schema_json)
+                   SELECT id, key, forward_label, inverse_label, directed, acyclic, source_must_exist,
+                     target_must_exist, allowed_source_types, allowed_target_types, metadata_schema_json
+                   FROM tpl.relationship_type;",
+            )?;
+            tx.commit()?;
+            Ok(())
+        })();
+        self.conn.execute("DETACH DATABASE tpl", [])?;
+        copied
+    }
+}
+
+fn read_info(dir: &Path, conn: &Connection) -> Result<UniverseInfo, CoreError> {
+    let archived = conn
+        .query_row(
+            "SELECT 1 FROM universe_meta WHERE key = 'archived_at'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    Ok(UniverseInfo {
+        id: meta_value(conn, "id")?,
+        name: meta_value(conn, "name")?,
+        path: dir.display().to_string(),
+        schema_version: schema_version(conn)?,
+        created_at: meta_value(conn, "created_at")?,
+        archived,
+    })
+}
+
+/// Removes a half-made universe: a stray universe.sqlite would block both Create and Open.
+fn discard(dir: &Path, dir_existed: bool) {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(dir.join(format!("{DB_FILE}{suffix}")));
+    }
+    let _ = std::fs::remove_dir(dir.join("assets"));
+    if !dir_existed {
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<(), CoreError> {
+    std::fs::create_dir_all(to)?;
+    if !from.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
