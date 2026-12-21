@@ -76,3 +76,21 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 8 | I | Click the "3 Characters" card | Pass: a Characters tab opens; the sidebar expands Characters; the details panel shows "3 entries in this timeline" with a "Hide details panel" button; Back becomes available |
 | 9 | I | Back | Pass: returns to the Overview; Forward becomes available |
 | 10 | I | Clicking a universe card (not its Open button), hiding the panel, Alt+arrows and mouse side buttons | **Not run** (background automation cannot click the card body or send those inputs). Covered by `clicking_a_universe_card_opens_it_but_its_other_buttons_do_not`, `the_details_panel_can_be_hidden_and_the_choice_is_remembered`, `alt_arrows_and_mouse_side_buttons_navigate` |
+
+## 2026-12-22: custom entity types (issue #8), Windows 11 Pro 10.0.26300
+
+**Build J** = release build of `9a1c9a4`; **build K** = release build of `2f0477e` (fixes found in J). Same scratch "Vael Demo" universe; the owner's universe was not used. Database checks were read-only queries on the demo's `universe.sqlite`.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | J | Start screen | Pass: New universe shows "Days per year" (365) with the plain-count note |
+| 2 | J | Characters card, then Edit type | Pass: an "Edit Characters" tab opens without the details panel; name, Inherits from, 3 entries, Delete type; Own fields "No fields yet", Add field, an empty preview |
+| 3 | J | Add field, label "Title" | Pass: key follows the label (`title`); Text settings (min/max length, pattern, Required, Searchable); the preview shows Ilse's stored title "Queen of Saltmarch" |
+| 4 | J | Searchable, Review and apply, Apply | Pass: review lists "Add field 'Title' (title)"; after Apply the database holds the field and an `attr_title` index, and no backup was made (no stored values changed) |
+| 5 | J | Change key to `rank`, review, apply | Pass: review says "Rename key 'title' to 'rank' · 2 stored versions change"; afterwards both versions hold `rank`, none hold `title`, the index is `attr_rank`, schema_version is 3, and `backups/pre-type-change-20261221T234838Z.sqlite` exists |
+| 6 | J | (found) | The review opened below the visible area; the preview showed "—" for the renamed field, before and after applying. Fixed in `2f0477e` with tests |
+| 7 | K | New type "Nobles" from the sidebar | Pass: the sidebar lists Nobles with 0 entries and its editor opens |
+| 8 | K | Delete type on Nobles | Pass: its tab closes, the sidebar drops it, Overview shows, Back is disabled |
+| 9 | K | Edit Characters | Pass: the preview shows the migrated `rank` value "Queen of Saltmarch" |
+| 10 | K | Delete type on Characters | Pass: refused with "Characters still has entries" |
+| 11 | K | Choosing a parent type (New type form or Inherits from); review scrolling into view | **Not run**: background automation cannot open selects, and the scroll was not re-checked by hand. Covered by `new_type_creates_it_reloads_the_sidebar_and_opens_its_editor`, `types_get_a_key_from_their_name_and_inherit_parent_fields`, `the_review_scrolls_into_view` |
