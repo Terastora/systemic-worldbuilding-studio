@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sws-core"]
+members = ["crates/sws-core", "crates/sws-cli"]
 
 [workspace.package]
 edition = "2024"

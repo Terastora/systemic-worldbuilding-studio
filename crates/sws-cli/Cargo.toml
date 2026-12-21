@@ -1,0 +1,18 @@
+[package]
+name = "sws-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sws"
+path = "src/main.rs"
+
+[dependencies]
+sws-core = { path = "../sws-core" }
+serde_json.workspace = true
+
+[dev-dependencies]
+assert_cmd = "2"
+tempfile.workspace = true
