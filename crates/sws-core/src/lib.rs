@@ -7,6 +7,7 @@ mod migrate;
 mod recent;
 mod resolve;
 mod session;
+mod types;
 mod universe;
 
 pub use browse::{Category, Entry, EntrySummary, TimelineInfo};
@@ -15,4 +16,8 @@ pub use events::{CoreEvent, EventSink, NoopSink};
 pub use migrate::SCHEMA_VERSION;
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use session::Session;
+pub use types::{
+    ChangeOp, EnumOption, FieldDef, FieldError, FieldKind, InheritedField, TypeInfo,
+    plain_count_ticks,
+};
 pub use universe::{Universe, UniverseInfo};

@@ -38,16 +38,27 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
 /// The copy is written under a `.partial` name, flushed to disk (VACUUM INTO does not sync), checked,
 /// and only then renamed: a file with the final name is always a complete, readable backup.
 pub(crate) fn backup(dir: &Path, conn: &Connection, from: u32) -> Result<PathBuf, CoreError> {
+    backup_named(dir, conn, &format!("pre-migration-v{from}"), from)
+}
+
+/// The same checked backup under `backups/<label>-<UTC time>.sqlite`; `version` is the schema version the
+/// copy must report.
+pub(crate) fn backup_named(
+    dir: &Path,
+    conn: &Connection,
+    label: &str,
+    from: u32,
+) -> Result<PathBuf, CoreError> {
     let backups = dir.join("backups");
     std::fs::create_dir_all(&backups)?;
     let stamp: String =
         conn.query_row("SELECT strftime('%Y%m%dT%H%M%SZ', 'now')", [], |r| r.get(0))?;
-    let mut path = backups.join(format!("pre-migration-v{from}-{stamp}.sqlite"));
+    let mut path = backups.join(format!("{label}-{stamp}.sqlite"));
     for n in 2.. {
         if !path.exists() {
             break;
         }
-        path = backups.join(format!("pre-migration-v{from}-{stamp}-{n}.sqlite"));
+        path = backups.join(format!("{label}-{stamp}-{n}.sqlite"));
     }
     let partial = path.with_extension("sqlite.partial");
     let _ = std::fs::remove_file(&partial);
