@@ -4,9 +4,24 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::migrate::{self, SCHEMA_VERSION};
 use crate::{CoreError, CoreEvent, EventSink, NoopSink};
 
-pub const SCHEMA_VERSION: u32 = 1;
+fn meta_value(conn: &Connection, key: &str) -> Result<String, CoreError> {
+    conn.query_row(
+        "SELECT value FROM universe_meta WHERE key = ?1",
+        [key],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::Db(format!("universe_meta is missing '{key}'")))
+}
+
+fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
+    meta_value(conn, "schema_version")?
+        .parse()
+        .map_err(|_| CoreError::Db("schema_version is not a number".into()))
+}
 
 /// A folder name that is valid on Windows, macOS and Linux, derived from a universe name.
 fn folder_name(name: &str) -> Result<String, CoreError> {
@@ -113,18 +128,15 @@ impl Universe {
         let mut conn = Connection::open(db)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         let tx = conn.transaction()?;
-        tx.execute_batch(include_str!("../migrations/0001_init.sql"))?;
+        tx.execute_batch(migrate::initial())?;
         tx.execute(
             "INSERT INTO universe_meta(key, value) VALUES
                ('id', ?1), ('name', ?2), ('schema_version', ?3),
                ('created_at', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
-            (
-                uuid::Uuid::now_v7().to_string(),
-                name,
-                SCHEMA_VERSION.to_string(),
-            ),
+            (uuid::Uuid::now_v7().to_string(), name, "1"),
         )?;
         tx.commit()?;
+        migrate::upgrade(&mut conn, 1)?;
         std::fs::create_dir(dir.join("assets"))?;
         Ok(conn)
     }
@@ -135,29 +147,24 @@ impl Universe {
             return Err(CoreError::NotAUniverse(dir.display().to_string()));
         }
         // No CREATE flag, and nothing is written before the version check below.
-        let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        Self::finish_open(dir, conn, sink)
-    }
-
-    fn finish_open(dir: &Path, conn: Connection, sink: &dyn EventSink) -> Result<Self, CoreError> {
-        let meta = |key: &str| -> Result<String, CoreError> {
-            conn.query_row(
-                "SELECT value FROM universe_meta WHERE key = ?1",
-                [key],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| CoreError::Db(format!("universe_meta is missing '{key}'")))
-        };
-        let version: u32 = meta("schema_version")?
-            .parse()
-            .map_err(|_| CoreError::Db("schema_version is not a number".into()))?;
+        let mut conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let version = schema_version(&conn)?;
         if version > SCHEMA_VERSION {
             return Err(CoreError::UnsupportedSchema {
                 found: version,
                 supported: SCHEMA_VERSION,
             });
         }
+        if version < SCHEMA_VERSION {
+            migrate::backup(dir, &conn, version)?;
+            migrate::upgrade(&mut conn, version)?;
+        }
+        Self::finish_open(dir, conn, sink)
+    }
+
+    fn finish_open(dir: &Path, conn: Connection, sink: &dyn EventSink) -> Result<Self, CoreError> {
+        let meta = |key: &str| meta_value(&conn, key);
+        let version = schema_version(&conn)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let info = UniverseInfo {
             id: meta("id")?,
