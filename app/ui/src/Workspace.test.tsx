@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Category } from "./bindings/Category";
 import type { Entry } from "./bindings/Entry";
@@ -159,4 +159,45 @@ test("overview_cards_open_a_category_page_whose_entries_open_articles", async ()
   fireEvent.click(await within(page).findByRole("button", { name: /^Oren the Elder/ }));
   expect(screen.getByRole("tab", { name: "Oren the Elder" })).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith("get_entry", { timeline: "canon", id: "oren" });
+});
+
+test("a_late_answer_for_the_previous_timeline_does_not_overwrite_the_current_one", async () => {
+  let releaseCanon: (v: Category[]) => void = () => {};
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) =>
+    cmd === "list_categories" && args.timeline === "canon" ? new Promise((r) => (releaseCanon = r)) : base(cmd, args),
+  );
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.change(await screen.findByLabelText("Timeline"), { target: { value: "alt" } });
+  expect(await within(sidebar()).findByRole("button", { name: "Characters 1" })).toBeTruthy();
+  await act(async () => releaseCanon(categories));
+  expect(within(sidebar()).getByRole("button", { name: "Characters 1" })).toBeTruthy();
+});
+
+test("entry_lists_are_kept_per_timeline", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "Characters 2" }));
+  await within(sidebar()).findByRole("button", { name: "Oren the Elder" });
+  fireEvent.change(screen.getByLabelText("Timeline"), { target: { value: "alt" } });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("list_entries", { timeline: "alt", typeId: "person" }));
+});
+
+test("the_filter_searches_collapsed_categories_too", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await within(sidebar()).findByRole("button", { name: "Places 1" });
+  fireEvent.change(screen.getByLabelText("Filter entries"), { target: { value: "salt" } });
+  expect(await within(sidebar()).findByRole("button", { name: "Saltmarch" })).toBeTruthy();
+  expect(within(sidebar()).queryByRole("button", { name: "Oren the Elder" })).toBeNull();
+});
+
+test("an_error_clears_when_the_view_changes", async () => {
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) =>
+    cmd === "get_entry" && args.id === "ilse" ? Promise.reject({ kind: "Db", message: "disk hiccup" }) : base(cmd, args),
+  );
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  expect((await screen.findByRole("alert")).textContent).toContain("disk hiccup");
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(screen.queryByRole("alert")).toBeNull();
 });

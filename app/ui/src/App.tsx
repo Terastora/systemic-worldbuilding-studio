@@ -60,7 +60,7 @@ export default function App() {
     return (
       <>
         {status}
-        <Workspace universe={current} onClose={() => run(closeUniverse)} />
+        <Workspace key={current.id} universe={current} onClose={() => run(closeUniverse)} />
       </>
     );
 

@@ -128,3 +128,33 @@ fn workspace_queries_need_an_open_universe() {
         other => panic!("expected NoUniverseOpen, got {other:?}"),
     }
 }
+
+#[test]
+fn backlinks_come_only_from_the_version_resolved_in_the_timeline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = world(tmp.path());
+    // Alt overrides Saltmarch with a version that does not link to Oren; Oren is linked only from that alt version.
+    Connection::open(tmp.path().join("universe.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO entity_version(entity_id, timeline_id, name) VALUES ('salt', 'alt', 'Saltmarch');
+             INSERT INTO reference(source_kind, source_id, target_id, kind)
+               SELECT 'entity_version', vid, 'oren', 'body_link' FROM entity_version
+               WHERE entity_id = 'salt' AND timeline_id = 'alt';",
+        )
+        .unwrap();
+    let linked = |tl: &str, id: &str| -> Vec<String> {
+        u.entry(tl, id)
+            .unwrap()
+            .unwrap()
+            .linked_from
+            .into_iter()
+            .map(|l| l.name)
+            .collect()
+    };
+    assert!(
+        linked("canon", "oren").is_empty(),
+        "the alt link must not show in canon"
+    );
+    assert_eq!(linked("alt", "oren"), ["Saltmarch"]);
+}

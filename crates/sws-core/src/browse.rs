@@ -117,10 +117,10 @@ impl Universe {
         let Some(mut entry) = entry else {
             return Ok(None);
         };
+        // Only the linker's version resolved in this timeline counts: reference.source_id holds that version's vid.
         let linking = format!(
-            "{LIVE} AND x.entity_id <> :id AND x.entity_id IN (
-               SELECT ev.entity_id FROM reference r JOIN entity_version ev ON ev.vid = CAST(r.source_id AS INTEGER)
-               WHERE r.source_kind = 'entity_version' AND r.target_id = :id)"
+            "{LIVE} AND x.entity_id <> :id AND x.vid IN (
+               SELECT CAST(r.source_id AS INTEGER) FROM reference r WHERE r.source_kind = 'entity_version' AND r.target_id = :id)"
         );
         let sql = format!(
             "SELECT entity_id, name, summary FROM ({}) ORDER BY name COLLATE NOCASE",

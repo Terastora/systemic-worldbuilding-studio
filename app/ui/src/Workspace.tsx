@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Category,
   type Entry,
@@ -37,24 +37,40 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     listTimelines().then(setTimelines).catch(fail);
   }, [universe.id]);
 
-  // Everything shown is resolved in the selected timeline, so a switch reloads it all.
+  // Everything shown is resolved in the selected timeline, so a switch reloads it all; a late answer for
+  // the previous timeline is dropped.
   useEffect(() => {
+    let live = true;
     setCategories(null);
-    listCategories(timeline).then(setCategories).catch(fail);
-    setEntries({});
+    setError(null);
+    listCategories(timeline)
+      .then((c) => live && setCategories(c))
+      .catch(fail);
+    return () => {
+      live = false;
+    };
   }, [universe.id, timeline]);
 
+  // Entry lists are cached per timeline and type; `loading` stops a list being asked for twice.
+  const needle = filter.trim().toLowerCase();
+  const wanted = needle ? (categories ?? []).map((c) => c.type_id) : expanded;
+  const loading = useRef(new Set<string>());
+  const listOf = (typeId: string) => entries[`${timeline}|${typeId}`];
   useEffect(() => {
-    for (const typeId of expanded) {
-      if (entries[typeId]) continue;
+    for (const typeId of wanted) {
+      const key = `${timeline}|${typeId}`;
+      if (entries[key] || loading.current.has(key)) continue;
+      loading.current.add(key);
       listEntries(timeline, typeId)
-        .then((list) => setEntries((e) => ({ ...e, [typeId]: list })))
-        .catch(fail);
+        .then((list) => setEntries((e) => ({ ...e, [key]: list })))
+        .catch(fail)
+        .finally(() => loading.current.delete(key));
     }
-  }, [expanded, entries, timeline]);
+  }, [wanted.join("|"), entries, timeline]);
 
   useEffect(() => {
     setEntry(undefined);
+    setError(null);
     if (active === OVERVIEW || active.startsWith(TYPE)) return;
     let live = true;
     getEntry(timeline, active)
@@ -79,7 +95,6 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setTabs((t) => t.filter((x) => x.id !== id));
     if (active === id) setActive(OVERVIEW);
   };
-  const needle = filter.trim().toLowerCase();
   const visible = (list: EntrySummary[]) => (needle ? list.filter((e) => e.name.toLowerCase().includes(needle)) : list);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
@@ -115,7 +130,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         {categories?.length === 0 && <p className="side-empty">No types yet</p>}
         <ul className="tree">
           {categories?.map((c) => {
-            const isOpen = expanded.includes(c.type_id);
+            const isOpen = expanded.includes(c.type_id) || !!needle;
+            const shown = visible(listOf(c.type_id) ?? []);
+            if (needle && shown.length === 0) return null;
             return (
               <li key={c.type_id}>
                 <button type="button" className="tree-item" aria-expanded={isOpen} onClick={() => toggle(c.type_id)}>
@@ -124,7 +141,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                 </button>
                 {isOpen && (
                   <ul className="tree">
-                    {visible(entries[c.type_id] ?? []).map((e) => (
+                    {shown.map((e) => (
                       <li key={e.id}>
                         <button
                           type="button"
@@ -142,7 +159,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           })}
         </ul>
         <div className="side-heading">Tools</div>
-        <ul className="tree tools">
+        <ul className="tree tools" title="Coming in a later milestone">
           <li><History size={14} aria-hidden="true" /> Timeline <small>later</small></li>
           <li><MapIcon size={14} aria-hidden="true" /> Maps <small>later</small></li>
           <li><Network size={14} aria-hidden="true" /> Graph <small>later</small></li>
@@ -169,7 +186,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           {active === OVERVIEW ? (
             <Overview universe={universe} categories={categories} onOpen={openCategory} />
           ) : active.startsWith(TYPE) ? (
-            <CategoryPage name={activeTabName ?? ""} entries={entries[active.slice(TYPE.length)]} onOpen={open} />
+            <CategoryPage name={activeTabName ?? ""} entries={(() => {
+                const list = listOf(active.slice(TYPE.length));
+                return list && visible(list);
+              })()} onOpen={open} />
           ) : entry === null ? (
             <p className="muted">{activeTabName} isn't part of this timeline.</p>
           ) : entry ? (

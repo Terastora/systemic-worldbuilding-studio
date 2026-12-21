@@ -163,6 +163,14 @@ fn queries() -> Vec<(&'static str, String)> {
         ("entity by id", resolved(Fact::Entity, "x.entity_id = :id")),
         ("whole timeline", resolved(Fact::Entity, "1")),
         (
+            "backlinks of an entry",
+            resolved(
+                Fact::Entity,
+                "x.entity_id <> :id AND x.vid IN (
+                   SELECT CAST(r.source_id AS INTEGER) FROM reference r WHERE r.source_kind = 'entity_version' AND r.target_id = :id)",
+            ),
+        ),
+        (
             "entries of a type",
             resolved(
                 Fact::Entity,
