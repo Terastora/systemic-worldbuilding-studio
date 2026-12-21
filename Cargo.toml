@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sws-core", "crates/sws-cli"]
+members = ["crates/sws-core", "crates/sws-cli", "app/src-tauri"]
 
 [workspace.package]
 edition = "2024"
