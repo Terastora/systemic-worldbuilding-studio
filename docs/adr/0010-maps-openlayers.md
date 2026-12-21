@@ -1,6 +1,6 @@
 # ADR-0010: OpenLayers pixel-space maps with entity-bound features
 
-**Status:** Proposed. Pending owner approval (M0)  
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context

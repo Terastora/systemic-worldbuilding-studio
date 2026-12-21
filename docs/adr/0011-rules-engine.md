@@ -1,6 +1,6 @@
 # ADR-0011: Declarative rules with CEL expressions; scripting deferred
 
-**Status:** Proposed. Pending owner approval (M0)  
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context

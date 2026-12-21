@@ -1,6 +1,6 @@
 # ADR-0012: Deterministic modular simulation with causal logging
 
-**Status:** Proposed. Pending owner approval (M0)  
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context

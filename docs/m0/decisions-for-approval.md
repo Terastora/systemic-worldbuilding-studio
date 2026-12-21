@@ -1,5 +1,7 @@
 # Decisions Requiring Owner Approval
 
+> **Outcome (2026-12-21):** the owner approved all recommended decisions D1–D19 (issue #4). D10's licence choice and the four owner questions below remain open; the repository stays private and unlicensed until then.
+
 **Date:** 2026-12-21 (revision 2, after independent review). No application code will be written until these are answered. Reply per item with **approve**, **choose alternative**, or **discuss**. Items are ordered by how much they constrain everything after them.
 
 | # | Decision | Recommendation | Main alternative | Reversibility | ADR |

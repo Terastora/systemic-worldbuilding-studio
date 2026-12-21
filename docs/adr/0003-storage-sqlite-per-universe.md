@@ -1,6 +1,6 @@
 # ADR-0003: One SQLite database per universe folder
 
-**Status:** Proposed. Pending owner approval (M0)  
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context

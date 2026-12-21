@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 
 ## [Unreleased]
 
+### Changed
+- ADR-0001 to ADR-0014 accepted after owner approval of D1–D19 (#4).
+
 ### Added
 - M0 architectural proposal, feasibility report, decisions for approval, provisional data model, component diagram, revised roadmap.
 - ADR-0001 to ADR-0014 (ADR-0001 accepted; the rest proposed).

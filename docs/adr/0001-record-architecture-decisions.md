@@ -1,6 +1,6 @@
 # ADR-0001: Record architecture decisions
 
-**Status:** Proposed. Becomes Accepted when the owner approves the M0 PR (it follows its own rule)
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context

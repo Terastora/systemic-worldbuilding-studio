@@ -1,6 +1,6 @@
 # ADR-0014: Independent review roles with subagent fallback
 
-**Status:** Proposed. Pending owner approval (M0)  
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context

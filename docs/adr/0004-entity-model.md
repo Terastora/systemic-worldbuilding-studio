@@ -1,6 +1,6 @@
 # ADR-0004: JSON attributes validated by user-defined type schemas; UUIDv7 ids
 
-**Status:** Proposed. Pending owner approval (M0)  
+**Status:** Accepted (owner approval 2026-12-21, issue #4)  
 **Date:** 2026-12-21
 
 ## Context
