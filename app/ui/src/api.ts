@@ -7,8 +7,9 @@ import type { UniverseInfo } from "./bindings/UniverseInfo";
 
 export type { CoreErrorDto, CoreEvent, UniverseInfo };
 
-export const createUniverse = (path: string, name: string) =>
-  invoke<UniverseInfo>("create_universe", { path, name });
+/** Creates `<parent>/<name>` (folder name made safe for the OS) and opens it. */
+export const createUniverse = (parent: string, name: string) =>
+  invoke<UniverseInfo>("create_universe", { parent, name });
 
 export const openUniverse = (path: string) => invoke<UniverseInfo>("open_universe", { path });
 

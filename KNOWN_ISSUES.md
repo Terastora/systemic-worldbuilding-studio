@@ -14,4 +14,7 @@ Open limitations of the project in its current state. Each entry: id, descriptio
 | KI-009 | Recalled facts not re-verified in M0: Apple Developer Program price, Windows signing costs, WebView2 preinstallation on Windows 11, Library of Congress format listing | Decision D11 inputs may be out of date | Re-check before D11 is decided | Open |
 | KI-010 | "Ends with participant" (end anchors) is designed but not implemented: in the spike, as-of queries treat a blank end as unbounded; validation skips blank ends on must-exist types | A dead ruler with a blank reign end would show as ruling after death in as-of views | M3 (data-model.md, "End anchors") | Open |
 | KI-011 | Full-text index holds every timeline version, including tombstones | Search must filter by timeline | M1 search issue | Open |
+| KI-012 | Folder is typed as a path; there is no folder picker yet | Awkward for long paths | Workspace basics issue (M1) | Open |
+| KI-013 | Offline run (airplane mode) not yet done by hand | Issue #5's offline criterion is unproven by manual run | Owner run, this PR | Open |
+| KI-014 | Installer build on Windows fails if the checkout and %TEMP% are on different drives (a Tauri bundler move) | Local builds only; CI unaffected | Workaround in README | Open |
 | KI-006 | The spike is Python; production core is proposed in Rust | Spike code is not reusable | Intentional: stack-neutral evidence; delete/archive after M1 | Accepted |

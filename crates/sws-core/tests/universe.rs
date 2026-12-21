@@ -100,3 +100,63 @@ fn error_serialises_as_kind_and_message() {
     assert_eq!(v["kind"], "NotAUniverse");
     assert!(!v["message"].as_str().unwrap().is_empty());
 }
+
+// Create inside a chosen parent folder: the universe gets its own subfolder named after it.
+#[test]
+fn create_in_makes_named_subfolder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let info = Universe::create_in(tmp.path(), "Vael").unwrap().info();
+    let dir = tmp.path().join("Vael");
+    assert!(dir.join("universe.sqlite").is_file());
+    assert_eq!(info.path, dir.display().to_string());
+    assert_eq!(Universe::open(&dir).unwrap().info().id, info.id);
+}
+
+#[test]
+fn create_in_sanitises_folder_name_but_keeps_exact_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let name = r#"Vael: The "First" Age? <draft>/\|*. "#;
+    let info = Universe::create_in(tmp.path(), name).unwrap().info();
+    assert_eq!(info.name, name.trim());
+    assert!(
+        tmp.path()
+            .join("Vael The First Age draft")
+            .join("universe.sqlite")
+            .is_file()
+    );
+}
+
+#[test]
+fn create_in_refuses_unusable_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in ["", "   ", "...", "?*", "CON", "nul", "com1"] {
+        assert!(
+            matches!(
+                Universe::create_in(tmp.path(), name),
+                Err(CoreError::InvalidName(_))
+            ),
+            "{name:?} should be refused"
+        );
+    }
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn create_in_refuses_existing_universe_and_nonempty_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    Universe::create_in(tmp.path(), "Vael").unwrap();
+    assert!(matches!(
+        Universe::create_in(tmp.path(), "Vael"),
+        Err(CoreError::AlreadyExists(_))
+    ));
+    std::fs::create_dir(tmp.path().join("Notes")).unwrap();
+    std::fs::write(tmp.path().join("Notes").join("todo.txt"), "keep me").unwrap();
+    assert!(matches!(
+        Universe::create_in(tmp.path(), "Notes"),
+        Err(CoreError::FolderNotEmpty(_))
+    ));
+    assert_eq!(
+        std::fs::read_dir(tmp.path().join("Notes")).unwrap().count(),
+        1
+    );
+}

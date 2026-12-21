@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 
 ## [Unreleased]
 
+### Added (M1)
+- Walking skeleton (#5): `sws-core` (universe create/open, schema guard, change events), the `sws` CLI, and a Tauri 2 + React app with typed IPC (ts-rs) and minimal capabilities. Create puts each universe in its own folder named after it. CI builds installers on Windows, Linux and macOS.
+
 ### Changed
 - ADR-0001 to ADR-0014 accepted after owner approval of D1–D19 (#4).
 - D5 changed by owner: hybrid visual + Markdown editor (ADR-0015, supersedes ADR-0009's editor choice). Owner answers recorded: single user, Windows primary, no early import of existing settings, private/unlicensed.

@@ -7,6 +7,25 @@ use ts_rs::TS;
 use crate::{CoreError, CoreEvent, EventSink, NoopSink};
 
 pub const SCHEMA_VERSION: u32 = 1;
+
+/// A folder name that is valid on Windows, macOS and Linux, derived from a universe name.
+fn folder_name(name: &str) -> Result<String, CoreError> {
+    let kept: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c))
+        .collect();
+    let folder = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    let folder = folder.trim_end_matches(['.', ' ']).to_string();
+    let stem = folder.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    if folder.is_empty() || reserved {
+        return Err(CoreError::InvalidName(name.to_string()));
+    }
+    Ok(folder)
+}
 const DB_FILE: &str = "universe.sqlite";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -41,6 +60,26 @@ impl Universe {
 
     pub fn open(dir: &Path) -> Result<Self, CoreError> {
         Self::open_with(dir, &NoopSink)
+    }
+
+    /// Creates the universe in a new subfolder of `parent`, named after the universe.
+    pub fn create_in(parent: &Path, name: &str) -> Result<Self, CoreError> {
+        Self::create_in_with(parent, name, &NoopSink)
+    }
+
+    pub fn create_in_with(
+        parent: &Path,
+        name: &str,
+        sink: &dyn EventSink,
+    ) -> Result<Self, CoreError> {
+        let dir = parent.join(folder_name(name)?);
+        if dir.join(DB_FILE).exists() {
+            return Err(CoreError::AlreadyExists(dir.display().to_string()));
+        }
+        if dir.is_dir() && std::fs::read_dir(&dir)?.next().is_some() {
+            return Err(CoreError::FolderNotEmpty(dir.display().to_string()));
+        }
+        Self::create_with(&dir, name.trim(), sink)
     }
 
     pub fn create_with(dir: &Path, name: &str, sink: &dyn EventSink) -> Result<Self, CoreError> {

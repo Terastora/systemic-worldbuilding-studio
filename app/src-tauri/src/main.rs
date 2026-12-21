@@ -30,7 +30,7 @@ fn absolute(path: &str) -> Result<&Path, CoreError> {
         Ok(p)
     } else {
         Err(CoreError::Io(format!(
-            "choose a full folder path (for example F:\\Worlds\\My World), not '{path}'"
+            "choose a full folder path (for example F:\\Worlds), not '{path}'"
         )))
     }
 }
@@ -39,10 +39,10 @@ fn absolute(path: &str) -> Result<&Path, CoreError> {
 fn create_universe(
     app: AppHandle,
     state: State<AppState>,
-    path: String,
+    parent: String,
     name: String,
 ) -> Result<UniverseInfo, CoreError> {
-    let universe = Universe::create_with(absolute(&path)?, name.trim(), &TauriSink(app))?;
+    let universe = Universe::create_in_with(absolute(&parent)?, &name, &TauriSink(app))?;
     let info = universe.info();
     *state.0.lock().expect("state lock") = Some(universe);
     Ok(info)
@@ -77,7 +77,11 @@ mod tests {
         assert!(absolute("").is_err());
         assert!(absolute("My World").is_err());
         assert!(absolute(r".\My World").is_err());
-        let abs = if cfg!(windows) { r"C:\Worlds\My World" } else { "/worlds/my world" };
+        let abs = if cfg!(windows) {
+            r"C:\Worlds\My World"
+        } else {
+            "/worlds/my world"
+        };
         assert_eq!(absolute(abs).unwrap(), std::path::Path::new(abs));
     }
 }

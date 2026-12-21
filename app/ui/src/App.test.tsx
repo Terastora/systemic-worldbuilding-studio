@@ -23,10 +23,20 @@ afterEach(cleanup);
 test("shows_core_error", async () => {
   invoke.mockRejectedValue({ kind: "NotAUniverse", message: "F:/x is not a universe" });
   render(<App />);
-  fireEvent.change(screen.getByLabelText("Universe folder"), { target: { value: "F:/x" } });
+  fireEvent.change(screen.getByLabelText(/^Folder/), { target: { value: "F:/x" } });
   fireEvent.click(screen.getByRole("button", { name: "Open" }));
   expect((await screen.findByRole("alert")).textContent).toContain("F:/x is not a universe");
   expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/x" });
+});
+
+test("create_sends_parent_folder_and_name", async () => {
+  invoke.mockResolvedValue({});
+  render(<App />);
+  fireEvent.change(screen.getByLabelText(/^Folder/), { target: { value: "F:/Worlds" } });
+  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Vael" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Vael" });
+  expect(screen.getByText(/new universe gets its own folder/i)).toBeTruthy();
 });
 
 test("status_follows_core_event", async () => {

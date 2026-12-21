@@ -25,13 +25,17 @@ export default function App() {
       <h1>Systemic Worldbuilding Studio</h1>
       <form onSubmit={(e) => e.preventDefault()} style={{ display: "grid", gap: "0.75rem" }}>
         <label>
-          Universe folder
-          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="F:\Worlds\My World" style={{ display: "block", width: "100%" }} />
+          Folder
+          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="F:\Worlds" style={{ display: "block", width: "100%" }} />
         </label>
         <label>
           Name (for a new universe)
           <input value={name} onChange={(e) => setName(e.target.value)} style={{ display: "block", width: "100%" }} />
         </label>
+        <small>
+          Create: a new universe gets its own folder inside this one, named after it. Open: choose the universe's own
+          folder.
+        </small>
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <button type="button" onClick={() => run(() => createUniverse(path, name))}>Create</button>
           <button type="button" onClick={() => run(() => openUniverse(path))}>Open</button>
