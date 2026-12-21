@@ -75,6 +75,7 @@ pub struct TypeInfo {
     pub key: String,
     pub name: String,
     pub parent_type_id: Option<String>,
+    #[ts(type = "number")] // small counter; JSON carries it as a plain number
     pub schema_version: i64,
     /// The type's own fields, in order.
     pub fields: Vec<FieldDef>,

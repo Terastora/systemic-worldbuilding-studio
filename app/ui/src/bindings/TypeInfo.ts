@@ -2,7 +2,7 @@
 import type { FieldDef } from "./FieldDef";
 import type { InheritedField } from "./InheritedField";
 
-export type TypeInfo = { id: string, key: string, name: string, parent_type_id: string | null, schema_version: bigint, 
+export type TypeInfo = { id: string, key: string, name: string, parent_type_id: string | null, schema_version: number, 
 /**
  * The type's own fields, in order.
  */

@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type Category,
+  createType,
   type Entry,
   type EntrySummary,
   errorMessage,
@@ -13,17 +14,23 @@ import {
   type UniverseInfo,
 } from "./api";
 import ThemeButton from "./ThemeButton";
+import TypeEditor from "./TypeEditor";
 
 type Tab = { id: string; name: string };
 const OVERVIEW = "overview";
 /** Category pages share the tab strip with articles; their ids carry this prefix (entity ids never do). */
 const TYPE = "type:";
+/** A type's editor tab. */
+const EDIT = "edit:";
 
-/** The open universe (direction C): sidebar by category, tabbed articles, details panel. Read-only until #8/#9. */
+/** The open universe (direction C): sidebar by category, tabbed articles, details panel; types are edited in their own tab. */
 export default function Workspace({ universe, onClose }: { universe: UniverseInfo; onClose: () => void }) {
   const [timelines, setTimelines] = useState<TimelineInfo[]>([]);
   const [timeline, setTimeline] = useState("canon");
   const [categories, setCategories] = useState<Category[] | null>(null);
+  // Bumped after a type change so the sidebar and cached entry lists reload.
+  const [revision, setRevision] = useState(0);
+  const [newType, setNewType] = useState<{ name: string; parent: string } | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
   const [filter, setFilter] = useState("");
@@ -59,7 +66,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     return () => {
       live = false;
     };
-  }, [universe.id, timeline]);
+  }, [universe.id, timeline, revision]);
 
   // Entry lists are cached per timeline and type; `loading` stops a list being asked for twice.
   const needle = filter.trim().toLowerCase();
@@ -81,7 +88,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   useEffect(() => {
     setEntry(undefined);
     setError(null);
-    if (active === OVERVIEW || active.startsWith(TYPE)) return;
+    if (active === OVERVIEW || active.startsWith(TYPE) || active.startsWith(EDIT)) return;
     let live = true;
     getEntry(timeline, active)
       .then((e) => live && setEntry(e))
@@ -107,6 +114,35 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const closeTab = (id: string) => {
     setTabs((t) => t.filter((x) => x.id !== id));
     if (active === id) open({ id: OVERVIEW, name: "Overview" });
+  };
+  const editType = (typeId: string, name: string) => open({ id: EDIT + typeId, name: `Edit ${name}` });
+  const typeChanged = (typeId: string, name: string) => {
+    setEntries({});
+    setRevision((r) => r + 1);
+    const rename = (t: Tab) =>
+      t.id === TYPE + typeId ? { ...t, name } : t.id === EDIT + typeId ? { ...t, name: `Edit ${name}` } : t;
+    setTabs((t) => t.map(rename));
+    setHistory((h) => h.map(rename));
+  };
+  const typeDeleted = (typeId: string) => {
+    const gone = (t: Tab) => t.id === TYPE + typeId || t.id === EDIT + typeId;
+    setTabs((t) => t.filter((x) => !gone(x)));
+    // Drop its pages from history so Back can't return to a type that no longer exists.
+    const kept = history.filter((x, i) => i === 0 || !gone(x));
+    setHistory([...kept, ...(kept[kept.length - 1].id === OVERVIEW ? [] : [{ id: OVERVIEW, name: "Overview" }])]);
+    setPos(kept[kept.length - 1].id === OVERVIEW ? kept.length - 1 : kept.length);
+    setEntries({});
+    setRevision((r) => r + 1);
+  };
+  const submitNewType = () => {
+    if (!newType?.name.trim()) return;
+    createType(newType.name.trim(), newType.parent || null)
+      .then((t) => {
+        setNewType(null);
+        setRevision((r) => r + 1);
+        editType(t.id, t.name);
+      })
+      .catch(fail);
   };
   const visible = (list: EntrySummary[]) => (needle ? list.filter((e) => e.name.toLowerCase().includes(needle)) : list);
   /** Back and forward reopen a page's tab if it was closed since. */
@@ -143,7 +179,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
   return (
-    <div className={`workspace${active !== OVERVIEW && showDetails ? "" : " no-details"}`}>
+    <div className={`workspace${active !== OVERVIEW && !active.startsWith(EDIT) && showDetails ? "" : " no-details"}`}>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
@@ -177,7 +213,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             ))}
           </select>
         </label>
-        {active !== OVERVIEW && (
+        {active !== OVERVIEW && !active.startsWith(EDIT) && (
           <button
             type="button"
             className="ghost icon"
@@ -195,7 +231,39 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       </header>
 
       <nav className="sidebar" aria-label="Encyclopedia">
-        <div className="side-heading">Encyclopedia</div>
+        <div className="side-heading with-action">
+          Encyclopedia
+          <button type="button" className="ghost icon" aria-label="New type" title="New type" onClick={() => setNewType(newType ? null : { name: "", parent: "" })}>
+            <Plus size={14} aria-hidden="true" />
+          </button>
+        </div>
+        {newType && (
+          <form
+            className="new-type"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitNewType();
+            }}
+          >
+            <input aria-label="New type name" placeholder="Type name, e.g. Factions" autoFocus value={newType.name} onChange={(e) => setNewType({ ...newType, name: e.target.value })} />
+            <select aria-label="New type inherits from" value={newType.parent} onChange={(e) => setNewType({ ...newType, parent: e.target.value })}>
+              <option value="">Inherits from nothing</option>
+              {categories?.map((c) => (
+                <option key={c.type_id} value={c.type_id}>
+                  Inherits from {c.name}
+                </option>
+              ))}
+            </select>
+            <div className="row">
+              <button type="button" className="ghost" onClick={() => setNewType(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="primary" aria-disabled={!newType.name.trim()}>
+                Create type
+              </button>
+            </div>
+          </form>
+        )}
         {categories?.length === 0 && <p className="side-empty">No types yet</p>}
         <ul className="tree">
           {categories?.map((c) => {
@@ -254,11 +322,20 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         <div className="page">
           {active === OVERVIEW ? (
             <Overview universe={universe} categories={categories} onOpen={openCategory} />
+          ) : active.startsWith(EDIT) ? (
+            <TypeEditor
+              key={active}
+              typeId={active.slice(EDIT.length)}
+              timeline={timeline}
+              types={categories ?? []}
+              onChanged={(t) => typeChanged(t.id, t.name)}
+              onDeleted={() => typeDeleted(active.slice(EDIT.length))}
+            />
           ) : active.startsWith(TYPE) ? (
             <CategoryPage name={activeTabName ?? ""} entries={(() => {
                 const list = listOf(active.slice(TYPE.length));
                 return list && visible(list);
-              })()} onOpen={open} />
+              })()} onOpen={open} onEdit={() => editType(active.slice(TYPE.length), activeTabName ?? "")} />
           ) : entry === null ? (
             <p className="muted">{activeTabName} isn't part of this timeline.</p>
           ) : entry ? (
@@ -267,7 +344,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         </div>
       </main>
 
-      {active !== OVERVIEW && showDetails && (
+      {active !== OVERVIEW && !active.startsWith(EDIT) && showDetails && (
       <aside className="details" aria-label="Details">
         {activeCategory ? (
           <>
@@ -343,14 +420,21 @@ function CategoryPage({
   name,
   entries,
   onOpen,
+  onEdit,
 }: {
   name: string;
   entries: EntrySummary[] | undefined;
   onOpen: (e: EntrySummary) => void;
+  onEdit: () => void;
 }) {
   return (
     <article>
-      <h1 className="title">{name}</h1>
+      <div className="title-row">
+        <h1 className="title">{name}</h1>
+        <button type="button" className="ghost" onClick={onEdit}>
+          <Pencil size={14} aria-hidden="true" /> Edit type
+        </button>
+      </div>
       <p className="subtitle">{entries ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}` : "Loading…"}</p>
       {entries?.length === 0 && <p className="muted">No entries of this type in this timeline yet.</p>}
       <ul className="entry-list">

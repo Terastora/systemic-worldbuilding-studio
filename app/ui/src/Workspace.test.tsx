@@ -274,3 +274,69 @@ test("the_details_panel_can_be_hidden_and_the_choice_is_remembered", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Show details panel" }));
   expect(screen.getByRole("complementary", { name: "Details" })).toBeTruthy();
 });
+
+// Entity types (#8).
+const typeInfo = (id: string, name: string) => ({
+  id,
+  key: id,
+  name,
+  parent_type_id: null,
+  schema_version: 1,
+  fields: [],
+  inherited: [],
+  entry_count: 0,
+  child_count: 0,
+});
+
+test("new_type_creates_it_reloads_the_sidebar_and_opens_its_editor", async () => {
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
+    if (cmd === "create_type") {
+      categories = [...categories, { type_id: "faction", key: "factions", name: "Factions", count: 0 }];
+      return Promise.resolve(typeInfo("faction", "Factions"));
+    }
+    if (cmd === "get_type") return Promise.resolve(typeInfo(args.id, "Factions"));
+    return base(cmd, args);
+  });
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "New type" }));
+  fireEvent.change(screen.getByLabelText("New type name"), { target: { value: "Factions" } });
+  fireEvent.change(screen.getByLabelText("New type inherits from"), { target: { value: "person" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create type" }));
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("create_type", { name: "Factions", parent: "person" }));
+  expect(await within(sidebar()).findByRole("button", { name: /^Factions/ })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "Edit Factions", selected: true })).toBeTruthy();
+  expect(await screen.findByLabelText("Type name")).toBeTruthy();
+});
+
+test("edit_type_opens_from_the_category_page", async () => {
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) =>
+    cmd === "get_type" ? Promise.resolve(typeInfo("person", "Characters")) : base(cmd, args),
+  );
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
+  expect(screen.getByRole("tab", { name: "Edit Characters", selected: true })).toBeTruthy();
+  expect(((await screen.findByLabelText("Type name")) as HTMLInputElement).value).toBe("Characters");
+  expect(invoke).toHaveBeenCalledWith("get_type", { id: "person" });
+});
+
+test("deleting_a_type_closes_its_tabs_and_reloads_the_sidebar", async () => {
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
+    if (cmd === "get_type") return Promise.resolve(typeInfo("place", "Places"));
+    if (cmd === "delete_type") {
+      categories = categories.filter((c) => c.type_id !== "place");
+      return Promise.resolve();
+    }
+    return base(cmd, args);
+  });
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Places, 1 entry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete type" }));
+  await vi.waitFor(() => expect(within(sidebar()).queryByRole("button", { name: /^Places/ })).toBeNull());
+  expect(screen.queryByRole("tab", { name: /Places/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: "Overview", selected: true })).toBeTruthy();
+});

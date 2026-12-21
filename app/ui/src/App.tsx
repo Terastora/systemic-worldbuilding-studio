@@ -23,6 +23,7 @@ export default function App() {
   const [parent, setParent] = useState("");
   const [name, setName] = useState("");
   const [template, setTemplate] = useState("");
+  const [yearDays, setYearDays] = useState("365");
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -157,8 +158,12 @@ export default function App() {
                   ))}
                 </select>
               </label>
-              <small>The universe gets its own folder inside this one, named after it.</small>
-              <button type="button" className="primary" onClick={() => run(() => createUniverse(parent, name, template || null))}>
+              <label>
+                Days per year
+                <input type="number" min={1} value={yearDays} onChange={(e) => setYearDays(e.target.value)} />
+              </label>
+              <small>The universe gets its own folder inside this one, named after it. Dates are counted as "year N day D" until real calendars arrive.</small>
+              <button type="button" className="primary" onClick={() => run(() => createUniverse(parent, name, template || null, Number(yearDays) || 365))}>
                 Create
               </button>
             </form>
