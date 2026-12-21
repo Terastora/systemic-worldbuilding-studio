@@ -282,7 +282,18 @@ small,
 .brand {
   font: 600 16px var(--serif);
   color: var(--accent);
-  min-width: 216px;
+  min-width: 150px;
+}
+.nav {
+  display: flex;
+  gap: 0.1rem;
+}
+button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+button[aria-disabled="true"]:hover {
+  background: transparent;
 }
 .search,
 .timeline {

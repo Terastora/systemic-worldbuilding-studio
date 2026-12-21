@@ -201,3 +201,53 @@ test("an_error_clears_when_the_view_changes", async () => {
   fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+const h1 = () => screen.getByRole("heading", { level: 1 }).textContent;
+
+test("back_and_forward_walk_the_pages_visited", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.click(await within(screen.getByRole("complementary", { name: "Details" })).findByRole("button", { name: "Saltmarch" }));
+  await screen.findByRole("heading", { level: 1, name: "Saltmarch" });
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(h1()).toBe("Vael");
+  fireEvent.click(screen.getByRole("button", { name: "Forward" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
+});
+
+test("visiting_a_new_page_after_going_back_drops_the_forward_pages", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(within(sidebar()).getByRole("button", { name: "Oren the Elder" }));
+  expect(screen.getByRole("button", { name: "Forward" }).getAttribute("aria-disabled")).toBe("true");
+});
+
+test("back_reopens_a_closed_tab", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.click(screen.getByRole("button", { name: "Close Ilse Varn" }));
+  expect(h1()).toBe("Vael");
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByRole("tab", { name: "Ilse Varn" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
+});
+
+test("alt_arrows_and_mouse_side_buttons_navigate", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+  expect(h1()).toBe("Vael");
+  fireEvent.keyDown(window, { key: "ArrowRight", altKey: true });
+  expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
+  fireEvent.mouseUp(window, { button: 3 });
+  expect(h1()).toBe("Vael");
+  fireEvent.mouseUp(window, { button: 4 });
+  expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
+});

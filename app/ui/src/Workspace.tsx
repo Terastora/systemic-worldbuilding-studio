@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type Category,
@@ -28,7 +28,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
   const [filter, setFilter] = useState("");
   const [tabs, setTabs] = useState<Tab[]>([]);
-  const [active, setActive] = useState(OVERVIEW);
+  // Browser-style history of pages visited; the current page is history[pos].
+  const [history, setHistory] = useState<Tab[]>([{ id: OVERVIEW, name: "Overview" }]);
+  const [pos, setPos] = useState(0);
+  const active = history[pos].id;
   const [entry, setEntry] = useState<Entry | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const fail = (err: unknown) => setError(errorMessage(err));
@@ -84,8 +87,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const toggle = (typeId: string) =>
     setExpanded((x) => (x.includes(typeId) ? x.filter((t) => t !== typeId) : [...x, typeId]));
   const open = (e: { id: string; name: string }) => {
-    setTabs((t) => (t.some((x) => x.id === e.id) ? t : [...t, { id: e.id, name: e.name }]));
-    setActive(e.id);
+    const page = { id: e.id, name: e.name };
+    if (page.id !== OVERVIEW) setTabs((t) => (t.some((x) => x.id === page.id) ? t : [...t, page]));
+    if (page.id === active) return;
+    setHistory((h) => [...h.slice(0, pos + 1), page]);
+    setPos(pos + 1);
   };
   const openCategory = (c: Category) => {
     setExpanded((x) => (x.includes(c.type_id) ? x : [...x, c.type_id]));
@@ -93,9 +99,39 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const closeTab = (id: string) => {
     setTabs((t) => t.filter((x) => x.id !== id));
-    if (active === id) setActive(OVERVIEW);
+    if (active === id) open({ id: OVERVIEW, name: "Overview" });
   };
   const visible = (list: EntrySummary[]) => (needle ? list.filter((e) => e.name.toLowerCase().includes(needle)) : list);
+  /** Back and forward reopen a page's tab if it was closed since. */
+  const go = (step: number) => {
+    const to = pos + step;
+    if (to < 0 || to >= history.length) return;
+    const page = history[to];
+    if (page.id !== OVERVIEW) setTabs((t) => (t.some((x) => x.id === page.id) ? t : [...t, page]));
+    setPos(to);
+  };
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      e.preventDefault();
+      goRef.current(e.key === "ArrowLeft" ? -1 : 1);
+    };
+    // Mouse side buttons: 3 is back, 4 is forward.
+    const onMouse = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+        goRef.current(e.button === 3 ? -1 : 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mouseup", onMouse);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mouseup", onMouse);
+    };
+  }, []);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
@@ -103,6 +139,21 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     <div className="workspace">
       <header className="topbar">
         <span className="brand">{universe.name}</span>
+        <span className="nav">
+          <button type="button" className="ghost icon" aria-label="Back" title="Back (Alt+Left)" aria-disabled={pos === 0} onClick={() => go(-1)}>
+            <ArrowLeft size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="ghost icon"
+            aria-label="Forward"
+            title="Forward (Alt+Right)"
+            aria-disabled={pos === history.length - 1}
+            onClick={() => go(1)}
+          >
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        </span>
         <label className="search">
           <Search size={15} aria-hidden="true" />
           <input aria-label="Filter entries" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -170,7 +221,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         <div className="tabs" role="tablist" aria-label="Open pages">
           {[{ id: OVERVIEW, name: "Overview" }, ...tabs].map((t) => (
             <div key={t.id} className={`tab${active === t.id ? " active" : ""}`}>
-              <button type="button" role="tab" aria-selected={active === t.id} onClick={() => setActive(t.id)}>
+              <button type="button" role="tab" aria-selected={active === t.id} onClick={() => open(t)}>
                 {t.name}
               </button>
               {t.id !== OVERVIEW && (
