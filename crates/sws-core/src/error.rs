@@ -1,0 +1,60 @@
+use serde::{Serialize, Serializer};
+use ts_rs::TS;
+
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    #[error("{0} already contains a universe")]
+    AlreadyExists(String),
+    #[error("{0} is not a universe (no universe.sqlite)")]
+    NotAUniverse(String),
+    #[error(
+        "this universe uses schema version {found}; this app supports up to {supported}. Update the app to open it"
+    )]
+    UnsupportedSchema { found: u32, supported: u32 },
+    #[error("file error: {0}")]
+    Io(String),
+    #[error("database error: {0}")]
+    Db(String),
+}
+
+/// What a `CoreError` looks like across the IPC boundary.
+#[derive(Serialize, TS)]
+#[ts(export)]
+pub struct CoreErrorDto {
+    pub kind: String,
+    pub message: String,
+}
+
+impl CoreError {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::AlreadyExists(_) => "AlreadyExists",
+            Self::NotAUniverse(_) => "NotAUniverse",
+            Self::UnsupportedSchema { .. } => "UnsupportedSchema",
+            Self::Io(_) => "Io",
+            Self::Db(_) => "Db",
+        }
+    }
+}
+
+impl Serialize for CoreError {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        CoreErrorDto {
+            kind: self.kind().into(),
+            message: self.to_string(),
+        }
+        .serialize(s)
+    }
+}
+
+impl From<std::io::Error> for CoreError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e.to_string())
+    }
+}
+
+impl From<rusqlite::Error> for CoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Db(e.to_string())
+    }
+}
