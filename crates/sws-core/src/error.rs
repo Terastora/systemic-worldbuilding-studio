@@ -21,6 +21,8 @@ pub enum CoreError {
         "this universe uses an older format (version {found}; current is {supported}). Open it to upgrade it (a backup is made first), then try again"
     )]
     NeedsUpgrade { found: u32, supported: u32 },
+    #[error("no universe is open")]
+    NoUniverseOpen,
     #[error("file error: {0}")]
     Io(String),
     #[error("database error: {0}")]
@@ -45,6 +47,7 @@ impl CoreError {
             Self::NotAUniverse(_) => "NotAUniverse",
             Self::UnsupportedSchema { .. } => "UnsupportedSchema",
             Self::NeedsUpgrade { .. } => "NeedsUpgrade",
+            Self::NoUniverseOpen => "NoUniverseOpen",
             Self::Io(_) => "Io",
             Self::Db(_) => "Db",
         }

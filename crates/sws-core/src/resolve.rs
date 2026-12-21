@@ -11,7 +11,7 @@
 
 /// The record families that have one row per timeline version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // the entity, relationship and assertion services (#9, M2) are the callers
+#[allow(dead_code)] // Relationship/Assertion: callers arrive with the relationship services (M2)
 pub(crate) enum Fact {
     Entity,
     Relationship,
@@ -20,7 +20,6 @@ pub(crate) enum Fact {
 
 /// SQL selecting the rows of `fact`'s table visible in timeline `:tl`, all columns, aliased so that
 /// `extra` can filter on `x` (for example `"x.entity_id = :id"`). Bind `:tl` and any parameters of `extra`.
-#[allow(dead_code)]
 pub(crate) fn resolved(fact: Fact, extra: &str) -> String {
     match fact {
         Fact::Entity => visible("entity_version", "entity_id", "exists_from_lo", extra),

@@ -15,11 +15,12 @@ const RELATIONSHIPS: i64 = 100_000;
 fn fixture(conn: &Connection) {
     conn.execute_batch(&format!(
         "BEGIN;
-INSERT INTO entity_type(id, key, name) VALUES ('person', 'person', 'Person');
+WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < 9)
+INSERT INTO entity_type(id, key, name) SELECT 'type' || i, 'type' || i, 'Type ' || i FROM k;
 INSERT INTO relationship_type(id, key, forward_label, inverse_label) VALUES ('knows', 'knows', 'knows', 'known by');
 INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 5000);
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {ENTITIES})
-INSERT INTO entity(id, type_id) SELECT 'e' || i, 'person' FROM n;
+INSERT INTO entity(id, type_id) SELECT 'e' || i, 'type' || (i % 10) FROM n;
 INSERT INTO entity_version(entity_id, timeline_id, name, exists_from_lo, exists_from_hi, canon_status)
   SELECT id, 'canon', 'Person ' || substr(id, 2), CAST(substr(id, 2) AS INTEGER), CAST(substr(id, 2) AS INTEGER), 'canon'
   FROM entity;
@@ -52,6 +53,7 @@ fn plan(conn: &Connection, sql: &str) -> Vec<String> {
         (":f", "title"),
         (":k", "42"),
         (":q", "Person"),
+        (":type", "type3"),
     ] {
         if let Some(i) = stmt.parameter_index(name).unwrap() {
             stmt.raw_bind_parameter(i, value).unwrap();
@@ -160,6 +162,14 @@ fn queries() -> Vec<(&'static str, String)> {
     vec![
         ("entity by id", resolved(Fact::Entity, "x.entity_id = :id")),
         ("whole timeline", resolved(Fact::Entity, "1")),
+        (
+            "entries of a type",
+            resolved(
+                Fact::Entity,
+                "NOT EXISTS (SELECT 1 FROM entity a WHERE a.id = x.entity_id AND a.archived_at IS NOT NULL)
+                 AND x.entity_id IN (SELECT id FROM entity WHERE type_id = :type)",
+            ),
+        ),
         ("relationships by source", resolved(Fact::Relationship, "x.source_id = :id")),
         ("relationships by target", resolved(Fact::Relationship, "x.target_id = :id")),
         ("assertions by entity and field", resolved(Fact::Assertion, "x.entity_id = :id AND x.field_key = :f")),
