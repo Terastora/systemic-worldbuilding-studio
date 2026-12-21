@@ -90,7 +90,8 @@ CREATE TABLE entity_version (
   tombstone      INTEGER NOT NULL DEFAULT 0,  -- "does not exist in this timeline"
   updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (entity_id, timeline_id),
-  CHECK (exists_from_lo <= exists_from_hi AND exists_to_lo <= exists_to_hi AND exists_from_lo <= exists_to_hi)
+  CHECK (exists_from_lo <= exists_from_hi AND exists_to_lo <= exists_to_hi AND exists_from_lo <= exists_to_hi
+         AND exists_from_hi <= exists_to_hi)
 );
 CREATE INDEX entity_version_timeline_idx ON entity_version(timeline_id);
 
@@ -139,7 +140,8 @@ CREATE TABLE relationship (
   metadata       TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(metadata)),
   tombstone      INTEGER NOT NULL DEFAULT 0,
   UNIQUE (lineage_id, timeline_id),
-  CHECK (valid_from_lo <= valid_from_hi AND valid_to_lo <= valid_to_hi AND valid_from_lo <= valid_to_hi)
+  CHECK (valid_from_lo <= valid_from_hi AND valid_to_lo <= valid_to_hi AND valid_from_lo <= valid_to_hi
+         AND valid_from_hi <= valid_to_hi)
 );
 -- Covering indexes: without target/source in the index, SQLite 3.35 chose a per-query AUTOMATIC index
 -- after ANALYZE and graph traversal went from 0.2 ms to ~800 ms (observed in M0, see feasibility report).
@@ -164,7 +166,8 @@ CREATE TABLE assertion (
   source_ref     TEXT,
   tombstone      INTEGER NOT NULL DEFAULT 0,
   UNIQUE (lineage_id, timeline_id),
-  CHECK (valid_from_lo <= valid_from_hi AND valid_to_lo <= valid_to_hi AND valid_from_lo <= valid_to_hi)
+  CHECK (valid_from_lo <= valid_from_hi AND valid_to_lo <= valid_to_hi AND valid_from_lo <= valid_to_hi
+         AND valid_from_hi <= valid_to_hi)
 );
 CREATE INDEX assertion_entity_idx ON assertion(entity_id, field_key);
 
@@ -227,6 +230,16 @@ CREATE TRIGGER entity_version_rev_del AFTER DELETE ON entity_version BEGIN
     'exists_from_lo', OLD.exists_from_lo, 'exists_from_hi', OLD.exists_from_hi,
     'exists_to_lo', OLD.exists_to_lo, 'exists_to_hi', OLD.exists_to_hi,
     'perspective_id', OLD.perspective_id, 'source_ref', OLD.source_ref, 'tombstone', OLD.tombstone));
+END;
+-- Identity rows and aliases are logged on delete, so a hard-deleted entity can be rebuilt (tags: not in spike).
+CREATE TRIGGER entity_rev_del AFTER DELETE ON entity BEGIN
+  INSERT INTO revision(record_kind, record_key, op, state) VALUES ('entity', OLD.id, 'delete', json_object(
+    'id', OLD.id, 'type_id', OLD.type_id, 'home_timeline_id', OLD.home_timeline_id,
+    'archived_at', OLD.archived_at, 'superseded_by', OLD.superseded_by));
+END;
+CREATE TRIGGER entity_alias_rev_del AFTER DELETE ON entity_alias BEGIN
+  INSERT INTO revision(record_kind, record_key, op, state) VALUES ('entity_alias', OLD.entity_id, 'delete',
+    json_object('entity_id', OLD.entity_id, 'alias', OLD.alias));
 END;
 -- Relationship and assertion revisions: same pattern. Insert/delete written out here; the spike does not
 -- exercise relationship/assertion updates (production generates all three triggers per table).

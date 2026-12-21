@@ -49,8 +49,8 @@ Licences marked "GitHub reports NOASSERTION" were taken from prior knowledge of 
 
 | Run | Result |
 |---|---|
-| `python -m unittest discover -s spikes/m0-data-model` (Py 3.9.5, SQLite 3.35.5) | 15 tests OK |
-| `py -3.10 -m unittest discover -s spikes/m0-data-model` (Py 3.10.10, SQLite 3.39.4) | 15 tests OK |
+| `python -m unittest discover -s spikes/m0-data-model` (Py 3.9.5, SQLite 3.35.5) | 17 tests OK |
+| `py -3.10 -m unittest discover -s spikes/m0-data-model` (Py 3.10.10, SQLite 3.39.4) | 17 tests OK |
 | `python tools/check_links.py` | All relative links resolve |
 
 Timings: see [the spike README](../../spikes/m0-data-model/README.md#timings-2026-12-21-windows-11-in-memory-database).

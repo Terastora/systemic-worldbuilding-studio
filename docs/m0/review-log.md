@@ -8,12 +8,12 @@
 
 | # | Finding (summary) | Evidence | Disposition |
 |---|---|---|---|
-| 1 | Docs claimed hard deletes were recoverable from the revision log; triggers covered only entity UPDATE, partial state, no-op updates logged | Executed probes | **Fixed.** Insert/update/delete triggers with full row state; no-op skip; cascaded deletes logged; reconstruction test. Restore *operation* stated as M1 design intent |
+| 1 | Docs claimed hard deletes were recoverable from the revision log; triggers covered only entity UPDATE, partial state, no-op updates logged | Executed probes | **Fixed after re-verification.** Insert/update/delete triggers with full row state for versions; delete logging for identity rows, aliases and assertions; no-op skip; cascades logged. Tags and relationship/assertion updates not logged in the spike (KI-008). Restore *operation* is M1 design intent |
 | 2 | NULL bounds: definite results not contained in possible results; inverted bounds accepted | Executed probes | **Fixed.** NULL-free bounds (int64 extremes for unbounded), `CHECK lo ≤ hi`, randomised definite ⊆ possible test |
 | 3 | Overlay query wrong: (a) grandchild tombstone ignored, (b) duplicate rows, (c) NULL divergence leaked facts, (d) timeline cycles loop forever, (e) override moved past divergence disappears | Executed probes | **Fixed** (a)–(d): lineage-based resolution, divergence NOT NULL, immutable parents + no self-parent. (e) is now **documented intended semantics** and tested |
 | 4 | Lifespan check missed definite errors (unknown birth, one-sided bounds, end after death, targets), ignored tombstones and timelines | Executed probes | **Fixed.** Rewritten on NULL-free bounds, per-relationship-type source/target requirement, per timeline, facts only; each case is a test |
 | 5 | Alias update/delete left search stale; FTS updates did full scans | Executed probes | **Fixed.** Alias update/delete triggers; FTS rowid = version id |
-| 6 | Query plans differ by SQLite version (Bloom filter on 3.39); plan guard too weak | Executed on SQLite 3.39.4 | **Fixed/redesigned.** Traversal moves into code (breadth-first indexed lookups, 0.2 ms on both versions); plan guard asserts the index is used; timings reported for both versions; KI-007 |
+| 6 | Query plans differ by SQLite version (Bloom filter on 3.39); plan guard too weak | Executed on SQLite 3.39.4 | **Redesigned.** Traversal moves into code (breadth-first indexed lookups, 0.1–0.2 ms on both versions); timings reported for both versions; KI-007. The plan guard still accepts the 3.39 Bloom-filter plan (it only rejects AUTOMATIC indexes); low impact now that traversal is in code |
 | 7 | Overstated claims: "Measured" for functional tests; unreproducible 800 ms / 30 s figures; shared-columns claim false; overlay coverage relationships-only; N-hop cost exponential; scale test lacked overrides; "CEL cannot loop" | Read + executed | **Fixed.** Evidence wording "Verified by test"; figures labelled "observed during development"; columns made consistent; entity and assertion overlays added; `(node, depth)` de-duplication; scale test with 2k overrides/tombstones; CEL wording corrected |
 | 8 | Reference-integrity test also blocked by a relationship FK, so `reference` was not isolated | Read + executed | **Fixed.** Test uses `reference` alone, including a non-entity source kind |
 | 9 | CI: docs job without setup-python; no `.gitignore` | Read | **Fixed** |
@@ -32,6 +32,19 @@
 | 8 | Decision list incomplete; Electron + Rust core option missing; ADR-0001 marked Accepted contrary to its own rule | Should fix | **Fixed.** D15–D19 added; Electron + Rust core added as planned fallback; ADR-0001 Proposed |
 | 9 | Thin coverage: units, calculated fields in as-of views, universe duplication/cross-universe links, UX basics, package key collisions, language tools, narrative model | Should fix | **Fixed in docs** (proposal §19, data model). Implementation remains milestone work |
 | 10 | Milestone-number inconsistencies; SQLite version gap; unverified "verified status"; M0 exit criteria claims; author-defined population dimensions; owner setting names in mockup | Note | **Fixed.** Numbers aligned; verification log added; population dimensions as data; neutral placeholder names |
+
+## Re-verification of revision 2 (Reviewer-1)
+
+Reviewer-1 re-ran the suite on SQLite 3.35.5 and 3.39.4 (15/15 passed) and re-ran its probes: findings 2, 3, 5 and 8 fixed; 1 partly fixed; 4 fixed for the listed cases. New adversarial probes found:
+
+| # | Finding | Disposition |
+|---|---|---|
+| R1 | Relationships stayed visible when a participant did not exist in the timeline (tombstoned, or born after the divergence); the lifespan check missed it | **Fixed.** Relationships require both participants to be visible (correlated check: 0.6 ms point query, 35 ms whole-world snapshot); a participant check reports a structural error; test #13a |
+| R2 | Lifespan check false positives: blank or unknown reign ends of mortal rulers flagged | **Partly fixed.** Blank ends on must-exist types are not compared (test #13b). Full "end anchor" design specified for M3 (data model, KI-010); unknown ends still warn by design |
+| R3 | Hard-delete recovery overstated (identity, aliases, tags not logged) | **Fixed** (identity and aliases logged; tags disclosed); wording corrected |
+| R4 | Plan guard passes on the slow 3.39 plan | **Disclosed** (row 6 above) |
+| R5 | Search returns all versions incl. tombstones | **Deferred to M1** search issue (timeline-filtered results) |
+| R6 | Latest start after latest end accepted | **Fixed.** `CHECK (from_hi <= to_hi)` on all interval tables |
 
 ## Not addressed in M0 (deferred, with reason)
 

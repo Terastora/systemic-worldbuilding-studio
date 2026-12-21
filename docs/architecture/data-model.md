@@ -30,7 +30,12 @@ Universes are isolated by construction: separate folders, separate databases. **
 5. Inherited facts keep their recorded end dates until the author overrides them in the branch. A validation rule (info severity) can list inherited facts that extend past the divergence point, for review.
 6. If the nearest version starts after a child timeline's divergence, it has not happened yet when that child branches off. The record is then not visible in the child, and older ancestor versions do not reappear.
 
-All six behaviours are verified by spike tests, including nested timelines and the reviewers' edge cases.
+7. A relationship is visible only if **both participants exist** in the timeline. If a resolved relationship points at a participant that is tombstoned or not inherited (for example someone born after the divergence point), the relationship is hidden and validation reports a structural error for the author to resolve.
+
+All seven behaviours are verified by spike tests, including nested timelines and the reviewers' edge cases.
+
+### End anchors ("ended when the person died")
+Independent intervals cannot say that a reign ended *at* the ruler's death. As a result, a dead ruler with a blank reign end would appear to rule forever, and an uncertain death would raise warnings against an equally uncertain end. **Design (M3):** relationships get an `end_anchor` (`none` / `source` / `target`). For relationship types whose participants must exist, a blank end defaults to the participant. The effective end used by as-of queries and validation is `min(recorded end, anchored participant's end)`, and anchored ends are never compared against that participant's lifespan. **In the spike:** only the validation half is approximated (a blank end is not compared, test #13b); as-of queries still treat a blank end as unbounded (KI-010).
 
 ### Time
 - Internal time: signed int64 **tick** = 1 second on the universe's own timeline.
@@ -160,4 +165,4 @@ Expressions that cannot be rewritten automatically are listed for the author bef
 
 - Default "delete" in the UI = archive (`entity.archived_at`), which is reversible and keeps the canon status.
 - Hard delete is refused while any `reference` or relationship points at the entity (verified by test). The UI lists the referrers and offers to remove them first. Versions, aliases, tags and assertions cascade.
-- Every deleted version row (including cascaded assertions) leaves its full state in the revision log (verified by test for entity versions and assertions). A hard delete can therefore be reconstructed until the log is pruned. **Restore is a design intent:** the spike verifies that the data is there, not a restore operation.
+- Every deleted version row, the identity row, aliases and cascaded assertions leave their full state in the revision log (verified by test). Tags are not logged in the spike; production logs every table. A hard delete can therefore be reconstructed until the log is pruned. **Restore is a design intent:** the spike verifies that the data is there, not a restore operation.

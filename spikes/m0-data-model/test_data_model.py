@@ -63,7 +63,11 @@ WHERE ({extra})
 
 
 def visible_relationships(extra="1"):
-    return visible("relationship", "lineage_id", "valid_from_lo", extra)
+    """Relationships visible in :tl whose participants both exist in :tl (re-verification finding 1)."""
+    return f"""SELECT r.* FROM ({visible("relationship", "lineage_id", "valid_from_lo", extra)}) r
+WHERE EXISTS ({visible_entities("x.entity_id = r.source_id")})
+  AND EXISTS ({visible_entities("x.entity_id = r.target_id")})"""  # correlated: cost per row, not per world
+
 
 
 def visible_entities(extra="1"):
@@ -72,6 +76,13 @@ def visible_entities(extra="1"):
 
 def visible_assertions(extra="1"):
     return visible("assertion", "lineage_id", "valid_from_lo", extra)
+
+
+# Structural error: a relationship resolves in :tl but a participant does not exist there (e.g. tombstoned, or
+# born after the divergence point while the relationship was inherited).
+PARTICIPANT_CHECK = f"""SELECT r.lineage_id, 'error' FROM ({visible("relationship", "lineage_id", "valid_from_lo")}) r
+WHERE r.source_id NOT IN (SELECT entity_id FROM ({visible_entities()}))
+   OR r.target_id NOT IN (SELECT entity_id FROM ({visible_entities()}))"""
 
 
 # 'definite' = true under every reading of the uncertain dates; 'possible' = under some reading.
@@ -152,13 +163,16 @@ def neighbourhood(db, start, type_id, max_depth):
 
 # Continuity: participation vs lifespan, per timeline, on resolved rows, for relationship types that require
 # their participants to exist. Interval comparisons give 'error' (certain) or 'warning' (possible).
+# A blank end (unbounded, valid_to_lo = MAX) on such a type means "ends with the participant" and is not
+# compared. shortcut: the full design stores an explicit end anchor and uses the participant's end as the
+# effective end in as-of queries too (data-model.md, "End anchors"); that is M3 work.
 LIFESPAN_CHECK = f"""
 SELECT * FROM (
   SELECT r.lineage_id, e.entity_id,
     CASE WHEN r.valid_from_hi < e.exists_from_lo OR r.valid_from_lo >= e.exists_to_hi
-              OR r.valid_to_lo > e.exists_to_hi THEN 'error'
+              OR (r.valid_to_lo < {MAX} AND r.valid_to_lo > e.exists_to_hi) THEN 'error'
          WHEN r.valid_from_lo < e.exists_from_hi OR r.valid_from_hi > e.exists_to_lo
-              OR r.valid_to_hi > e.exists_to_lo THEN 'warning'
+              OR (r.valid_to_lo < {MAX} AND r.valid_to_hi > e.exists_to_lo) THEN 'warning'
     END AS severity
   FROM ({visible_relationships()}) r
   JOIN relationship_type rt ON rt.id = r.type_id
@@ -311,6 +325,7 @@ class DataModelTests(unittest.TestCase):
         u = self.u
         e = u.entity("character", "Mira", {"title": "Scribe"}, exists=exact(10, 70))
         u.assertion(e, "title", "Archivist", frm=(y(40), y(40)))
+        u.db.execute("INSERT INTO entity_alias VALUES (?, 'The Scribe')", (e,))
         u.db.execute("UPDATE entity_version SET attributes = json_set(attributes, '$.title', 'Archivist') "
                      "WHERE entity_id = ?", (e,))
         u.db.execute("UPDATE entity_version SET name = name WHERE entity_id = ?", (e,))  # no-op
@@ -329,6 +344,10 @@ class DataModelTests(unittest.TestCase):
         self.assertEqual(reconstructed, tuple(v for c, v in zip(cols, before_delete) if c != "updated_at"))
         ops = u.db.execute("SELECT op FROM revision WHERE record_kind = 'assertion' ORDER BY seq").fetchall()
         self.assertEqual(ops, [("insert",), ("delete",)])  # cascaded delete fired the trigger
+        identity = json.loads(u.db.execute("SELECT state FROM revision WHERE record_kind = 'entity'").fetchone()[0])
+        self.assertEqual(identity["type_id"], u.types["character"])
+        alias = u.db.execute("SELECT state FROM revision WHERE record_kind = 'entity_alias'").fetchone()
+        self.assertEqual(json.loads(alias[0])["alias"], "The Scribe")
 
     # 4. Full-text search stays in sync with names, bodies and alias insert/update/delete.
     def test_full_text_search_sync(self):
@@ -374,7 +393,7 @@ class DataModelTests(unittest.TestCase):
         for _ in range(400):
             f = sorted([bound(), bound()])
             t_ = sorted([bound(), bound()])
-            if f[0] <= t_[1]:
+            if f[1] <= t_[1]:
                 u.rel("rules", src, dst, frm=tuple(f), to=tuple(t_))
         for t in [MIN + 1, y(0), y(12), y(25), y(49), MAX - 1]:
             d = set(relationships_as_of(u.db, "canon", t, "definite"))
@@ -542,6 +561,34 @@ class DataModelTests(unittest.TestCase):
         u.rel("rules", ent, realm, frm=(y(150), y(150)), status="draft")
         self.assertEqual(len(list(u.db.execute(LIFESPAN_CHECK, {"tl": "canon"}))), len(cases))
 
+    # Re-verification findings: participants must exist in the timeline; blank ends are not false errors.
+    def test_relationships_need_visible_participants(self):
+        u = self.u
+        queen, realm = u.entity("character", "Ilse"), u.entity("polity", "Vael")
+        child = u.entity("character", "Heir", exists=exact(130))
+        u.rel_type("parent_of", "parent of", "child of")
+        reign = u.rel("rules", queen, realm, frm=(y(100), y(100)))
+        parenthood = u.rel("parent_of", queen, child)               # undated, so inherited everywhere
+        u.timeline("alt-1", "canon", y(125))                        # heir born after the divergence: absent
+        u.timeline("alt-2", "canon", y(140))
+        u.version(queen, "alt-2", tombstone=1)                      # queen does not exist in alt-2
+        lineages = lambda tl: {r[0] for r in u.db.execute(f"SELECT lineage_id FROM ({visible_relationships()})",
+                                                         {"tl": tl})}
+        self.assertEqual(lineages("canon"), {reign, parenthood})
+        self.assertEqual(lineages("alt-1"), {reign})
+        self.assertEqual(lineages("alt-2"), set())
+        check = lambda tl: dict(u.db.execute(PARTICIPANT_CHECK, {"tl": tl}).fetchall())
+        self.assertEqual(check("canon"), {})
+        self.assertEqual(check("alt-1"), {parenthood: "error"})
+        self.assertEqual(check("alt-2"), {reign: "error", parenthood: "error"})  # the heir exists; the queen not
+
+    def test_blank_end_is_not_a_false_lifespan_error(self):
+        u = self.u
+        realm = u.entity("polity", "Vael")
+        mortal = u.entity("character", "Ilse", exists=exact(50, 120))
+        u.rel("rules", mortal, realm, frm=(y(80), y(80)))           # end left blank
+        self.assertEqual(list(u.db.execute(LIFESPAN_CHECK, {"tl": "canon"})), [])
+
     # 12. Canon statuses are data; only statuses marked as facts feed as-of views; archiving keeps status.
     def test_canon_status_is_data_and_archive_is_separate(self):
         u = self.u
@@ -577,8 +624,8 @@ class ScaleSmokeTest(unittest.TestCase):
         for _ in range(self.N_RELS):
             start = rnd.randrange(0, 1000) * YEAR
             end = start + rnd.randrange(1, 100) * YEAR
-            rels.append((uuid7(), rid, rnd.choice(ids), rnd.choice(ids), start, start + rnd.randrange(0, 5) * YEAR,
-                         end, end))
+            rels.append((uuid7(), rid, rnd.choice(ids), rnd.choice(ids), start,
+                         min(start + rnd.randrange(0, 5) * YEAR, end), end, end))
         u.db.executemany("""INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id,
                             valid_from_lo, valid_from_hi, valid_to_lo, valid_to_hi, canon_status)
                             VALUES (?, 'canon', ?,?,?,?,?,?,?, 'canon')""", rels)
