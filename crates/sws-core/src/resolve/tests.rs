@@ -198,7 +198,7 @@ fn own_rows_are_visible_whatever_their_start() {
     assert_eq!(w.names("alt", &ilse), ["Ilse Reborn"]);
 }
 
-// Reviewer case (a): a tombstone in the child hides the record in the grandchild too.
+// Extra case: a tombstone in the child also hides the record in the grandchild.
 #[test]
 fn tombstone_hides_in_child_and_grandchild() {
     let mut w = World::new();
@@ -210,7 +210,7 @@ fn tombstone_hides_in_child_and_grandchild() {
     assert!(w.names("alt2", &ilse).is_empty());
 }
 
-// Reviewer case (b): an override in the grandchild is visible there.
+// Extra case: a grandchild override brings back a record the child tombstoned.
 #[test]
 fn grandchild_override_is_visible() {
     let mut w = World::new();
@@ -346,6 +346,135 @@ fn relationship_and_assertion_overrides_and_tombstones() {
         w.values("canon", &queen),
         BTreeSet::from(["Queen".to_string()])
     );
+}
+
+// Reviewer case 3a (M0 review log): child override + grandchild tombstone.
+#[test]
+fn review_3a_grandchild_tombstone_of_a_child_override() {
+    let mut w = World::new();
+    let ilse = w.entity("Ilse", 0);
+    w.timeline("alt", "canon", 100);
+    w.timeline("alt2", "alt", 120);
+    w.version(&ilse, "alt", "Ilse the Exile", 0, false);
+    w.version(&ilse, "alt2", "Ilse the Exile", 0, true);
+    assert!(w.names("alt2", &ilse).is_empty());
+    assert_eq!(w.names("alt", &ilse), ["Ilse the Exile"]);
+    assert_eq!(w.names("canon", &ilse), ["Ilse"]);
+}
+
+// Reviewer case 3b: child and grandchild both override; exactly one row, the grandchild's.
+#[test]
+fn review_3b_one_row_per_record_when_two_levels_override() {
+    let mut w = World::new();
+    let ilse = w.entity("Ilse", 0);
+    w.timeline("alt", "canon", 100);
+    w.timeline("alt2", "alt", 120);
+    w.version(&ilse, "alt", "Ilse the Exile", 0, false);
+    w.version(&ilse, "alt2", "Ilse the Returned", 0, false);
+    assert_eq!(w.names("alt2", &ilse), ["Ilse the Returned"]);
+    w.rel("reign", "canon", &ilse, &ilse, 0, false);
+    w.rel("reign", "alt", &ilse, &ilse, 10, false);
+    w.rel("reign", "alt2", &ilse, &ilse, 20, false);
+    assert_eq!(w.rels("alt2"), set(&[("reign", "alt2")]));
+}
+
+// Spike test_entity_overlays_keep_identity: an entity that exists only in an alternate timeline.
+#[test]
+fn entity_only_in_an_alternate_timeline() {
+    let mut w = World::new();
+    let queen = w.entity("Ilse", 0);
+    w.timeline("alt", "canon", 100);
+    let pretender = w.id("e");
+    w.db()
+        .execute(
+            "INSERT INTO entity(id, type_id, home_timeline_id) VALUES (?1, 'person', 'alt')",
+            [&pretender],
+        )
+        .unwrap();
+    w.version(&pretender, "alt", "Pretender", 150, false);
+    w.rel("claim", "alt", &pretender, &queen, 150, false);
+    assert_eq!(w.names("alt", &pretender), ["Pretender"]);
+    assert!(w.names("canon", &pretender).is_empty());
+    assert_eq!(w.rels("alt"), set(&[("claim", "alt")]));
+    assert_eq!(w.rels("canon"), set(&[]));
+}
+
+// Rule 5: an inherited row keeps its recorded end dates.
+#[test]
+fn inherited_rows_keep_their_end_dates() {
+    let mut w = World::new();
+    let ilse = w.entity("Ilse", 0);
+    w.db()
+        .execute(
+            "UPDATE entity_version SET exists_to_lo = 300, exists_to_hi = 310 WHERE entity_id = ?1",
+            [&ilse],
+        )
+        .unwrap();
+    w.timeline("alt", "canon", 100);
+    let sql = format!(
+        "SELECT exists_to_lo, exists_to_hi FROM ({})",
+        resolved(Fact::Entity, "x.entity_id = :id")
+    );
+    let ends: (i64, i64) = w
+        .db()
+        .query_row(&sql, named_params! {":tl": "alt", ":id": ilse}, |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(ends, (300, 310));
+}
+
+// Review I3: the nearer-version check must not be narrowed by the caller's filter. A child re-points a
+// relationship from A to B, or moves an assertion to another field: the canon row must not leak back.
+#[test]
+fn filters_apply_after_resolution() {
+    let mut w = World::new();
+    let a = w.entity("A", 0);
+    let b = w.entity("B", 0);
+    let realm = w.entity("Vael", 0);
+    w.rel("reign", "canon", &a, &realm, 0, false);
+    w.assertion("t1", "canon", &a, "Queen", 0, false);
+    w.timeline("alt", "canon", 100);
+    w.rel("reign", "alt", &b, &realm, 0, false);
+    w.db()
+        .execute(
+            "INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value) VALUES ('t1', 'alt', ?1, 'epithet', '\"Queen\"')",
+            [&a],
+        )
+        .unwrap();
+    let by_source = format!(
+        "SELECT lineage_id FROM ({})",
+        resolved(Fact::Relationship, "x.source_id = :id")
+    );
+    let n = |id: &str| {
+        w.db()
+            .prepare(&by_source)
+            .unwrap()
+            .query_map(named_params! {":tl": "alt", ":id": id}, |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+            .count()
+    };
+    assert_eq!(n(&a), 0, "the canon row re-pointed in alt must not leak");
+    assert_eq!(n(&b), 1);
+    let by_field = format!(
+        "SELECT lineage_id FROM ({})",
+        resolved(
+            Fact::Assertion,
+            "x.entity_id = :id AND x.field_key = 'title'"
+        )
+    );
+    let titles = w
+        .db()
+        .prepare(&by_field)
+        .unwrap()
+        .query_map(named_params! {":tl": "alt", ":id": a}, |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap()
+        .count();
+    assert_eq!(titles, 0, "the assertion moved to another field in alt");
 }
 
 // Property test: the SQL agrees with a direct model of the rules on random timeline trees.

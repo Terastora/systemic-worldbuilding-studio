@@ -35,6 +35,8 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
 }
 
 /// Copies the database, as it is now, to `backups/pre-migration-v<from>-<UTC time>.sqlite`.
+/// The copy is written under a `.partial` name, flushed to disk (VACUUM INTO does not sync), checked,
+/// and only then renamed: a file with the final name is always a complete, readable backup.
 pub(crate) fn backup(dir: &Path, conn: &Connection, from: u32) -> Result<PathBuf, CoreError> {
     let backups = dir.join("backups");
     std::fs::create_dir_all(&backups)?;
@@ -47,6 +49,29 @@ pub(crate) fn backup(dir: &Path, conn: &Connection, from: u32) -> Result<PathBuf
         }
         path = backups.join(format!("pre-migration-v{from}-{stamp}-{n}.sqlite"));
     }
-    conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
+    let partial = path.with_extension("sqlite.partial");
+    let _ = std::fs::remove_file(&partial);
+    conn.execute("VACUUM INTO ?1", [partial.to_string_lossy()])?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&partial)?
+        .sync_all()?;
+    {
+        let copy =
+            Connection::open_with_flags(&partial, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let check: String = copy.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        let version: String = copy.query_row(
+            "SELECT value FROM universe_meta WHERE key = 'schema_version'",
+            [],
+            |r| r.get(0),
+        )?;
+        if check != "ok" || version != from.to_string() {
+            return Err(CoreError::Db(format!(
+                "backup {} failed its check",
+                partial.display()
+            )));
+        }
+    }
+    std::fs::rename(&partial, &path)?;
     Ok(path)
 }

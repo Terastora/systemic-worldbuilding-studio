@@ -79,23 +79,62 @@ fn print_plans() {
     }
 }
 
-/// Plan lines that would not scale. Small by construction: the timeline chain (`c`, `c2`, one row per
-/// ancestor) and the timeline table (`t`). `scan_ok` exempts a query whose answer is its whole table.
-fn violations(lines: &[String], scan_ok: bool) -> Vec<String> {
-    let small = |alias: &str| matches!(alias, "c" | "c2" | "t" | "timeline");
+/// Plan lines that would not scale.
+/// Small by construction, and named with reserved aliases only `resolve` uses:
+/// - the timeline chain (`chain_c`, `chain_c2`: one row per ancestor);
+/// - the timeline table (`chain_t`, `timeline`).
+///
+/// Flagged:
+/// - any other AUTOMATIC index or SCAN;
+/// - sweeping a whole timeline through a `*_timeline_idx`.
+///
+/// `whole_table` exempts a query whose answer is its whole table (only on `x`).
+fn violations(lines: &[String], whole_table: bool) -> Vec<String> {
+    let small = |alias: &str| matches!(alias, "chain_c" | "chain_c2" | "chain_t" | "timeline");
     lines
         .iter()
         .filter(|line| {
             let alias = line.split_whitespace().nth(1).unwrap_or("");
+            let exempt = small(alias) || (whole_table && alias == "x");
             let automatic = line.contains("AUTOMATIC") && !small(alias);
-            let scan = line.starts_with("SCAN ")
-                && !small(alias)
-                && !line.contains("VIRTUAL TABLE")
-                && !(scan_ok && alias == "x");
-            automatic || scan
+            let scan = line.starts_with("SCAN ") && !exempt && !line.contains("VIRTUAL TABLE");
+            let sweep = line.contains("_timeline_idx") && !exempt;
+            automatic || scan || sweep
         })
         .cloned()
         .collect()
+}
+
+#[test]
+fn guard_flags_sweeps_and_unknown_aliases() {
+    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        violations(
+            &lines(&["SEARCH x USING INDEX rel_timeline_idx (timeline_id=?)"]),
+            false
+        )
+        .len(),
+        1
+    );
+    assert_eq!(
+        violations(
+            &lines(&["SEARCH c USING AUTOMATIC COVERING INDEX (id=?)"]),
+            false
+        )
+        .len(),
+        1
+    );
+    assert_eq!(violations(&lines(&["SCAN t"]), false).len(), 1);
+    assert!(
+        violations(
+            &lines(&[
+                "SEARCH chain_c2 USING AUTOMATIC COVERING INDEX (id=?)",
+                "SCAN chain_t"
+            ]),
+            false
+        )
+        .is_empty()
+    );
 }
 
 #[test]

@@ -37,22 +37,23 @@ WHERE EXISTS ({})
     }
 }
 
-/// Rules 1-6 for one table. `key` is the logical id; `start` the lower bound of the earliest start.
+/// Rules 1-6 for one table (`chain_*` aliases are reserved; the plan guard exempts only them). `key` is the logical id; `start` the lower bound of the earliest start.
 fn visible(table: &str, key: &str, start: &str, extra: &str) -> String {
     format!(
         "WITH RECURSIVE chain(id, depth, cutoff) AS (
   SELECT id, 0, NULL FROM timeline WHERE id = :tl
   UNION ALL
-  SELECT t.parent_id, c.depth + 1, min(coalesce(c.cutoff, t.diverges_at), t.diverges_at)
-  FROM chain c CROSS JOIN timeline t ON t.id = c.id  -- CROSS JOIN keeps the chain outer: a key lookup per step
-  WHERE t.parent_id IS NOT NULL AND c.depth < 64
+  SELECT chain_t.parent_id, chain_c.depth + 1,
+         min(coalesce(chain_c.cutoff, chain_t.diverges_at), chain_t.diverges_at)
+  FROM chain chain_c CROSS JOIN timeline chain_t ON chain_t.id = chain_c.id  -- chain stays the outer loop
+  WHERE chain_t.parent_id IS NOT NULL AND chain_c.depth < 64
 )
-SELECT x.* FROM {table} x JOIN chain c ON x.timeline_id = c.id
+SELECT x.* FROM {table} x JOIN chain chain_c ON x.timeline_id = chain_c.id
 WHERE ({extra})
-  AND NOT EXISTS (SELECT 1 FROM {table} o JOIN chain c2 ON o.timeline_id = c2.id
-                  WHERE o.{key} = x.{key} AND c2.depth < c.depth)
+  AND NOT EXISTS (SELECT 1 FROM {table} o JOIN chain chain_c2 ON o.timeline_id = chain_c2.id
+                  WHERE o.{key} = x.{key} AND chain_c2.depth < chain_c.depth)
   AND x.tombstone = 0
-  AND (c.cutoff IS NULL OR x.{start} < c.cutoff)"
+  AND (chain_c.cutoff IS NULL OR x.{start} < chain_c.cutoff)"
     )
 }
 

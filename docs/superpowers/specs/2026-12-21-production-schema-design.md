@@ -21,7 +21,7 @@ Turn the M0 provisional data model ([data-model.md](../../architecture/data-mode
 - **Timeline resolution:** one function in `sws-core` (`resolve`) builds the resolution query for entity versions, relationships and assertions. It follows the seven rules in data-model.md.
   - Relationships also require both participants to resolve.
   - Tested with every reviewer case from the M0 review log, plus a property-based test that compares it with a direct in-memory model on random timeline trees.
-- **Query-plan guards:** a generated universe (10,000 entities, 100,000 relationships, overrides and tombstones in an alternate timeline). Tests assert that the plans of the core queries contain no `AUTOMATIC` index and no full `SCAN` of the large tables.
+- **Query-plan guards:** a generated universe (10,000 entities, 100,000 relationships, overrides and tombstones in an alternate timeline). Tests assert that the plans of the core queries contain no `AUTOMATIC` index on a stored table, no full `SCAN` and no sweep through a timeline index of the large tables. Exempt: the in-query timeline chain (a few rows, reserved `chain_*` aliases) and the whole-timeline listing, whose answer is the whole table.
 
 ## Non-goals
 - A user interface.

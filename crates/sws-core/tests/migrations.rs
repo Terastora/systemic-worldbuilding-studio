@@ -187,3 +187,176 @@ fn author_entered_dates_are_stored_beside_ticks() {
         assert_eq!(default, "'{}'", "{table}.dates_meta");
     }
 }
+
+fn world(tmp: &Path) -> Connection {
+    Universe::create(tmp, "Test Universe").unwrap();
+    let conn = db(tmp);
+    conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+    conn.execute_batch(
+        "INSERT INTO entity_type(id, key, name) VALUES ('person', 'person', 'Person');
+         INSERT INTO entity(id, type_id) VALUES ('e1', 'person'), ('e2', 'person');
+         INSERT INTO entity_version(entity_id, timeline_id, name) VALUES ('e1', 'canon', 'Ilse'), ('e2', 'canon', 'Vael');",
+    )
+    .unwrap();
+    conn
+}
+
+fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+// M0 review R1-5: aliases stay in sync with search on insert, update and delete.
+#[test]
+fn search_follows_alias_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let conn = world(tmp.path());
+    let hits = |q: &str| {
+        count(
+            &conn,
+            &format!("SELECT count(*) FROM entity_fts WHERE entity_fts MATCH '{q}'"),
+        )
+    };
+    conn.execute(
+        "INSERT INTO entity_alias(entity_id, alias) VALUES ('e1', 'Stormqueen')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(hits("stormqueen"), 1);
+    conn.execute(
+        "UPDATE entity_alias SET alias = 'Seaqueen' WHERE entity_id = 'e1'",
+        [],
+    )
+    .unwrap();
+    assert_eq!((hits("stormqueen"), hits("seaqueen")), (0, 1));
+    conn.execute("DELETE FROM entity_alias WHERE entity_id = 'e1'", [])
+        .unwrap();
+    assert_eq!(hits("seaqueen"), 0);
+}
+
+// M0 review R1-1 / re-verification R3: a hard-deleted entity can be rebuilt from the revision log,
+// including rows removed by cascade.
+#[test]
+fn hard_delete_is_fully_logged_including_cascades() {
+    let tmp = tempfile::tempdir().unwrap();
+    let conn = world(tmp.path());
+    conn.execute_batch(
+        "INSERT INTO entity_alias(entity_id, alias) VALUES ('e1', 'Stormqueen');
+         INSERT INTO tag(id, name) VALUES ('t', 'royal');
+         INSERT INTO entity_tag(entity_id, tag_id) VALUES ('e1', 't');
+         INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value) VALUES ('a', 'canon', 'e1', 'title', '\"Queen\"');
+         DELETE FROM entity WHERE id = 'e1';",
+    )
+    .unwrap();
+    for kind in [
+        "entity",
+        "entity_version",
+        "entity_alias",
+        "entity_tag",
+        "assertion",
+    ] {
+        let n = count(
+            &conn,
+            &format!(
+                "SELECT count(*) FROM revision WHERE record_kind = '{kind}' AND op = 'delete'"
+            ),
+        );
+        assert_eq!(n, 1, "delete of {kind} not logged");
+    }
+    let name: String = conn
+        .query_row("SELECT state ->> '$.name' FROM revision WHERE record_kind = 'entity_version' AND op = 'delete'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(name, "Ilse");
+}
+
+// M0 review R1-8 / R2-7: a reference alone, from any kind of source, keeps its target from being deleted.
+#[test]
+fn a_reference_alone_blocks_deleting_its_target() {
+    let tmp = tempfile::tempdir().unwrap();
+    let conn = world(tmp.path());
+    conn.execute(
+        "INSERT INTO reference(source_kind, source_id, target_id, kind) VALUES ('map_feature', 'f1', 'e2', 'geometry')",
+        [],
+    )
+    .unwrap();
+    assert!(
+        conn.execute("DELETE FROM entity WHERE id = 'e2'", [])
+            .is_err()
+    );
+}
+
+// M0 review R2-6: canon statuses are data; an author's own status works everywhere a built-in does.
+#[test]
+fn custom_canon_status_is_usable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let conn = world(tmp.path());
+    assert!(
+        conn.execute(
+            "UPDATE entity_version SET canon_status = 'apocryphal' WHERE entity_id = 'e1'",
+            []
+        )
+        .is_err()
+    );
+    conn.execute("INSERT INTO canon_status(key, label, counts_as_fact) VALUES ('apocryphal', 'Apocryphal', 0)", []).unwrap();
+    conn.execute(
+        "UPDATE entity_version SET canon_status = 'apocryphal' WHERE entity_id = 'e1'",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE canon_status SET label = 'Accepted' WHERE key = 'canon'",
+        [],
+    )
+    .unwrap();
+}
+
+// M0 review R1-2 / R6 on every dated table, and dates_meta must be JSON.
+#[test]
+fn interval_and_date_checks_hold_on_every_dated_table() {
+    let tmp = tempfile::tempdir().unwrap();
+    let conn = world(tmp.path());
+    conn.execute("INSERT INTO relationship_type(id, key, forward_label, inverse_label) VALUES ('r', 'r', 'r', 'r')", []).unwrap();
+    let bad = [
+        "INSERT INTO entity_version(entity_id, timeline_id, name, exists_from_lo) VALUES ('e1', 'x', 'n', NULL)",
+        "INSERT INTO entity(id, type_id) VALUES ('e3', 'person'); INSERT INTO entity_version(entity_id, timeline_id, name, exists_from_lo, exists_from_hi) VALUES ('e3', 'canon', 'n', 10, 5)",
+        "INSERT INTO entity(id, type_id) VALUES ('e4', 'person'); INSERT INTO entity_version(entity_id, timeline_id, name, exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi) VALUES ('e4', 'canon', 'n', 0, 200, 0, 50)",
+        "INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id, valid_to_hi) VALUES ('l', 'canon', 'r', 'e1', 'e2', NULL)",
+        "INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id, valid_from_lo, valid_from_hi) VALUES ('l', 'canon', 'r', 'e1', 'e2', 9, 1)",
+        "INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id, dates_meta) VALUES ('l', 'canon', 'r', 'e1', 'e2', 'not json')",
+        "UPDATE entity_version SET dates_meta = '{' WHERE entity_id = 'e1'",
+    ];
+    for sql in bad {
+        conn.execute_batch("SAVEPOINT s").unwrap();
+        assert!(conn.execute_batch(sql).is_err(), "accepted: {sql}");
+        conn.execute_batch("ROLLBACK TO s; RELEASE s").unwrap();
+    }
+}
+
+// Review I1: the backup is complete and verified before the upgrade, and a failed backup blocks it.
+#[test]
+fn backup_is_finished_before_upgrading_and_failure_blocks_upgrade() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v1(tmp.path());
+    std::fs::write(
+        tmp.path().join("backups"),
+        "a file where the folder should be",
+    )
+    .unwrap();
+    assert!(Universe::open(tmp.path()).is_err());
+    assert_eq!(
+        meta(&db(tmp.path()), "schema_version"),
+        "1",
+        "no upgrade without a backup"
+    );
+
+    std::fs::remove_file(tmp.path().join("backups")).unwrap();
+    Universe::open(tmp.path()).unwrap();
+    let names: Vec<String> = std::fs::read_dir(tmp.path().join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(
+        names[0].ends_with(".sqlite") && !names[0].contains("partial"),
+        "{names:?}"
+    );
+}
