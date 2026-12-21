@@ -17,6 +17,10 @@ pub enum CoreError {
         "this universe uses schema version {found}; this app supports up to {supported}. Update the app to open it"
     )]
     UnsupportedSchema { found: u32, supported: u32 },
+    #[error(
+        "this universe uses an older format (version {found}; current is {supported}). Open it to upgrade it (a backup is made first), then try again"
+    )]
+    NeedsUpgrade { found: u32, supported: u32 },
     #[error("file error: {0}")]
     Io(String),
     #[error("database error: {0}")]
@@ -40,6 +44,7 @@ impl CoreError {
             Self::InvalidName(_) => "InvalidName",
             Self::NotAUniverse(_) => "NotAUniverse",
             Self::UnsupportedSchema { .. } => "UnsupportedSchema",
+            Self::NeedsUpgrade { .. } => "NeedsUpgrade",
             Self::Io(_) => "Io",
             Self::Db(_) => "Db",
         }

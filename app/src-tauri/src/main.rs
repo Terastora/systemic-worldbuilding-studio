@@ -6,12 +6,11 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use sws_core::{CoreError, CoreEvent, EventSink, Universe, UniverseInfo};
-use tauri::{AppHandle, Emitter, State};
+use sws_core::{CoreError, CoreEvent, EventSink, Session, UniverseInfo, UniverseSummary};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-/// The currently open universe, if any.
-#[derive(Default)]
-struct AppState(Mutex<Option<Universe>>);
+/// The session (open universe + recent list) lives in sws-core, where it is tested.
+struct AppState(Mutex<Session>);
 
 /// Forwards core change events to the UI as the `core-event` event.
 struct TauriSink(AppHandle);
@@ -35,35 +34,78 @@ fn absolute(path: &str) -> Result<&Path, CoreError> {
     }
 }
 
-#[tauri::command]
-fn create_universe(
-    app: AppHandle,
-    state: State<AppState>,
-    parent: String,
-    name: String,
-) -> Result<UniverseInfo, CoreError> {
-    let universe = Universe::create_in_with(absolute(&parent)?, &name, &TauriSink(app))?;
-    let info = universe.info();
-    *state.0.lock().expect("state lock") = Some(universe);
-    Ok(info)
+fn session<'a>(state: &'a State<AppState>) -> std::sync::MutexGuard<'a, Session> {
+    state.0.lock().expect("session lock")
 }
 
-#[tauri::command]
+// `async`: commands run off the UI thread, so a long duplicate or a slow drive never freezes the window.
+
+#[tauri::command(async)]
+fn list_universes(
+    state: State<'_, AppState>,
+    show_archived: bool,
+) -> Result<Vec<UniverseSummary>, CoreError> {
+    Ok(session(&state).list(show_archived))
+}
+
+#[tauri::command(async)]
+fn create_universe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    parent: String,
+    name: String,
+    template: Option<String>,
+) -> Result<UniverseInfo, CoreError> {
+    let template = template.as_deref().map(absolute).transpose()?;
+    session(&state).create(absolute(&parent)?, &name, template, &TauriSink(app))
+}
+
+#[tauri::command(async)]
 fn open_universe(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     path: String,
 ) -> Result<UniverseInfo, CoreError> {
-    let universe = Universe::open_with(absolute(&path)?, &TauriSink(app))?;
-    let info = universe.info();
-    *state.0.lock().expect("state lock") = Some(universe);
-    Ok(info)
+    session(&state).open(absolute(&path)?, &TauriSink(app))
+}
+
+#[tauri::command(async)]
+fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), CoreError> {
+    session(&state).close(&TauriSink(app));
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn duplicate_universe(state: State<'_, AppState>, path: String) -> Result<UniverseInfo, CoreError> {
+    session(&state).duplicate(absolute(&path)?)
+}
+
+#[tauri::command(async)]
+fn set_archived(state: State<'_, AppState>, path: String, archived: bool) -> Result<(), CoreError> {
+    session(&state).set_archived(absolute(&path)?, archived)
+}
+
+#[tauri::command(async)]
+fn forget_universe(state: State<'_, AppState>, path: String) -> Result<(), CoreError> {
+    session(&state).forget(Path::new(&path))
 }
 
 fn main() {
     tauri::Builder::default()
-        .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![create_universe, open_universe])
+        .setup(|app| {
+            let recent_file = app.path().app_config_dir()?.join("recent.json");
+            app.manage(AppState(Mutex::new(Session::new(recent_file))));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_universes,
+            create_universe,
+            open_universe,
+            close_universe,
+            duplicate_universe,
+            set_archived,
+            forget_universe
+        ])
         .run(tauri::generate_context!())
         .expect("error while running the application");
 }

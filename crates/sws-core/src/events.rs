@@ -9,6 +9,7 @@ use crate::UniverseInfo;
 #[ts(export)]
 pub enum CoreEvent {
     UniverseOpened(UniverseInfo),
+    UniverseClosed { id: String },
 }
 
 pub trait EventSink: Send + Sync {
