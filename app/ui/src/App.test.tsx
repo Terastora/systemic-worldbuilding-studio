@@ -1,7 +1,9 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import type { CoreEvent } from "./bindings/CoreEvent";
+import type { UniverseInfo } from "./bindings/UniverseInfo";
+import type { UniverseSummary } from "./bindings/UniverseSummary";
 
 const invoke = vi.fn();
 let coreListener: ((e: { payload: CoreEvent }) => void) | undefined;
@@ -14,45 +16,96 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
+const info = (name: string, archived = false): UniverseInfo => ({
+  id: `id-${name}`,
+  name,
+  path: `F:/Worlds/${name}`,
+  schema_version: 2,
+  created_at: "2026-12-21T00:00:00Z",
+  archived,
+});
+const row = (i: UniverseInfo): UniverseSummary => ({ path: i.path, last_opened: "2026-12-22T10:00:00Z", info: i, problem: null });
+const gone: UniverseSummary = { path: "F:/Worlds/Gone", last_opened: "2026-12-20T10:00:00Z", info: null, problem: "F:/Worlds/Gone is not a universe" };
+
+let listed: UniverseSummary[] = [];
 beforeEach(() => {
-  invoke.mockReset();
   coreListener = undefined;
+  listed = [row(info("Vael")), gone];
+  invoke.mockReset();
+  invoke.mockImplementation((cmd: string) => Promise.resolve(cmd === "list_universes" ? listed : undefined));
 });
 afterEach(cleanup);
 
-test("shows_core_error", async () => {
-  invoke.mockRejectedValue({ kind: "NotAUniverse", message: "F:/x is not a universe" });
+const rowOf = async (name: string) => (await screen.findByText(name)).closest("li") as HTMLElement;
+const emit = (payload: CoreEvent) => act(() => coreListener!({ payload }));
+
+test("lists_recent_universes_including_unavailable_ones", async () => {
   render(<App />);
-  fireEvent.change(screen.getByLabelText(/^Folder/), { target: { value: "F:/x" } });
-  fireEvent.click(screen.getByRole("button", { name: "Open" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("F:/x is not a universe");
-  expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/x" });
+  expect(await screen.findByText("Vael")).toBeTruthy();
+  expect(screen.getByText(/Gone is not a universe/)).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("list_universes", { showArchived: false });
 });
 
-test("create_sends_parent_folder_and_name", async () => {
-  invoke.mockResolvedValue({});
+test("show_archived_asks_for_archived_universes", async () => {
   render(<App />);
+  await screen.findByText("Vael");
+  fireEvent.click(screen.getByLabelText("Show archived"));
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("list_universes", { showArchived: true }));
+});
+
+test("row_actions_call_the_backend", async () => {
+  render(<App />);
+  const vael = await rowOf("Vael");
+  fireEvent.click(within(vael).getByRole("button", { name: "Open" }));
+  expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/Worlds/Vael" });
+  fireEvent.click(within(vael).getByRole("button", { name: "Duplicate" }));
+  expect(invoke).toHaveBeenCalledWith("duplicate_universe", { path: "F:/Worlds/Vael" });
+  fireEvent.click(within(vael).getByRole("button", { name: "Archive" }));
+  expect(invoke).toHaveBeenCalledWith("set_archived", { path: "F:/Worlds/Vael", archived: true });
+  fireEvent.click(within(vael).getByRole("button", { name: "Remove from list" }));
+  expect(invoke).toHaveBeenCalledWith("forget_universe", { path: "F:/Worlds/Vael" });
+});
+
+test("archived_rows_offer_unarchive", async () => {
+  listed = [row(info("Old", true))];
+  render(<App />);
+  const old = await rowOf("Old");
+  expect(within(old).getByText("Archived")).toBeTruthy();
+  fireEvent.click(within(old).getByRole("button", { name: "Unarchive" }));
+  expect(invoke).toHaveBeenCalledWith("set_archived", { path: "F:/Worlds/Old", archived: false });
+});
+
+test("create_blank_or_from_a_template", async () => {
+  render(<App />);
+  await screen.findByText("Vael");
   fireEvent.change(screen.getByLabelText(/^Folder/), { target: { value: "F:/Worlds" } });
-  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Vael" } });
+  fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Ash" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Vael" });
-  expect(screen.getByText(/new universe gets its own folder/i)).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Ash", template: null });
+  fireEvent.change(screen.getByLabelText(/^Start from/), { target: { value: "F:/Worlds/Vael" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Ash", template: "F:/Worlds/Vael" });
 });
 
-test("status_follows_core_event", async () => {
+test("open_and_close_follow_core_events", async () => {
   render(<App />);
   await vi.waitFor(() => expect(coreListener).toBeDefined());
-  act(() =>
-    coreListener!({
-      payload: {
-        type: "UniverseOpened",
-        id: "0190",
-        name: "Test Universe",
-        path: "F:/Test Universe",
-        schema_version: 1,
-        created_at: "2026-12-21T00:00:00Z",
-      },
-    }),
+  emit({ type: "UniverseOpened", ...info("Vael") });
+  expect(screen.getByRole("status").textContent).toContain("Vael");
+  fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
+  expect(invoke).toHaveBeenCalledWith("close_universe");
+  emit({ type: "UniverseClosed", id: "id-Vael" });
+  expect(screen.getByRole("status").textContent).toContain("No universe open");
+  expect(await screen.findByText("Vael")).toBeTruthy();
+});
+
+test("shows_core_error", async () => {
+  invoke.mockImplementation((cmd: string) =>
+    cmd === "list_universes" ? Promise.resolve([]) : Promise.reject({ kind: "NotAUniverse", message: "F:/x is not a universe" }),
   );
-  expect(screen.getByRole("status").textContent).toContain("Test Universe");
+  render(<App />);
+  fireEvent.change(screen.getByLabelText(/^Universe folder/), { target: { value: "F:/x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open folder" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("F:/x is not a universe");
+  expect(invoke).toHaveBeenCalledWith("open_universe", { path: "F:/x" });
 });
