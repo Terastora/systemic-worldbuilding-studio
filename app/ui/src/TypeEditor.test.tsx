@@ -172,3 +172,38 @@ test("the_preview_keeps_a_renamed_fields_value_and_reloads_after_apply", async (
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Apply" }));
   await vi.waitFor(() => expect(entryLoads()).toBeGreaterThan(before));
 });
+
+test("a_key_typed_by_hand_stops_following_the_label", async () => {
+  render(<TypeEditor {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+  fireEvent.change(screen.getByLabelText("Key"), { target: { value: "custom" } });
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Rank" } });
+  expect((screen.getByLabelText("Key") as HTMLInputElement).value).toBe("custom");
+});
+
+test("option_keys_are_unique_and_never_empty", async () => {
+  render(<TypeEditor {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+  fireEvent.change(screen.getByLabelText("Field type"), { target: { value: "enum" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add option" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add option" }));
+  fireEvent.change(screen.getByLabelText("Option 1 label"), { target: { value: "!!" } });
+  fireEvent.change(screen.getByLabelText("Option 2 label"), { target: { value: "!!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Apply" }));
+  await vi.waitFor(() => {
+    const keys = sentFields()[2].options.map((o) => o.key);
+    expect(keys.every((k) => k !== "")).toBe(true);
+    expect(new Set(keys).size).toBe(2);
+  });
+});
+
+test("changing_the_parent_keeps_unsaved_field_edits", async () => {
+  render(<TypeEditor {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+  fireEvent.change(screen.getByLabelText("Inherits from"), { target: { value: "" } });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("set_type_parent", { id: "chars", parent: null }));
+  await vi.waitFor(() => expect(invoke.mock.calls.filter((c) => c[0] === "get_type").length).toBe(2));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(within(fieldList()).getByRole("button", { name: "New field" })).toBeTruthy();
+});

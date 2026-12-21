@@ -73,6 +73,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const [review, setReview] = useState<ChangeOp[] | null>(null);
   const [sample, setSample] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
+  // New fields whose key was typed by hand: their key no longer follows the label.
+  const [handKeys, setHandKeys] = useState<Set<string>>(new Set());
   const fail = (err: unknown) => setError(errorMessage(err));
   const reviewRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -159,11 +161,12 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
       })
       .catch(fail);
   };
+  // Re-parenting is saved at once but keeps any unsaved field edits.
   const reparent = (parent: string) =>
     setTypeParent(info.id, parent || null)
       .then(() => getType(info.id))
       .then((t) => {
-        load(t);
+        setInfo(t);
         onChanged(t);
       })
       .catch(fail);
@@ -254,13 +257,20 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                   onChange={(e) => {
                     const label = e.target.value;
                     // A new field's key follows its label; an existing key changes only on purpose (a migration).
-                    update(saved.has(field.id) ? { label } : { label, key: unique(keyFrom(label) || "field", takenKeys(field.id)) });
+                    const follow = !saved.has(field.id) && !handKeys.has(field.id);
+                    update(follow ? { label, key: unique(keyFrom(label) || "field", takenKeys(field.id)) } : { label });
                   }}
                 />
               </label>
               <label>
                 Key
-                <input value={field.key} onChange={(e) => update({ key: e.target.value })} />
+                <input
+                  value={field.key}
+                  onChange={(e) => {
+                    setHandKeys((h) => new Set(h).add(field.id));
+                    update({ key: e.target.value });
+                  }}
+                />
               </label>
               <label>
                 Field type
@@ -318,8 +328,9 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                         value={o.label}
                         onChange={(e) => {
                           const label = e.target.value;
+                          const others = new Set(field.options.filter((_, j) => j !== i).map((x) => x.key));
                           const options = field.options.map((x, j) =>
-                            j === i ? { label, key: savedOptions.has(x.key) ? x.key : keyFrom(label) } : x,
+                            j === i ? { label, key: savedOptions.has(x.key) ? x.key : unique(keyFrom(label) || "option", others) } : x,
                           );
                           update({ options });
                         }}
@@ -334,7 +345,9 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                       </button>
                     </div>
                   ))}
-                  <button type="button" className="ghost" onClick={() => update({ options: [...field.options, { key: "", label: "" }] })}>
+                  <button type="button" className="ghost" onClick={() =>
+                      update({ options: [...field.options, { key: unique("option", new Set(field.options.map((o) => o.key))), label: "" }] })
+                    }>
                     <Plus size={13} aria-hidden="true" /> Add option
                   </button>
                 </fieldset>

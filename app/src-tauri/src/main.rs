@@ -61,6 +61,8 @@ fn create_universe(
     year_days: Option<u32>,
 ) -> Result<UniverseInfo, CoreError> {
     let template = template.as_deref().map(absolute).transpose()?;
+    // Checked first so a bad value can't leave a half-made universe behind.
+    year_days.map(sws_core::check_year_days).transpose()?;
     let mut s = session(&state);
     let info = s.create(absolute(&parent)?, &name, template, &TauriSink(app))?;
     if let Some(days) = year_days {

@@ -18,6 +18,6 @@ pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use session::Session;
 pub use types::{
     ChangeOp, EnumOption, FieldDef, FieldError, FieldKind, InheritedField, TypeInfo,
-    plain_count_ticks,
+    check_year_days, plain_count_ticks,
 };
 pub use universe::{Universe, UniverseInfo};

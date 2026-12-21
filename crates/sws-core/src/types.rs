@@ -185,6 +185,14 @@ pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError>
     Ok(())
 }
 
+/// Days per year for the placeholder calendar: checked before a universe is created with it.
+pub fn check_year_days(days: u32) -> Result<(), CoreError> {
+    if days == 0 || days > 100_000 {
+        return Err(bad("days per year must be between 1 and 100000"));
+    }
+    Ok(())
+}
+
 const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)";
 
 impl Universe {
@@ -271,7 +279,7 @@ impl Universe {
 
     /// Only while the type has no entries: their stored values were checked against the old chain.
     pub fn set_type_parent(&self, id: &str, parent: Option<&str>) -> Result<(), CoreError> {
-        let info = self.type_info(id)?;
+        self.type_info(id)?;
         if let Some(p) = parent {
             if self.subtree(id)?.contains(p) {
                 return Err(bad(
@@ -296,9 +304,14 @@ impl Universe {
                 )));
             }
         }
-        if info.entry_count > 0 {
+        let subtree_entries: u32 = self.conn.query_row(
+            &format!("{SUBTREE} SELECT count(*) FROM entity WHERE type_id IN sub"),
+            [id],
+            |r| r.get(0),
+        )?;
+        if subtree_entries > 0 {
             return Err(bad(
-                "the parent can only change while the type has no entries",
+                "the parent can only change while the type and its child types have no entries",
             ));
         }
         self.conn.execute(
@@ -437,6 +450,29 @@ impl Universe {
             "{SUBTREE} SELECT vid FROM entity_version WHERE entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
         );
         let entities = format!("{SUBTREE} SELECT id FROM entity WHERE type_id IN sub");
+        // Removals first: a rename may take a key that this same change frees.
+        for key in &removals {
+            tx.execute(
+                &format!(
+                    "UPDATE entity_version SET attributes = json_remove(attributes, '$.{key}')
+                     WHERE json_type(attributes, '$.{key}') IS NOT NULL AND vid IN ({versions})"
+                ),
+                [id],
+            )?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM assertion WHERE field_key = ?2 AND entity_id IN ({entities})"
+                ),
+                params![id, key],
+            )?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM reference WHERE kind = 'field' AND field_key = ?2 AND source_kind = 'entity_version'
+                     AND CAST(source_id AS INTEGER) IN ({versions})"
+                ),
+                params![id, key],
+            )?;
+        }
         // Two steps through a temporary key so a swap (a→b, b→a) cannot clobber values.
         let staged: Vec<(String, String, String)> = renames
             .iter()
@@ -462,28 +498,6 @@ impl Universe {
                     params![id, to, from],
                 )?;
             }
-        }
-        for key in &removals {
-            tx.execute(
-                &format!(
-                    "UPDATE entity_version SET attributes = json_remove(attributes, '$.{key}')
-                     WHERE json_type(attributes, '$.{key}') IS NOT NULL AND vid IN ({versions})"
-                ),
-                [id],
-            )?;
-            tx.execute(
-                &format!(
-                    "DELETE FROM assertion WHERE field_key = ?2 AND entity_id IN ({entities})"
-                ),
-                params![id, key],
-            )?;
-            tx.execute(
-                &format!(
-                    "DELETE FROM reference WHERE kind = 'field' AND field_key = ?2 AND source_kind = 'entity_version'
-                     AND CAST(source_id AS INTEGER) IN ({versions})"
-                ),
-                params![id, key],
-            )?;
         }
         let schema = serde_json::to_string(&Schema {
             fields: fields.to_vec(),
@@ -552,9 +566,7 @@ impl Universe {
     }
 
     pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
-        if days == 0 || days > 100_000 {
-            return Err(bad("days per year must be between 1 and 100000"));
-        }
+        check_year_days(days)?;
         self.conn.execute(
             "INSERT INTO universe_meta(key, value) VALUES ('calendar_year_days', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -577,8 +589,15 @@ impl Universe {
             .optional()?;
         let (key, name, parent, version, json) =
             row.ok_or_else(|| CoreError::NotFound(format!("type {id}")))?;
-        let schema = serde_json::from_str(&json)
+        let schema: Schema = serde_json::from_str(&json)
             .map_err(|e| CoreError::Db(format!("type {name} has a damaged schema: {e}")))?;
+        // Stored keys reach SQL in migrations, so a hand-edited or imported schema is checked here.
+        if let Some(f) = schema.fields.iter().find(|f| !key_ok(&f.key)) {
+            return Err(CoreError::Db(format!(
+                "type {name} has a damaged schema: the key '{}' isn't valid",
+                f.key
+            )));
+        }
         Ok((key, name, parent, version, schema))
     }
 
@@ -671,7 +690,7 @@ impl Universe {
                 if f.options.is_empty()
                     || f.options
                         .iter()
-                        .any(|o| o.key.trim().is_empty() || !seen.insert(&o.key))
+                        .any(|o| o.key.trim().is_empty() || !seen.insert(o.key.trim()))
                 {
                     return Err(bad(format!(
                         "{}: a choice field needs at least one option, each with its own key",

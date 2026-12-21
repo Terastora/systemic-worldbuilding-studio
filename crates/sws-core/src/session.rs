@@ -22,7 +22,6 @@ impl Session {
         self.current.as_ref().map(Universe::info)
     }
 
-    /// Runs a read query on the open universe.
     /// Runs a change on the open universe.
     pub fn with_current_mut<T>(
         &mut self,
@@ -31,6 +30,7 @@ impl Session {
         f(self.current.as_mut().ok_or(CoreError::NoUniverseOpen)?)
     }
 
+    /// Runs a read query on the open universe.
     pub fn with_current<T>(
         &self,
         f: impl FnOnce(&Universe) -> Result<T, CoreError>,

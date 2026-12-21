@@ -373,3 +373,67 @@ fn templates_bring_their_searchable_indexes() {
     let copy = Universe::create_in_from(tmp.path(), "Copy", &src).unwrap();
     assert_eq!(indexes(Path::new(&copy.info().path)), ["attr_title"]);
 }
+
+// Review findings (#8).
+
+#[test]
+fn renaming_onto_a_key_removed_in_the_same_change_keeps_the_renamed_values() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut u = Universe::create(tmp.path(), "T").unwrap();
+    let t = u.create_type("Places", None).unwrap();
+    u.apply_type_change(
+        &t.id,
+        &[field("a", FieldKind::Text), field("b", FieldKind::Text)],
+        1,
+    )
+    .unwrap();
+    db(tmp.path())
+        .execute_batch(&format!(
+            "INSERT INTO entity(id, type_id) VALUES ('p', '{}');
+             INSERT INTO entity_version(entity_id, timeline_id, name, attributes) VALUES ('p', 'canon', 'P', '{{\"a\": \"KEEP\", \"b\": \"old\"}}');
+             INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value) VALUES ('l1', 'canon', 'p', 'a', '\"KEEP\"');",
+            t.id
+        ))
+        .unwrap();
+    let mut a_as_b = field("a", FieldKind::Text);
+    a_as_b.key = "b".into();
+    u.apply_type_change(&t.id, &[a_as_b], 2).unwrap();
+    assert_eq!(titles(tmp.path(), "b"), ["KEEP"]);
+    assert_eq!(titles(tmp.path(), "a"), ["-"]);
+    let n: i64 = db(tmp.path())
+        .query_row(
+            "SELECT count(*) FROM assertion WHERE field_key = 'b'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1, "the renamed assertion survives");
+}
+
+#[test]
+fn a_damaged_stored_key_never_reaches_sql() {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = Universe::create(tmp.path(), "T").unwrap();
+    let t = u.create_type("Places", None).unwrap();
+    db(tmp.path())
+        .execute(
+            "UPDATE entity_type SET schema_json = ?2 WHERE id = ?1",
+            [
+                t.id.as_str(),
+                r#"{"fields":[{"id":"x","key":"q')","label":"Q","kind":"text"}]}"#,
+            ],
+        )
+        .unwrap();
+    match u.preview_type_change(&t.id, &[], 1) {
+        Err(CoreError::Db(m)) => assert!(m.contains("damaged"), "{m}"),
+        other => panic!("expected a damaged-schema refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_type_whose_child_types_have_entries_cannot_be_reparented() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (u, living, _chars) = world(tmp.path());
+    let other = u.create_type("Other", None).unwrap();
+    invalid(u.set_type_parent(&living, Some(&other.id)), "entries");
+}
