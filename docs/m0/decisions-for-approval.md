@@ -1,0 +1,27 @@
+# Decisions Requiring Owner Approval
+
+**Date:** 2026-12-21. No application code will be written until these are answered. Reply per item with **approve**, **choose alternative**, or **discuss**. Items are ordered by how much they constrain everything after them.
+
+| # | Decision | Recommendation | Main alternative | Reversibility | ADR |
+|---|---|---|---|---|---|
+| D1 | Application architecture | **Tauri 2 desktop shell + Rust core library + TypeScript web UI** | Electron + TypeScript everywhere (bigger, simpler, consistent rendering) | Costly after M2 (core language) | [0002](../adr/0002-application-architecture.md) |
+| D2 | UI framework | **React 19 + Vite** | Svelte 5 (lighter, thinner widget ecosystem) | Costly after M2 | [0002](../adr/0002-application-architecture.md) |
+| D3 | Source of truth | **One SQLite database per universe folder**, with complete JSON/Markdown/CSV export and import | Plain Markdown/YAML files as truth with an SQLite index (Obsidian-style) | Very costly later | [0003](../adr/0003-storage-sqlite-per-universe.md) |
+| D4 | Entity model and ids | **Fixed core tables + JSON attributes validated by user-defined type schemas; UUIDv7 text ids; built-in categories are editable templates** | EAV tables | Very costly later | [0004](../adr/0004-entity-model.md) |
+| D5 | Text editing | **Markdown storage with `swu://entity/<id>` links; CodeMirror 6 live-preview editor** for the encyclopedia; revisit WYSIWYG for the Narrative Studio in M6 | TipTap 3 WYSIWYG everywhere (friendlier, not lossless for Markdown) | Editor swappable; storage format costly | [0009](../adr/0009-markdown-and-editor.md) |
+| D6 | Time model | **int64 one-second ticks; all dates are uncertainty intervals; valid-time facts + revision log; calendars are data** | Per-universe tick unit; or event sourcing for canon | Very costly later | [0006](../adr/0006-temporal-model.md) |
+| D7 | Rule/expression language | **CEL (non-Turing-complete) behind an internal interface, with a form-based rule builder**; scripting deferred (WASM sandbox, M11+) | Rhai or Lua as primary language | Moderate | [0011](../adr/0011-rules-engine.md) |
+| D8 | Canon model | **Canon status, timeline, perspective and provenance as four independent axes**; "alternate timeline" expressed by timeline membership rather than as a status value | Keep "alternate timeline" as an eighth status value | Moderate | [0007](../adr/0007-canon-timelines-perspectives.md) |
+| D9 | Roadmap | **Revised roadmap** (time/canon columns from M1, rules engine in M2/M3, packaging from M1, R1 gate after M6 before any simulation) | Original M0–M12 order | Easy | [roadmap](../roadmap.md) |
+| D10 | Repository visibility and licence | Repository created **private**. **Licence: owner's choice.** Options: GPL-3.0 (keeps derivatives open), MPL-2.0 (file-level copyleft), MIT/Apache-2.0 (permissive), or proprietary/source-available | — | Visibility easy; licence hard after outside contributions | — |
+| D11 | Distribution | Unsigned builds for development; **decide before R1** whether to pay for Windows signing and the Apple Developer Program; **no automatic update checks** (opt-in only, if any) | Signed + opt-in auto-update from R1 | Easy | [0013](../adr/0013-portability-and-packaging.md) |
+| D12 | Target platforms at R1 | **Windows and Linux fully supported; macOS supported but best-effort** until signing (D11) is decided | All three equal from R1 | Easy | — |
+| D13 | Review roles | Codex is not installed here. **Independent subagents act as Codex-1 and Codex-2**, as documented in the review process. Switch to Codex if you install and authorise it. | Install Codex CLI and run the roles with it | Easy | [0014](../adr/0014-review-process.md) |
+| D14 | Maps | **OpenLayers** with pixel-space maps and entity-bound features | Leaflet (simpler; 2.0 in long beta) | Moderate (behind a map interface) | [0010](../adr/0010-maps-openlayers.md) |
+
+## Questions only you can answer (they change what gets built)
+
+1. **Who besides you will use it?** If other people will receive it, signing, installers and onboarding (D11, D12) move up. If it is primarily your own tool, they can wait.
+2. **How do you prefer to write?** Markdown-aware source editing (like Obsidian) or a word-processor feel? This decides D5 for the Narrative Studio.
+3. **Do you want your settings (Terraevallia, the Avallian Empire) imported early as test universes?** If yes, tell me where the material lives and its format. It will be used as fixtures only and never as built-in content.
+4. **Licence (D10).** Do you intend to open-source the project?
