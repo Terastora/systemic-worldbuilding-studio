@@ -44,7 +44,7 @@ fn visible(table: &str, key: &str, start: &str, extra: &str) -> String {
   SELECT id, 0, NULL FROM timeline WHERE id = :tl
   UNION ALL
   SELECT t.parent_id, c.depth + 1, min(coalesce(c.cutoff, t.diverges_at), t.diverges_at)
-  FROM chain c JOIN timeline t ON t.id = c.id
+  FROM chain c CROSS JOIN timeline t ON t.id = c.id  -- CROSS JOIN keeps the chain outer: a key lookup per step
   WHERE t.parent_id IS NOT NULL AND c.depth < 64
 )
 SELECT x.* FROM {table} x JOIN chain c ON x.timeline_id = c.id
@@ -56,5 +56,7 @@ WHERE ({extra})
     )
 }
 
+#[cfg(test)]
+mod plans;
 #[cfg(test)]
 mod tests;
