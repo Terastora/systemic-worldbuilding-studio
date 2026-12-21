@@ -1,6 +1,6 @@
 # ADR-0009: Markdown storage with id links; CodeMirror 6 editor
 
-**Status:** Accepted (owner approval 2026-12-21, issue #4)  
+**Status:** Accepted; **editor choice superseded by [ADR-0015](0015-hybrid-editor.md)** (storage decisions remain in force)  
 **Date:** 2026-12-21
 
 ## Context

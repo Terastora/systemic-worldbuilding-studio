@@ -17,4 +17,5 @@ See [ADR-0001](0001-record-architecture-decisions.md) for the process and [the t
 | [0011](0011-rules-engine.md) | Declarative rules with CEL expressions; scripting deferred | Accepted |
 | [0012](0012-simulation-architecture.md) | Deterministic modular simulation with causal logging | Accepted |
 | [0013](0013-portability-and-packaging.md) | Archive format, open exports, and offline-first packaging | Accepted |
+| [0015](0015-hybrid-editor.md) | Hybrid visual + Markdown editor (supersedes ADR-0009's editor choice) | Accepted |
 | [0014](0014-review-process.md) | Independent review roles with subagent fallback | Accepted |

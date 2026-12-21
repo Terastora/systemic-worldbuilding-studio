@@ -1,6 +1,10 @@
 # Decisions Requiring Owner Approval
 
-> **Outcome (2026-12-21):** the owner approved all recommended decisions D1–D19 (issue #4). D10's licence choice and the four owner questions below remain open; the repository stays private and unlicensed until then.
+> **Outcome (2026-12-21):** the owner approved all recommended decisions D1–D19 (issue #4), then answered the owner questions:
+> - **Users:** the owner alone. Consequences: D11 needs no code signing or update channel (unsigned local builds are fine); for D12, Windows is the primary platform, and Linux/macOS stay in CI as best-effort.
+> - **Writing (D5 changed):** a hybrid editor, visual rich text by default with Markdown shortcuts and an optional Markdown source mode, similar to Obsidian's Live Preview. Recorded in [ADR-0015](../adr/0015-hybrid-editor.md).
+> - **Existing settings:** do not import Terraevallia or the Avallian Empire early. Generic fixtures only.
+> - **Licence (D10):** not open-sourced now (possible but unlikely later). The repository stays private with no licence, so all rights are reserved.
 
 **Date:** 2026-12-21 (revision 2, after independent review). No application code will be written until these are answered. Reply per item with **approve**, **choose alternative**, or **discuss**. Items are ordered by how much they constrain everything after them.
 

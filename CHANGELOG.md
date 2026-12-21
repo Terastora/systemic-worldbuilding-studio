@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 
 ### Changed
 - ADR-0001 to ADR-0014 accepted after owner approval of D1–D19 (#4).
+- D5 changed by owner: hybrid visual + Markdown editor (ADR-0015, supersedes ADR-0009's editor choice). Owner answers recorded: single user, Windows primary, no early import of existing settings, private/unlicensed.
 
 ### Added
 - M0 architectural proposal, feasibility report, decisions for approval, provisional data model, component diagram, revised roadmap.
