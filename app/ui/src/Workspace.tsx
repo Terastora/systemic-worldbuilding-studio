@@ -16,6 +16,8 @@ import ThemeButton from "./ThemeButton";
 
 type Tab = { id: string; name: string };
 const OVERVIEW = "overview";
+/** Category pages share the tab strip with articles; their ids carry this prefix (entity ids never do). */
+const TYPE = "type:";
 
 /** The open universe (direction C): sidebar by category, tabbed articles, details panel. Read-only until #8/#9. */
 export default function Workspace({ universe, onClose }: { universe: UniverseInfo; onClose: () => void }) {
@@ -53,7 +55,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 
   useEffect(() => {
     setEntry(undefined);
-    if (active === OVERVIEW) return;
+    if (active === OVERVIEW || active.startsWith(TYPE)) return;
     let live = true;
     getEntry(timeline, active)
       .then((e) => live && setEntry(e))
@@ -69,6 +71,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setTabs((t) => (t.some((x) => x.id === e.id) ? t : [...t, { id: e.id, name: e.name }]));
     setActive(e.id);
   };
+  const openCategory = (c: Category) => {
+    setExpanded((x) => (x.includes(c.type_id) ? x : [...x, c.type_id]));
+    open({ id: TYPE + c.type_id, name: c.name });
+  };
   const closeTab = (id: string) => {
     setTabs((t) => t.filter((x) => x.id !== id));
     if (active === id) setActive(OVERVIEW);
@@ -76,6 +82,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const needle = filter.trim().toLowerCase();
   const visible = (list: EntrySummary[]) => (needle ? list.filter((e) => e.name.toLowerCase().includes(needle)) : list);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
+  const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
   return (
     <div className="workspace">
@@ -160,7 +167,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         {error && <p role="alert" className="banner">{error}</p>}
         <div className="page">
           {active === OVERVIEW ? (
-            <Overview universe={universe} categories={categories} />
+            <Overview universe={universe} categories={categories} onOpen={openCategory} />
+          ) : active.startsWith(TYPE) ? (
+            <CategoryPage name={activeTabName ?? ""} entries={entries[active.slice(TYPE.length)]} onOpen={open} />
           ) : entry === null ? (
             <p className="muted">{activeTabName} isn't part of this timeline.</p>
           ) : entry ? (
@@ -170,13 +179,32 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       </main>
 
       <aside className="details" aria-label="Details">
-        {active === OVERVIEW ? <UniverseDetails universe={universe} /> : entry && <Infobox entry={entry} onOpen={open} />}
+        {active === OVERVIEW ? (
+          <UniverseDetails universe={universe} />
+        ) : activeCategory ? (
+          <>
+            <div className="side-heading">Type</div>
+            <p className="side-empty">
+              {activeCategory.count} {activeCategory.count === 1 ? "entry" : "entries"} in this timeline
+            </p>
+          </>
+        ) : (
+          entry && <Infobox entry={entry} onOpen={open} />
+        )}
       </aside>
     </div>
   );
 }
 
-function Overview({ universe, categories }: { universe: UniverseInfo; categories: Category[] | null }) {
+function Overview({
+  universe,
+  categories,
+  onOpen,
+}: {
+  universe: UniverseInfo;
+  categories: Category[] | null;
+  onOpen: (c: Category) => void;
+}) {
   const total = categories?.reduce((n, c) => n + c.count, 0) ?? 0;
   return (
     <article>
@@ -199,14 +227,49 @@ function Overview({ universe, categories }: { universe: UniverseInfo; categories
             <ul className="stat-grid">
               {categories.map((c) => (
                 <li key={c.type_id}>
-                  <span className="stat">{c.count}</span>
-                  <span className="muted">{c.name}</span>
+                  <button
+                    type="button"
+                    className="card-button"
+                    aria-label={`Open ${c.name}, ${c.count} ${c.count === 1 ? "entry" : "entries"}`}
+                    onClick={() => onOpen(c)}
+                  >
+                    <span className="stat">{c.count}</span>
+                    <span className="muted">{c.name}</span>
+                  </button>
                 </li>
               ))}
             </ul>
           </>
         )
       )}
+    </article>
+  );
+}
+
+function CategoryPage({
+  name,
+  entries,
+  onOpen,
+}: {
+  name: string;
+  entries: EntrySummary[] | undefined;
+  onOpen: (e: EntrySummary) => void;
+}) {
+  return (
+    <article>
+      <h1 className="title">{name}</h1>
+      <p className="subtitle">{entries ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}` : "Loading…"}</p>
+      {entries?.length === 0 && <p className="muted">No entries of this type in this timeline yet.</p>}
+      <ul className="entry-list">
+        {entries?.map((e) => (
+          <li key={e.id}>
+            <button type="button" className="card-button" onClick={() => onOpen(e)}>
+              <span className="entry-name">{e.name}</span>
+              <span className="muted">{e.summary || "No summary yet"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </article>
   );
 }

@@ -148,3 +148,15 @@ test("close_button_calls_onClose", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
   expect(onClose).toHaveBeenCalled();
 });
+
+test("overview_cards_open_a_category_page_whose_entries_open_articles", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  expect((await screen.findByRole("heading", { level: 1, name: "Characters" })).textContent).toBe("Characters");
+  expect(screen.getByRole("tab", { name: "Characters" })).toBeTruthy();
+  const page = screen.getByRole("article");
+  expect(within(page).getByText("Queen of Saltmarch")).toBeTruthy();
+  fireEvent.click(await within(page).findByRole("button", { name: /^Oren the Elder/ }));
+  expect(screen.getByRole("tab", { name: "Oren the Elder" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("get_entry", { timeline: "canon", id: "oren" });
+});

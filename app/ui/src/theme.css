@@ -459,12 +459,29 @@ small,
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 0.6rem;
 }
-.stat-grid li {
+.card-button {
+  width: 100%;
   display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+  text-align: left;
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--raised);
+}
+.card-button:hover {
+  border-color: var(--accent);
+  background: var(--raised);
+}
+.entry-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.entry-name {
+  font: 600 17px var(--serif);
 }
 .stat {
   font: 600 22px var(--serif);
