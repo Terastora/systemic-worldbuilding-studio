@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 ## [Unreleased]
 
 ### Added (M1)
+
+- App shell, direction C (vault-style navigation, codex-style articles): category sidebar with counts and a filter, tabbed articles, a details panel with entered dates, attributes and Linked from, a timeline switcher, and a restyled start screen. Read-only until types and entries land (#8, #9). Design: `docs/superpowers/specs/2026-12-22-app-shell-design.md`.
 - Walking skeleton (#5): `sws-core` (universe create/open, schema guard, change events), the `sws` CLI, and a Tauri 2 + React app with typed IPC (ts-rs) and minimal capabilities. Create puts each universe in its own folder named after it. CI builds installers on Windows, Linux and macOS. Light and dark themes (dark by default, choice remembered). WebView2 background networking disabled where launch flags allow.
 - Universe management (#7): a start screen listing recent universes (unavailable folders shown with the reason), open, close, duplicate (independent copy, new id, entity ids kept), archive/unarchive (a flag inside the universe; nothing deleted), remove from list, and create blank or from another universe's structure (types and statuses, no entries).
 - Production schema v2 (#6): the core data model (entities and per-timeline versions, typed temporal relationships, assertions, aliases, tags, references, extensible canon statuses, validation issues, full-text search) as a versioned migration. Older universes are backed up to `backups/` and upgraded on open. Full-row revision history on every table. One timeline-resolution function tested against the M0 reviewer cases and a property test; query-plan guards at 10k entities / 100k relationships.

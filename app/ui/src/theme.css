@@ -403,6 +403,7 @@ small,
   padding: 0.4rem 0.6rem 0;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
+  overflow-y: hidden; /* the active tab's -1px overlap must not add a vertical scrollbar */
   flex-shrink: 0;
 }
 .tab {
