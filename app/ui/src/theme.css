@@ -223,6 +223,12 @@ small,
 .universe-card:hover {
   border-color: var(--border-strong);
 }
+.universe-card.openable {
+  cursor: pointer;
+}
+.universe-card.openable:hover {
+  border-color: var(--accent);
+}
 .universe-card.unavailable {
   opacity: 0.75;
 }

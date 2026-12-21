@@ -91,14 +91,19 @@ export default function App() {
           )}
           <ul className="universe-list">
             {universes.map((u) => (
-              <li key={u.path} className={`universe-card${u.info ? "" : " unavailable"}`}>
+              // The whole card opens the universe for the mouse; keyboard users have the Open button.
+              <li
+                key={u.path}
+                className={`universe-card${u.info ? " openable" : " unavailable"}`}
+                onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
+              >
                 <div className="universe-main">
                   <span className="universe-name">{u.info?.name ?? u.path}</span>
                   {u.info?.archived && <span className="tag">Archived</span>}
                   <small>{u.problem ?? u.path}</small>
                   <small>Last opened {u.last_opened.slice(0, 16).replace("T", " ")} UTC</small>
                 </div>
-                <div className="universe-actions">
+                <div className="universe-actions" onClick={(e) => e.stopPropagation()}>
                   {u.info && (
                     <>
                       <button type="button" className="primary" aria-label={`Open ${u.info.name}`} onClick={() => run(() => openUniverse(u.path))}>
