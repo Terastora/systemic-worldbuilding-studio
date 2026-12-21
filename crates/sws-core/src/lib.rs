@@ -3,6 +3,7 @@
 mod error;
 mod events;
 mod migrate;
+mod resolve;
 mod universe;
 
 pub use error::{CoreError, CoreErrorDto};
