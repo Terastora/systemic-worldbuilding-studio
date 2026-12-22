@@ -315,3 +315,17 @@ Not run: macOS, Linux, a screen reader, an alternate timeline in the app (automa
 | 5 | AH | Type in the article, Ctrl+Z there | Pass: only the typing goes |
 | 6 | AH | Give Search Ctrl+C, then Ctrl+G; reload | Pass: the first is refused with the reason; the second works, the old keys don't, and it is kept |
 | 7 | AH | Ctrl+W on the overview; the command list in the light theme | Pass: the window stays open |
+
+**Build AI** = release build of commit 4f42590 (review fixes); fresh profile and universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 8 | AI | Steps 1 to 7 again | Pass |
+| 9 | AI | Type in the article, Ctrl+Shift+E, Ctrl+Z at once | Pass: the text goes and is listed in the history as its own save |
+| 10 | AI | Change a date, leave the box, Ctrl+Z | Pass: the date box follows |
+| 11 | AI | Alt+Left while writing Markdown | Pass: goes back |
+| 12 | AI | Hold Ctrl+Shift+N | Pass: one new entry |
+
+A first run of step 9 failed because the script sent a lowercase "e" with Shift, as Caps Lock does: the article then takes Ctrl+Shift+E as its own Ctrl+E (KI-028).
+
+Not run: macOS, Linux, a screen reader, a keyboard layout that isn't Latin (automated test only).
