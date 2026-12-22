@@ -270,4 +270,13 @@ Not run: a large universe, macOS, Linux.
 | 5 | AD | No words; type, status and a link field | Pass: the one entry that fits |
 | 6 | AD | Enter; type in the article, search for that word at once; Esc | Pass: opens; found; closes |
 
-Not run: the upgrade of an older universe in the app (covered by an automated test), macOS, Linux.
+**Build AE** = release build with the review fixes; same setup.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 7 | AE | Steps 1 to 6 again | Pass |
+| 8 | AE | Open a copy of an older scratch universe and search it | Pass: upgraded to version 5; found; no link addresses |
+| 9 | AE | Type a name fast and press Enter at once | Pass: opens that entry |
+| 10 | AE | Click the dialog's footer, then Tab, then Esc | Pass: focus stays inside; closes |
+
+Not run: macOS, Linux, a screen reader.

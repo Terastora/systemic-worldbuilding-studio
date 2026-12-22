@@ -107,12 +107,12 @@ export default function Search({
         async () =>
           live
             ? search(timeline, {
-            text,
-            type_id: type || null,
-            tag: tag || null,
-            canon_status: status || null,
-            field: field && value.trim() ? { key: field.key, value, exact: !contains } : null,
-          })
+                text,
+                type_id: type || null,
+                tag: tag || null,
+                canon_status: status || null,
+                field: field && value.trim() ? { key: field.key, value, exact: !contains } : null,
+              })
             : null,
       );
       queue.current = answer.catch(() => {});
