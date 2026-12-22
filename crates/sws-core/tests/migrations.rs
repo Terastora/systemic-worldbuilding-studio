@@ -479,7 +479,10 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
             all.push(line);
             count += 1;
         }
-        assert!(count > 0, "this test needs a row in {table}");
+        assert!(
+            count > 0 || ["folder", "entity_folder"].contains(&table.as_str()),
+            "this test needs a row in {table}"
+        );
     }
     all
 }
@@ -519,7 +522,8 @@ fn a_full_v5_universe_keeps_every_row_and_its_whole_history() {
             && (last + 1..=last + 9).any(|n| l.contains(&format!(" seq=Integer({n}) ")))
     };
     let added: Vec<&String> = after.iter().filter(new_log).collect();
-    assert_eq!(added.len(), 1, "{added:#?}");
+    let steps = SCHEMA_VERSION as usize - 5;
+    assert_eq!(added.len(), steps, "{added:#?}");
     let now: Vec<&String> = after
         .iter()
         .filter(|l| !is_version(l) && !new_log(l))
@@ -622,6 +626,85 @@ fn an_upgrade_to_6_that_fails_halfway_changes_nothing() {
     let before = all(&db(tmp.path()));
     assert!(Universe::open(tmp.path()).is_err());
     assert_eq!(all(&db(tmp.path())), before);
+}
+
+/// All rows and the whole schema.
+fn everything(dir: &Path) -> (Vec<String>, String) {
+    let conn = db(dir);
+    let sql =
+        "SELECT group_concat(sql, char(10)) FROM (SELECT sql FROM sqlite_schema ORDER BY name)";
+    let schema = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+    (all_rows(&conn, &[]), schema)
+}
+
+fn make_v6(dir: &Path) {
+    make_v5(dir);
+    let conn = db(dir);
+    conn.execute_batch(include_str!("../migrations/0006_relationships.sql"))
+        .unwrap();
+    conn.execute(
+        "UPDATE universe_meta SET value = '6' WHERE key = 'schema_version'",
+        [],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_v6_universe_keeps_every_row_and_gets_empty_folders() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v6(tmp.path());
+    let before = everything(tmp.path());
+    let u = Universe::open(tmp.path()).unwrap();
+    let folders = u.folders("canon").unwrap();
+    assert_eq!((folders.folders.len(), folders.unfiled), (0, 2));
+    drop(u);
+    let after = everything(tmp.path());
+    let changed = |rows: &[String], others: &[String]| {
+        let new = rows.iter().filter(|r| !others.contains(r));
+        new.map(|r| r.split(' ').next().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    // The version number, and the log of it.
+    assert_eq!(
+        changed(&before.0, &after.0),
+        ["sqlite_sequence", "universe_meta"]
+    );
+    assert_eq!(
+        changed(&after.0, &before.0),
+        ["revision", "sqlite_sequence", "universe_meta"]
+    );
+    let backup = std::fs::read_dir(tmp.path().join("backups"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(all_rows(&Connection::open(backup).unwrap(), &[]), before.0);
+}
+
+#[test]
+fn an_upgrade_to_7_that_fails_halfway_can_be_tried_again() {
+    for make in [make_v5, make_v6] {
+        let tmp = tempfile::tempdir().unwrap();
+        make(tmp.path());
+        // The migration's last statement fails.
+        db(tmp.path())
+            .execute_batch("CREATE INDEX entity_folder_idx ON entity(type_id)")
+            .unwrap();
+        assert!(Universe::open(tmp.path()).is_err());
+        // Each step stands on its own: from version 5, the one to 6 is done.
+        let conn = db(tmp.path());
+        assert_eq!(meta(&conn, "schema_version"), "6");
+        assert!(!has_table(&conn, "folder") && !has_table(&conn, "entity_folder"));
+        let before = everything(tmp.path());
+        assert!(Universe::open(tmp.path()).is_err());
+        assert_eq!(everything(tmp.path()), before);
+
+        conn.execute_batch("DROP INDEX entity_folder_idx").unwrap();
+        let u = Universe::open(tmp.path()).unwrap();
+        assert_eq!(u.info().schema_version, SCHEMA_VERSION);
+        assert_eq!(u.folders("canon").unwrap().unfiled, 2);
+    }
 }
 
 #[test]

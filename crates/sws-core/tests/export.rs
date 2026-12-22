@@ -53,6 +53,8 @@ note'),
         INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value, perspective_id)
           VALUES ('a1', 'canon', '{salt}', 'people', '4000.0', '{ash}');
         INSERT INTO reference VALUES ('entity_version', '1', '{ash}', 'body_link', '');
+        INSERT INTO folder(id, name, parent_id) VALUES ('f2', 'The "Crown"', NULL), ('f1', 'Kings', 'f2');
+        INSERT INTO entity_folder(entity_id, folder_id) VALUES ('{ash}', 'f1');
         INSERT INTO validation_issue VALUES ('f1', 'r', 'canon', 'info', '["{salt}"]', 'open', '');
         UPDATE entity SET archived_at = '2026-12-22T00:00:00Z' WHERE id = '{ash}';"#
     ))
@@ -210,10 +212,10 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
         (r.from.as_str(), r.from_lo, r.from_hi),
         ("between year 2 and year 3", Some(730), Some(1095))
     );
-    // Written again it is format 2 with everything it had, the old history as it was.
+    // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 2);
+    assert_eq!(again["format_version"], 3);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -256,6 +258,32 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
         1,
         "the branch still says that it isn't there"
     );
+}
+
+/// The fixture is a real export from before format 3, with its history.
+#[test]
+fn an_export_from_before_format_3_has_no_folders() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-2");
+    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    assert_eq!(before["format_version"], 2);
+    let tmp = tempfile::tempdir().unwrap();
+    let info = import(&old, tmp.path()).unwrap();
+    let dir = Path::new(&info.path);
+    assert_eq!(
+        sws_core::validate(dir).unwrap().damage,
+        Vec::<String>::new()
+    );
+    let u = Universe::open(dir).unwrap();
+    let all = u.folders("canon").unwrap();
+    assert_eq!((all.folders.len(), all.unfiled), (0, 1), "one is archived");
+    let made = export(dir, None, true).unwrap();
+    let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
+    let again_lists = again.as_object_mut().unwrap();
+    for list in ["folders", "entity_folders"] {
+        assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
+    }
+    again_lists["format_version"] = 2.into();
+    assert_eq!(again, before);
 }
 
 /// An undo right after an import must not take away what came with it.
@@ -313,7 +341,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     };
     refuse(&good[..good.len() / 2], "can't be read");
     refuse(
-        &good.replace("\"format_version\": 2", "\"format_version\": 3"),
+        &good.replace("\"format_version\": 3", "\"format_version\": 4"),
         "newer version",
     );
     refuse(
@@ -339,6 +367,33 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     refuse(
         &good.replace("\"type_id\": \"rt\"", "\"type_id\": \"gone\""),
         "refers to one",
+    );
+
+    refuse(
+        &good.replace("\"folders\": [", "\"flags\": ["),
+        "'folders' is missing",
+    );
+    refuse(
+        &good.replace("\"parent_id\": \"f2\"", "\"parent_id\": \"gone\""),
+        "refers to one",
+    );
+    let circle = good.replace(
+        r#""name": "The \"Crown\"", "parent_id": null"#,
+        r#""name": "The \"Crown\"", "parent_id": "f1""#,
+    );
+    refuse(&circle, "is inside itself");
+    refuse(
+        &good.replace("\"name\": \"Kings\"", "\"name\": \"\u{a0}\\t\""),
+        "a folder has no name",
+    );
+    let more = |name: &str, parent: &str| {
+        let row = format!(r#"{{"id": "f3", "name": "{name}", "parent_id": {parent}}},"#);
+        good.replace("\"folders\": [", &format!("\"folders\": [{row}"))
+    };
+    refuse(&more("KINGS", "\"f2\""), "two folders in one place");
+    refuse(
+        &more("the \\\"crown\\\"", "null"),
+        "two folders in one place",
     );
 
     std::fs::write(Path::new(&made.path).join("universe.json"), &good).unwrap();

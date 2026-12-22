@@ -38,6 +38,10 @@ INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value, vali
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {ENTITIES})
 INSERT INTO reference(source_kind, source_id, target_id, kind)
   SELECT 'entity_version', i, 'e' || (1 + (i * 31) % {ENTITIES}), 'body_link' FROM n;
+WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 499)
+INSERT INTO folder(id, name, parent_id) SELECT 'f' || i, 'Folder ' || i, iif(i < 20, NULL, 'f' || (i / 20)) FROM n;
+INSERT INTO entity_folder(entity_id, folder_id)
+  SELECT id, 'f' || (CAST(substr(id, 2) AS INTEGER) % 500) FROM entity WHERE type_id <> 'type0';
 COMMIT;
 ANALYZE;"
     ))
@@ -164,6 +168,8 @@ fn core_queries_use_indexes_at_scale() {
             "entry link targets",
             "relationships of a kind",
             "some relationships of a kind",
+            "entries in no folder",
+            "entries with their folders",
         ];
         let bad = violations(&lines, whole_table.contains(&name));
         assert!(bad.is_empty(), "{name}: {bad:?}\nfull plan: {lines:#?}");
@@ -221,6 +227,9 @@ fn queries() -> Vec<(&'static str, String)> {
         ("entry link targets of a type", crate::entries::link_targets_sql(true)),
         ("entry link targets", crate::entries::link_targets_sql(false)),
         ("archived entries of a type", crate::entries::archived_sql()),
+        ("entries of a folder", crate::folders::folder_entries_sql()),
+        ("entries in no folder", crate::folders::unfiled_sql()),
+        ("entries with their folders", crate::folders::filed_sql(crate::browse::SUMMARY_COLUMNS)),
         ("live link targets", crate::browse::links_sql()),
         ("find entries", crate::browse::find_sql(false)),
         ("find entries of some types", crate::browse::find_sql(true)),

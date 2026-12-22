@@ -5,10 +5,12 @@ import { COMMANDS, type CommandId, keysOf, refusal, setShortcut, useShortcuts } 
 import { T } from "./texts";
 
 /** Something that can be done now; `id` if it can have a shortcut. */
-export type Command = { id?: CommandId; label: string; icon: ReactNode; run: () => void };
+export type Command = { id?: CommandId; label: string; icon: ReactNode; hint?: string; run: () => void };
+/** What the list says when it offers something other than commands. */
+export type PaletteWords = { title: string; find: string; count: (n: number) => string; run: string };
 
 /** All commands (#14): type to narrow, Enter to run. */
-export function Palette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+export function Palette({ commands, onClose, words: own }: { commands: Command[]; onClose: () => void; words?: PaletteWords }) {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
   const keys = useShortcuts();
@@ -33,18 +35,18 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
         keepFocus(e);
       }}
     >
-      <div className="search-dialog palette" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.commands.all}>
+      <div className="search-dialog palette" tabIndex={-1} role="dialog" aria-modal="true" aria-label={own?.title ?? T.commands.all}>
         <label className="search-line">
           <SquareChevronRight size={20} aria-hidden="true" />
           <input
             ref={input}
             role="combobox"
-            aria-label={T.commands.find}
+            aria-label={own?.find ?? T.commands.find}
             aria-expanded={shown.length > 0}
             aria-controls="commands"
             aria-activedescendant={shown.length ? `command-${at}` : undefined}
             autoComplete="off"
-            placeholder={T.commands.ask}
+            placeholder={own?.title ?? T.commands.ask}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -60,17 +62,18 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             }}
           />
         </label>
-        <ul id="commands" role="listbox" aria-label={T.commands.commands} className="search-hits">
+        <ul id="commands" role="listbox" aria-label={own?.title ?? T.commands.commands} className="search-hits">
           {shown.map((c, i) => (
             <li key={i} id={`command-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => run(c)}>
               {c.icon} <span className="grow">{c.label}</span>
+              {c.hint && <small>{c.hint}</small>}
               {c.id && keys[c.id] && <kbd>{keys[c.id]}</kbd>}
             </li>
           ))}
         </ul>
         <p className="search-foot" role="status">
-          {T.commands.count(shown.length)}
-          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.commands.choose} <kbd>{T.common.enterKey}</kbd> {T.commands.run} <kbd>{T.common.escKey}</kbd> {T.commands.close}</span>
+          {(own?.count ?? T.commands.count)(shown.length)}
+          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.commands.choose} <kbd>{T.common.enterKey}</kbd> {own?.run ?? T.commands.run} <kbd>{T.common.escKey}</kbd> {T.commands.close}</span>
         </p>
       </div>
     </div>

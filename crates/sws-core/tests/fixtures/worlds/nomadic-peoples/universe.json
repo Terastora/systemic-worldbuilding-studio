@@ -1,6 +1,6 @@
 {
 "format": "sws-universe",
-"format_version": 2,
+"format_version": 3,
 "universe": {"calendar_year_days":"364","created_at":"2026-12-22T00:00:00Z","id":"01900000-0004-7000-8000-000000000001","name":"Winds of the Säul"},
 "canon_statuses": [
 {"key": "canon", "label": "Canon", "counts_as_fact": true, "builtin": true} ,
@@ -68,6 +68,10 @@
 {"entity_id": "01900000-0004-7000-8000-000000000016", "tag_id": "01900000-0004-7000-8000-000000000020"} ,
 {"entity_id": "01900000-0004-7000-8000-000000000017", "tag_id": "01900000-0004-7000-8000-000000000020"} ,
 {"entity_id": "01900000-0004-7000-8000-000000000018", "tag_id": "01900000-0004-7000-8000-000000000020"}
+],
+"folders": [
+],
+"entity_folders": [
 ],
 "relationships": [
 {"vid": 1, "lineage_id": "01900000-0004-7000-8000-000000000021", "timeline_id": "canon", "type_id": "01900000-0004-7000-8000-00000000000f", "source_id": "01900000-0004-7000-8000-000000000013", "target_id": "01900000-0004-7000-8000-00000000001a", "valid_from_lo": 14560, "valid_from_hi": 14560, "valid_to_lo": 14651, "valid_to_hi": 14651, "dates_meta": {"from":{"entered":"year 40 day 1"},"to":{"entered":"year 40 day 92"}}, "strength": null, "canon_status": "canon", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false, "status": "", "notes": ""} ,

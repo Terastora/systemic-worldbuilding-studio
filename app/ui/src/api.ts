@@ -17,6 +17,10 @@ import type { FieldKind } from "./bindings/FieldKind";
 import type { TypeInfo } from "./bindings/TypeInfo";
 import type { Entry } from "./bindings/Entry";
 import type { EntrySummary } from "./bindings/EntrySummary";
+import type { FiledMatches } from "./bindings/FiledMatches";
+import type { Filing } from "./bindings/Filing";
+import type { Folder } from "./bindings/Folder";
+import type { Folders } from "./bindings/Folders";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
 import type { PastEntry } from "./bindings/PastEntry";
@@ -36,6 +40,32 @@ import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { FiledMatches, Filing, Folder, Folders };
+
+/**
+ * Writes are counted here, where they all pass: an offer to undo a folder change is only good while none has begun
+ * since, and what lists entries reads again once one is done.
+ */
+let began = 0;
+let done = 0;
+const listening = new Set<() => void>();
+const tell = () => listening.forEach((changed) => changed());
+export const changes = {
+  subscribe: (changed: () => void) => {
+    listening.add(changed);
+    return () => void listening.delete(changed);
+  },
+  began: () => began,
+  done: () => done,
+};
+const write = <T,>(command: string, args?: Record<string, unknown> | Uint8Array) => {
+  began++;
+  tell();
+  return Promise.resolve(args === undefined ? invoke<T>(command) : invoke<T>(command, args)).finally(() => {
+    done++;
+    tell();
+  });
+};
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -59,29 +89,47 @@ export const listEntries = (timeline: string, typeId: string) =>
   invoke<EntrySummary[]>("list_entries", { timeline, typeId });
 export const getEntry = (timeline: string, id: string) => invoke<Entry | null>("get_entry", { timeline, id });
 
+// The author's folders. Every change answers with what it did, for `undoFiling`.
+let filing = 0;
+/** Whether a change to the folders has yet to answer: until then there is no telling what undo would take back. */
+export const filingNow = () => filing > 0;
+const file = (command: string, args: Record<string, unknown>) => {
+  filing++;
+  return write<Filing>(command, args).finally(() => filing--);
+};
+export const listFolders = (timeline: string) => invoke<Folders>("folders", { timeline });
+/** `folder`: null for the entries that are in none. */
+export const folderEntries = (timeline: string, folder: string | null) => invoke<EntrySummary[]>("folder_entries", { timeline, folder });
+export const filterFiled = (timeline: string, text: string) => invoke<FiledMatches>("filter_filed", { timeline, text });
+export const createFolder = (name: string, parent: string | null) => file("create_folder", { name, parent });
+export const renameFolder = (id: string, name: string) => file("rename_folder", { id, name });
+export const moveToFolder = (entries: string[], folders: string[], to: string | null) => file("move_to_folder", { entries, folders, to });
+export const deleteFolder = (id: string) => file("delete_folder", { id });
+export const undoFiling = (filing: Filing) => file("undo_filing", { filing });
+
 // Entity types (#8). Field edits are previewed, then applied against the version they were made on.
-export const createType = (name: string, parent: string | null) => invoke<TypeInfo>("create_type", { name, parent });
+export const createType = (name: string, parent: string | null) => write<TypeInfo>("create_type", { name, parent });
 export const getType = (id: string) => invoke<TypeInfo>("get_type", { id });
-export const renameType = (id: string, name: string) => invoke<void>("rename_type", { id, name });
-export const setTypeParent = (id: string, parent: string | null) => invoke<void>("set_type_parent", { id, parent });
-export const deleteType = (id: string) => invoke<void>("delete_type", { id });
+export const renameType = (id: string, name: string) => write<void>("rename_type", { id, name });
+export const setTypeParent = (id: string, parent: string | null) => write<void>("set_type_parent", { id, parent });
+export const deleteType = (id: string) => write<void>("delete_type", { id });
 export const previewTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   invoke<ChangeOp[]>("preview_type_change", { id, fields, baseVersion });
 export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
-  invoke<TypeInfo>("apply_type_change", { id, fields, baseVersion });
+  write<TypeInfo>("apply_type_change", { id, fields, baseVersion });
 
 // Entries (#9). Saves go to one timeline; aliases, tags and archiving are shared by all timelines.
 export const createEntry = (typeId: string, timeline: string, name: string) =>
-  invoke<Entry>("create_entry", { typeId, timeline, name });
+  write<Entry>("create_entry", { typeId, timeline, name });
 export const updateEntry = (timeline: string, id: string, patch: EntryPatch) =>
-  invoke<SavedEntry>("update_entry", { timeline, id, patch });
-export const setAliases = (id: string, aliases: string[]) => invoke<void>("set_aliases", { id, aliases });
-export const setTags = (id: string, tags: string[]) => invoke<void>("set_tags", { id, tags });
-export const archiveEntry = (id: string) => invoke<void>("archive_entry", { id });
-export const restoreEntry = (id: string) => invoke<void>("restore_entry", { id });
+  write<SavedEntry>("update_entry", { timeline, id, patch });
+export const setAliases = (id: string, aliases: string[]) => write<void>("set_aliases", { id, aliases });
+export const setTags = (id: string, tags: string[]) => write<void>("set_tags", { id, tags });
+export const archiveEntry = (id: string) => write<void>("archive_entry", { id });
+export const restoreEntry = (id: string) => write<void>("restore_entry", { id });
 export const listArchived = (timeline: string, typeId: string) =>
   invoke<EntrySummary[]>("list_archived", { timeline, typeId });
-export const deleteEntry = (id: string) => invoke<DeleteOutcome>("delete_entry", { id });
+export const deleteEntry = (id: string) => write<DeleteOutcome>("delete_entry", { id });
 export const listLinkTargets = (timeline: string, typeId: string | null) =>
   invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
 /** Entries to link to, by name or alias (#20); with `types`, only of those types and their child types. */
@@ -95,27 +143,27 @@ export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuse
 
 // Kinds of relationship (#21): shared by all timelines. An empty id saves a new one.
 export const relationshipTypes = () => invoke<RelationshipType[]>("relationship_types");
-export const saveRelationshipType = (kind: RelationshipType) => invoke<RelationshipType>("save_relationship_type", { kind });
+export const saveRelationshipType = (kind: RelationshipType) => write<RelationshipType>("save_relationship_type", { kind });
 /** What would be pointed out if it were saved; refuses what saving would refuse. */
 export const previewRelationshipType = (kind: RelationshipType) => invoke<ChangeOp[]>("preview_relationship_type", { kind });
-export const deleteRelationshipType = (id: string) => invoke<void>("delete_relationship_type", { id });
+export const deleteRelationshipType = (id: string) => write<void>("delete_relationship_type", { id });
 // Relationships as they read from one entry's page. Changes go to one timeline.
 export const relationships = (timeline: string, entry: string) => invoke<Related[]>("relationships", { timeline, entry });
 /** Up to `limit` real pairs of a kind, as examples of how it reads. */
 export const relationshipsOfKind = (timeline: string, kind: string, limit: number) => invoke<RelatedPair[]>("relationships_of_kind", { timeline, kind, limit });
 /** `inverse`: the other entry is the source ("ruled by"). */
 export const addRelationship = (timeline: string, entry: string, kind: string, inverse: boolean, other: string) =>
-  invoke<Related>("add_relationship", { timeline, entry, kind, inverse, other });
+  write<Related>("add_relationship", { timeline, entry, kind, inverse, other });
 export const updateRelationship = (timeline: string, entry: string, id: string, patch: RelationshipPatch) =>
-  invoke<Related>("update_relationship", { timeline, entry, id, patch });
-export const removeRelationship = (timeline: string, id: string) => invoke<void>("remove_relationship", { timeline, id });
+  write<Related>("update_relationship", { timeline, entry, id, patch });
+export const removeRelationship = (timeline: string, id: string) => write<void>("remove_relationship", { timeline, id });
 /** Back to the parent timeline's version; also brings back one that was removed here. */
-export const inheritRelationship = (timeline: string, id: string) => invoke<void>("inherit_relationship", { timeline, id });
+export const inheritRelationship = (timeline: string, id: string) => write<void>("inherit_relationship", { timeline, id });
 
 // Pictures (#24), by owner; see pictures.tsx.
 export const listPictures = () => invoke<Record<string, string>>("list_pictures");
 export const pictureData = (owner: string) => invoke<ArrayBuffer>("picture_data", { owner });
-export const clearPicture = (owner: string) => invoke<void>("clear_picture", { owner });
+export const clearPicture = (owner: string) => write<void>("clear_picture", { owner });
 export const unusedFiles = () => invoke<UnusedFiles>("unused_files");
 /** Sends the file as it is, after one line saying whose picture it is and the file's name. */
 export async function setPicture(owner: string, file: File) {
@@ -124,7 +172,7 @@ export async function setPicture(owner: string, file: File) {
   const body = new Uint8Array(head.length + file.size);
   body.set(head);
   body.set(new Uint8Array(await file.arrayBuffer()), head.length);
-  return invoke<void>("set_picture", body);
+  return write<void>("set_picture", body);
 }
 
 // Backups (#12), by universe folder. A restore always makes a new folder.
@@ -171,7 +219,7 @@ export const entryHistory = (timeline: string, id: string) => invoke<Revision[]>
 export const pastEntry = (timeline: string, id: string, seq: number) => invoke<PastEntry>("past_entry", { timeline, id, seq });
 /** `archiving` (undo): also puts the entry in or out of the archive, as it was then. */
 export const restoreRevision = (timeline: string, id: string, seq: number, archiving = false) =>
-  invoke<SavedEntry>("restore_revision", { timeline, id, seq, archiving });
+  write<SavedEntry>("restore_revision", { timeline, id, seq, archiving });
 export const historyInfo = () => invoke<HistoryInfo>("history_info");
 /** What keeping only `days` would delete now. */
 export const historyOlderThan = (days: number) => invoke<HistoryInfo>("history_older_than", { days });

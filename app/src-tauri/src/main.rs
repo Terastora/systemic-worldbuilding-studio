@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
-    EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, HistoryInfo, LinkTarget, PastEntry,
-    Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry,
-    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
-    UnusedFiles,
+    EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, FiledMatches, Filing, Folders,
+    HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch,
+    RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo,
+    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -244,6 +244,71 @@ fn find_entries(
 ) -> Result<Vec<LinkTarget>, CoreError> {
     session(&state)
         .with_current(|u| u.find_entries(&timeline, &text, types.as_deref().unwrap_or_default()))
+}
+
+// Folders. Every change returns what it did, for `undo_filing`.
+
+#[tauri::command(async)]
+fn folders(state: State<'_, AppState>, timeline: String) -> Result<Folders, CoreError> {
+    session(&state).with_current(|u| u.folders(&timeline))
+}
+
+/// `folder`: null for the entries that are in none.
+#[tauri::command(async)]
+fn folder_entries(
+    state: State<'_, AppState>,
+    timeline: String,
+    folder: Option<String>,
+) -> Result<Vec<EntrySummary>, CoreError> {
+    session(&state).with_current(|u| u.folder_entries(&timeline, folder.as_deref()))
+}
+
+#[tauri::command(async)]
+fn filter_filed(
+    state: State<'_, AppState>,
+    timeline: String,
+    text: String,
+) -> Result<FiledMatches, CoreError> {
+    session(&state).with_current(|u| u.filter_filed(&timeline, &text))
+}
+
+#[tauri::command(async)]
+fn create_folder(
+    state: State<'_, AppState>,
+    name: String,
+    parent: Option<String>,
+) -> Result<Filing, CoreError> {
+    session(&state).with_current(|u| u.create_folder(&name, parent.as_deref()))
+}
+
+#[tauri::command(async)]
+fn rename_folder(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<Filing, CoreError> {
+    session(&state).with_current(|u| u.rename_folder(&id, &name))
+}
+
+/// `to`: null takes them out of every folder.
+#[tauri::command(async)]
+fn move_to_folder(
+    state: State<'_, AppState>,
+    entries: Vec<String>,
+    folders: Vec<String>,
+    to: Option<String>,
+) -> Result<Filing, CoreError> {
+    session(&state).with_current(|u| u.move_to_folder(&entries, &folders, to.as_deref()))
+}
+
+#[tauri::command(async)]
+fn delete_folder(state: State<'_, AppState>, id: String) -> Result<Filing, CoreError> {
+    session(&state).with_current(|u| u.delete_folder(&id))
+}
+
+#[tauri::command(async)]
+fn undo_filing(state: State<'_, AppState>, filing: Filing) -> Result<Filing, CoreError> {
+    session(&state).with_current(|u| u.undo_filing(&filing))
 }
 
 // Kinds of relationship and relationships (#21).
@@ -650,6 +715,14 @@ fn main() {
             delete_entry,
             list_link_targets,
             find_entries,
+            folders,
+            folder_entries,
+            filter_filed,
+            create_folder,
+            rename_folder,
+            move_to_folder,
+            delete_folder,
+            undo_filing,
             relationship_types,
             save_relationship_type,
             preview_relationship_type,

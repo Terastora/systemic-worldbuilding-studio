@@ -1,6 +1,6 @@
 # Speed limits
 
-`cargo bench -p sws-core --bench scale` builds a made-up universe (the same every time: 10,000 entries, 100,000 relationships, 50,000 assertions), measures the core with it and fails when a median passes its limit. It takes about a minute. CI runs it on Windows and Linux; the table is on the run's page and in its `speed-…` files.
+`cargo bench -p sws-core --bench scale` builds a made-up universe (the same every time: 10,000 entries in 500 folders, 100,000 relationships, 50,000 assertions), measures the core with it and fails when a median passes its limit. It takes about a minute. CI runs it on Windows and Linux; the table is on the run's page and in its `speed-…` files.
 
 After `--`: `--entries <N>` for another size (500 or more, without limits), `--keep <DIR>` to keep the universe in a new or empty folder, `--out <FILE>` for the results as JSON. Use full paths.
 
@@ -13,6 +13,11 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 | Examples of a kind | none | 50 ms | 11 to 14 ms (2026-12-23) |
 | The kinds of relationship, with how often each is used | none | 100 ms | 27 to 44 ms (2026-12-23) |
 | The entries of a type | 50 ms | 40 ms | 3 to 4 ms |
+| The folders, with counts (500 folders) | none | 80 ms | 22 ms (2026-12-23) |
+| The entries of a folder | 50 ms | 10 ms | 0.2 ms (2026-12-23) |
+| The entries in no folder | 50 ms | 80 ms | 13 ms (2026-12-23) |
+| Filter: folders and entries | 100 ms | 150 ms | 32 ms (2026-12-23) |
+| Move 100 entries and undo it | none | 300 ms | 15 ms, once 1 s (2026-12-23) |
 | Search: one entry | 100 ms | 50 ms | 2 to 4 ms |
 | Search: a type only | 100 ms | 30 ms | 3 to 5 ms |
 | Search: one word or the start of one, filters | 100 ms | 250 ms | 15 to 80 ms |
@@ -29,5 +34,7 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 The limits themselves are in `crates/sws-core/benches/scale.rs`. A **target** is what the author should get on their own computer. A **limit** only finds regressions: it is well above what was measured, because CI machines differ and the same code varies by half from run to run. That is why the limit for search is above its target. The slowest search is at its target already (KI-032).
 
 **When the check fails:** run it again. If it fails again, compare with the last run on `main` and find what got slower. Raise a limit only for a reason that is written here.
+
+Raised so far: "Move 100 entries and undo it" from 100 to 300 ms (2026-12-23). It is the only one that saves, twice, and each save waits for the disk: 8 ms on CI's Linux machine, 155 ms on its Windows one, 14 ms here. The generated universe is now also written out fully before anything is measured.
 
 **Shown to work:** with the indexes `rel_target_idx` and `assertion_entity_idx` taken out, the values in a year took 67 ms and the neighbourhoods 10 and 117 ms, and the run failed.
