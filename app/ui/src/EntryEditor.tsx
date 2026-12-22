@@ -1,0 +1,580 @@
+import { Archive, Check, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  calendarYearDays,
+  type CanonStatus,
+  type DeleteOutcome,
+  deleteEntry,
+  type Entry,
+  type EntryPatch,
+  type EntrySummary,
+  errorMessage,
+  type FieldDef,
+  type FieldError,
+  getType,
+  listCanonStatuses,
+  listLinkTargets,
+  setAliases,
+  setTags,
+  type TypeInfo,
+  updateEntry,
+} from "./api";
+
+/** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
+export function parse(json: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(json);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+type DateEnd = { entered: string; ticks: number };
+type Dates = { from?: DateEnd; to?: DateEnd };
+
+/** "year N" or "year N day D" as ticks on the universe's plain count (same rule as the core's). */
+export function plainTicks(text: string, yearDays: number): number | null {
+  const m = /^year\s+(-?\d+)(?:\s+day\s+(\d+))?$/i.exec(text.trim());
+  if (!m) return null;
+  const day = m[2] ? Number(m[2]) : 1;
+  return day < 1 || day > yearDays ? null : Number(m[1]) * yearDays + day - 1;
+}
+
+const SAVE_DELAY = 500;
+const RETRY_DELAY = 3000;
+type Status = "idle" | "saving" | "saved" | "error";
+
+/**
+ * The open entry's draft. Edits show at once and are saved after typing stops (or at once on Done, on
+ * leaving the page and on unmount); a failed save keeps the change and retries.
+ */
+export function useEntryEditor(entry: Entry | null | undefined, timeline: string, onSaved: (e: Entry) => void) {
+  const [draft, setDraft] = useState<Entry | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [status, setStatus] = useState<Status>("idle");
+  const [problems, setProblems] = useState<FieldError[]>([]);
+  const [type, setType] = useState<TypeInfo | null>(null);
+  const [targets, setTargets] = useState<Record<string, EntrySummary[]>>({});
+  const [statuses, setStatuses] = useState<CanonStatus[]>([]);
+  const [yearDays, setYearDays] = useState(365);
+  const pending = useRef<{ timeline: string; id: string; patch: EntryPatch } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const savedRef = useRef(onSaved);
+  savedRef.current = onSaved;
+
+  const flush = () => {
+    clearTimeout(timer.current);
+    const job = pending.current;
+    if (!job) return;
+    pending.current = null;
+    setStatus("saving");
+    updateEntry(job.timeline, job.id, job.patch)
+      .then((saved) => {
+        setProblems(saved.problems);
+        setStatus(pending.current ? "saving" : "saved");
+        savedRef.current(saved.entry);
+      })
+      .catch(() => {
+        // Keep the change (under anything typed since) and try again.
+        const later = pending.current?.id === job.id ? pending.current.patch : {};
+        pending.current = { ...job, patch: { ...job.patch, ...later } };
+        setStatus("error");
+        timer.current = setTimeout(flush, RETRY_DELAY);
+      });
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+
+  const key = entry ? `${timeline}|${entry.id}` : "";
+  useEffect(() => {
+    setDraft(entry ?? null);
+    setEditing(false);
+    setProblems([]);
+    setStatus("idle");
+    if (!entry) return;
+    // Leaving the page (another entry, another timeline, closing) saves what is waiting.
+    return () => flushRef.current();
+  }, [key]);
+  useEffect(() => {
+    if (entry && draft && entry.id === draft.id && !pending.current) {
+      // Keep the draft in step with fresh loads (archive, restore) when nothing is waiting to be saved.
+      setDraft(entry);
+    }
+  }, [entry]);
+  useEffect(() => {
+    if (!entry) return;
+    let live = true;
+    getType(entry.type_id)
+      .then((t) => {
+        if (!live || !t) return;
+        setType(t);
+        const links = [...t.inherited.map((i) => i.field), ...t.fields].filter((f) => f.kind === "reference" || f.kind === "reference_list");
+        for (const f of links) {
+          listLinkTargets(timeline, f.target_type)
+            .then((list) => live && list && setTargets((x) => ({ ...x, [f.key]: list })))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [entry?.type_id, timeline]);
+  useEffect(() => {
+    listCanonStatuses().then((s) => s && setStatuses(s)).catch(() => {});
+    calendarYearDays().then((d) => d && setYearDays(d)).catch(() => {});
+  }, []);
+  useEffect(() => () => flushRef.current(), []);
+
+  const change = (patch: EntryPatch, view: Partial<Entry>) => {
+    if (!draft) return;
+    setDraft({ ...draft, ...view });
+    const same = pending.current?.id === draft.id && pending.current.timeline === timeline;
+    pending.current = { timeline, id: draft.id, patch: { ...(same ? pending.current!.patch : {}), ...patch } };
+    setStatus("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, SAVE_DELAY);
+  };
+  const setField = (k: string, v: unknown) => {
+    if (!draft) return;
+    const attrs = parse(draft.attributes);
+    if (v === undefined) delete attrs[k];
+    else attrs[k] = v;
+    const text = JSON.stringify(attrs);
+    change({ attributes: text }, { attributes: text });
+  };
+  const setDates = (d: Dates) => {
+    const text = JSON.stringify(d);
+    change({ dates_meta: text }, { dates_meta: text });
+  };
+  const done = () => {
+    flush();
+    setEditing(false);
+  };
+  /** Shows a change saved some other way (aliases, tags) without queueing a save. */
+  const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
+  const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
+  return { draft, adopt, editing, setEditing, done, status, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+}
+export type Editor = ReturnType<typeof useEntryEditor>;
+
+const STATUS_TEXT: Record<Status, string> = { idle: "", saving: "Saving…", saved: "Saved", error: "Couldn't save, retrying" };
+
+export function EntryArticle({
+  ed,
+  timelineName,
+  isCanon,
+  onArchive,
+  onRestore,
+  onDelete,
+}: {
+  ed: Editor;
+  timelineName: string;
+  isCanon: boolean;
+  onArchive: () => void;
+  onRestore: () => void;
+  onDelete: () => void;
+}) {
+  const e = ed.draft;
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // A new entry opens with its placeholder name selected, ready to type over.
+    if (ed.editing && e?.name === "Untitled entry") nameRef.current?.select();
+  }, [ed.editing]);
+  if (!e) return null;
+  const paragraphs = e.body_md.split(/\n\s*\n/).filter((p) => p.trim());
+  const nameProblem = ed.problems.find((p) => p.key === "name");
+  return (
+    <article>
+      {e.archived && (
+        <div className="banner notice">
+          This entry is archived: it's hidden from lists and search.
+          <span className="spacer" />
+          <button type="button" className="ghost" onClick={onRestore}>
+            <RotateCcw size={14} aria-hidden="true" /> Restore
+          </button>
+          <button type="button" className="ghost danger" onClick={onDelete}>
+            <Trash2 size={14} aria-hidden="true" /> Delete permanently
+          </button>
+        </div>
+      )}
+      {ed.editing && !isCanon && <div className="banner notice">Changes here apply only to {timelineName}.</div>}
+      <div className="title-row">
+        {ed.editing ? (
+          <input
+            ref={nameRef}
+            className="title edit"
+            aria-label="Name"
+            autoFocus
+            value={e.name}
+            onChange={(x) => ed.change({ name: x.target.value }, { name: x.target.value })}
+          />
+        ) : (
+          <h1 className="title">{e.name}</h1>
+        )}
+        <span className="save-status" aria-live="polite">
+          {STATUS_TEXT[ed.status]}
+        </span>
+        {ed.editing ? (
+          <button type="button" className="primary" onClick={ed.done}>
+            <Check size={14} aria-hidden="true" /> Done
+          </button>
+        ) : (
+          !e.archived && (
+            <>
+              <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
+                <Pencil size={14} aria-hidden="true" /> Edit
+              </button>
+              <button type="button" className="ghost" title="Hide from lists; can be restored" onClick={onArchive}>
+                <Archive size={14} aria-hidden="true" /> Archive
+              </button>
+            </>
+          )
+        )}
+      </div>
+      {nameProblem && <p className="field-problem">{nameProblem.message}</p>}
+      <p className="subtitle">
+        {e.type_name} · <span className="tag">{e.canon_label}</span>
+      </p>
+      {ed.editing ? (
+        <>
+          <textarea
+            className="lede edit"
+            aria-label="Summary"
+            rows={2}
+            placeholder="A one-line summary"
+            value={e.summary}
+            onChange={(x) => ed.change({ summary: x.target.value }, { summary: x.target.value })}
+          />
+          <textarea
+            className="body edit"
+            aria-label="Body"
+            rows={14}
+            placeholder="Write the article. Blank lines separate paragraphs."
+            value={e.body_md}
+            onChange={(x) => ed.change({ body_md: x.target.value }, { body_md: x.target.value })}
+          />
+        </>
+      ) : (
+        <>
+          {e.summary && <p className="lede">{e.summary}</p>}
+          {paragraphs.map((p, i) => (
+            <p key={i}>{p}</p>
+          ))}
+          {!e.summary && paragraphs.length === 0 && <p className="muted">Nothing written yet.</p>}
+        </>
+      )}
+    </article>
+  );
+}
+
+function Chips({ label, items, onChange, editing }: { label: string; items: string[]; onChange: (v: string[]) => void; editing: boolean }) {
+  const [text, setText] = useState("");
+  if (!editing && items.length === 0) return null;
+  return (
+    <div className="chips">
+      {items.map((a) => (
+        <span key={a} className="chip">
+          {a}
+          {editing && (
+            <button type="button" className="chip-remove" aria-label={`Remove ${label.toLowerCase()} ${a}`} onClick={() => onChange(items.filter((x) => x !== a))}>
+              <X size={11} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      ))}
+      {editing && (
+        <input
+          aria-label={`Add ${label.toLowerCase()}`}
+          placeholder={`Add ${label.toLowerCase()}…`}
+          value={text}
+          onChange={(x) => setText(x.target.value)}
+          onKeyDown={(x) => {
+            if (x.key !== "Enter" || !text.trim()) return;
+            x.preventDefault();
+            if (!items.includes(text.trim())) onChange([...items, text.trim()]);
+            setText("");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to"; dates: Dates; ed: Editor }) {
+  const [text, setText] = useState(dates[end]?.entered ?? "");
+  const ticks = plainTicks(text, ed.yearDays);
+  const bad = text.trim() !== "" && ticks === null;
+  return (
+    <div>
+      <dt>
+        <label htmlFor={`date-${end}`}>{label}</label>
+      </dt>
+      <dd>
+        <input
+          id={`date-${end}`}
+          placeholder="year 412 day 30"
+          value={text}
+          onChange={(x) => {
+            const v = x.target.value;
+            setText(v);
+            const t = plainTicks(v, ed.yearDays);
+            const next = { ...dates };
+            if (v.trim() === "") delete next[end];
+            else if (t === null) return; // shown as a problem below, saved once it reads
+            else next[end] = { entered: v.trim(), ticks: t };
+            ed.setDates(next);
+          }}
+        />
+        {bad && <span className="field-problem">Use "year N" or "year N day D" (1–{ed.yearDays}).</span>}
+      </dd>
+    </div>
+  );
+}
+
+function FieldInput({ f, value, ed }: { f: FieldDef; value: unknown; ed: Editor }) {
+  const id = `field-${f.key}`;
+  const set = (v: unknown) => ed.setField(f.key, v);
+  switch (f.kind) {
+    case "number":
+      return (
+        <input
+          id={id}
+          type="number"
+          value={typeof value === "number" ? value : ""}
+          onChange={(x) => set(x.target.value === "" ? undefined : Number(x.target.value))}
+        />
+      );
+    case "boolean":
+      return <input id={id} type="checkbox" checked={value === true} onChange={(x) => set(x.target.checked)} />;
+    case "rich_text":
+      return <textarea id={id} rows={3} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)} />;
+    case "enum":
+      return (
+        <select id={id} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)}>
+          <option value="">—</option>
+          {f.options.map((o) => (
+            <option key={o.key} value={o.key}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      );
+    case "reference":
+      return (
+        <select id={id} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)}>
+          <option value="">—</option>
+          {(ed.targets[f.key] ?? []).map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      );
+    case "reference_list": {
+      const ids = Array.isArray(value) ? (value as string[]) : [];
+      const names = new Map((ed.targets[f.key] ?? []).map((t) => [t.id, t.name]));
+      return (
+        <div className="chips">
+          {ids.map((t) => (
+            <span key={t} className="chip">
+              {names.get(t) ?? t}
+              <button type="button" className="chip-remove" aria-label={`Remove ${names.get(t) ?? t}`} onClick={() => set(ids.filter((x) => x !== t))}>
+                <X size={11} aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          <select id={id} value="" onChange={(x) => x.target.value && set([...ids, x.target.value])}>
+            <option value="">Add…</option>
+            {(ed.targets[f.key] ?? []).filter((t) => !ids.includes(t.id)).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
+    default:
+      return <input id={id} value={typeof value === "string" ? value : value == null ? "" : show(value)} onChange={(x) => set(x.target.value || undefined)} />;
+  }
+}
+
+/** Field values for reading: links become buttons that open the linked entry. */
+function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: unknown; ed: Editor; onOpen: (e: EntrySummary) => void }) {
+  const link = (id: string) => {
+    const t = f && ed.targets[f.key]?.find((x) => x.id === id);
+    return t ? (
+      <button key={id} type="button" className="link" onClick={() => onOpen(t)}>
+        {t.name}
+      </button>
+    ) : (
+      <span key={id}>{id}</span>
+    );
+  };
+  if (f?.kind === "reference" && typeof value === "string") return link(value);
+  if (f?.kind === "reference_list" && Array.isArray(value)) return <>{(value as string[]).map(link)}</>;
+  if (f?.kind === "boolean") return <>{value ? "Yes" : "No"}</>;
+  if (f?.kind === "enum") return <>{f.options.find((o) => o.key === value)?.label ?? show(value)}</>;
+  return <>{show(value)}</>;
+}
+
+export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e: EntrySummary) => void; onShared: () => void }) {
+  const e = ed.draft;
+  if (!e) return null;
+  const attrs = parse(e.attributes);
+  const dates = parse(e.dates_meta) as Dates;
+  const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
+  const known = new Set(ed.fields.map((f) => f.key));
+  const extra = Object.keys(attrs).filter((k) => !known.has(k));
+  const shared = (save: Promise<void>, next: Partial<Entry>) =>
+    save
+      .then(() => {
+        ed.adopt(next);
+        onShared();
+      }).catch((err) => ed.setProblems([{ key: "", message: errorMessage(err) }]));
+
+  return (
+    <>
+      <div className="side-heading">{e.type_name}</div>
+      {ed.editing ? (
+        <dl className="infobox editing">
+          <div>
+            <dt>
+              <label htmlFor="canon-status">Canon status</label>
+            </dt>
+            <dd>
+              <select
+                id="canon-status"
+                value={e.canon_status}
+                onChange={(x) => {
+                  const label = ed.statuses.find((s) => s.key === x.target.value)?.label ?? x.target.value;
+                  ed.change({ canon_status: x.target.value }, { canon_status: x.target.value, canon_label: label });
+                }}
+              >
+                {(ed.statuses.length ? ed.statuses : [{ key: e.canon_status, label: e.canon_label }]).map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </dd>
+          </div>
+          <DateInput label="From" end="from" dates={dates} ed={ed} />
+          <DateInput label="To" end="to" dates={dates} ed={ed} />
+          {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
+          {ed.fields.map((f) => (
+            <div key={f.key}>
+              <dt>
+                <label htmlFor={`field-${f.key}`}>
+                  {f.label}
+                  {f.required && <span aria-hidden="true"> *</span>}
+                </label>
+              </dt>
+              <dd>
+                <FieldInput f={f} value={attrs[f.key]} ed={ed} />
+                {problem(f.key) && <span className="field-problem">{problem(f.key)}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        (dates.from || dates.to || Object.keys(attrs).length > 0) && (
+          <dl className="infobox">
+            {dates.from?.entered && (
+              <div>
+                <dt>From</dt>
+                <dd>{dates.from.entered}</dd>
+              </div>
+            )}
+            {dates.to?.entered && (
+              <div>
+                <dt>To</dt>
+                <dd>{dates.to.entered}</dd>
+              </div>
+            )}
+            {[...ed.fields.filter((f) => attrs[f.key] !== undefined).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
+              ([k, label, f]) => (
+                <div key={k}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />
+                    {problem(k) && <span className="field-problem">{problem(k)}</span>}
+                  </dd>
+                </div>
+              ),
+            )}
+          </dl>
+        )
+      )}
+      {(ed.editing || e.aliases.length > 0) && <div className="side-heading">Also known as</div>}
+      <Chips label="Alias" items={e.aliases} editing={ed.editing} onChange={(v) => shared(setAliases(e.id, v), { aliases: v })} />
+      {(ed.editing || e.tags.length > 0) && <div className="side-heading">Tags</div>}
+      <Chips label="Tag" items={e.tags} editing={ed.editing} onChange={(v) => shared(setTags(e.id, v), { tags: v })} />
+      {problem("") && <p className="field-problem">{problem("")}</p>}
+      <div className="side-heading">Linked from</div>
+      {e.linked_from.length === 0 ? (
+        <p className="side-empty">Nothing links here yet</p>
+      ) : (
+        <ul className="tree">
+          {e.linked_from.map((l) => (
+            <li key={l.id}>
+              <button type="button" className="tree-item leaf link" onClick={() => onOpen(l)}>
+                {l.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** Permanent deletion: confirmed first, and refused with the list of what still links here. */
+export function DeleteDialog({ entry, onClose, onDeleted }: { entry: Entry; onClose: () => void; onDeleted: () => void }) {
+  const [outcome, setOutcome] = useState<DeleteOutcome | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const title = `Delete ${entry.name} permanently?`;
+  return (
+    <div className="dialog-backdrop">
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        {outcome && !outcome.deleted ? (
+          <>
+            <p>It can't be deleted while these still refer to it. Remove the links first:</p>
+            <ul>
+              {outcome.referrers.map((r) => (
+                <li key={`${r.id}|${r.via}`}>
+                  <strong>{r.name}</strong> <span className="muted">({r.via})</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>This removes the entry, its versions in every timeline, its aliases and its tags. It can't be undone.</p>
+        )}
+        {error && <p role="alert" className="field-problem">{error}</p>}
+        <div className="row">
+          <button type="button" className="ghost" autoFocus onClick={onClose}>
+            {outcome ? "Close" : "Cancel"}
+          </button>
+          {!outcome && (
+            <button
+              type="button"
+              className="primary danger"
+              onClick={() =>
+                deleteEntry(entry.id)
+                  .then((o) => (o.deleted ? onDeleted() : setOutcome(o)))
+                  .catch((err) => setError(errorMessage(err)))
+              }
+            >
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

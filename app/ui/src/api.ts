@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Category } from "./bindings/Category";
 import type { CoreErrorDto } from "./bindings/CoreErrorDto";
+import type { CanonStatus } from "./bindings/CanonStatus";
 import type { ChangeOp } from "./bindings/ChangeOp";
 import type { DeleteOutcome } from "./bindings/DeleteOutcome";
 import type { EntryPatch } from "./bindings/EntryPatch";
@@ -18,7 +19,7 @@ import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 
-export type { ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
+export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, TimelineInfo, UniverseInfo, UniverseSummary };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
@@ -69,6 +70,7 @@ export const deleteEntry = (id: string) => invoke<DeleteOutcome>("delete_entry",
 export const listLinkTargets = (timeline: string, typeId: string | null) =>
   invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
 export const calendarYearDays = () => invoke<number>("calendar_year_days");
+export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 
 export const onCoreEvent = (cb: (event: CoreEvent) => void): Promise<() => void> =>
   listen<CoreEvent>("core-event", (e) => cb(e.payload));

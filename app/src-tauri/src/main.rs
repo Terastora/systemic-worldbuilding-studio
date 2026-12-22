@@ -7,8 +7,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use sws_core::{
-    Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry, EntryPatch, EntrySummary,
-    EventSink, FieldDef, SavedEntry, Session, TimelineInfo, TypeInfo, UniverseInfo,
+    CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry, EntryPatch,
+    EntrySummary, EventSink, FieldDef, SavedEntry, Session, TimelineInfo, TypeInfo, UniverseInfo,
     UniverseSummary,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -205,6 +205,11 @@ fn list_link_targets(
 }
 
 #[tauri::command(async)]
+fn list_canon_statuses(state: State<'_, AppState>) -> Result<Vec<CanonStatus>, CoreError> {
+    session(&state).with_current(|u| u.canon_statuses())
+}
+
+#[tauri::command(async)]
 fn calendar_year_days(state: State<'_, AppState>) -> Result<u32, CoreError> {
     session(&state).with_current(|u| u.calendar_year_days())
 }
@@ -299,7 +304,8 @@ fn main() {
             list_archived,
             delete_entry,
             list_link_targets,
-            calendar_year_days
+            calendar_year_days,
+            list_canon_statuses
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

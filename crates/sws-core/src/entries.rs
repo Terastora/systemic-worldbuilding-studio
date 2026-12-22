@@ -16,16 +16,22 @@ use crate::{CoreError, Entry, EntrySummary, FieldError, FieldKind, Universe};
 #[ts(export)]
 pub struct EntryPatch {
     #[serde(default)]
+    #[ts(optional)]
     pub name: Option<String>,
     #[serde(default)]
+    #[ts(optional)]
     pub summary: Option<String>,
     #[serde(default)]
+    #[ts(optional)]
     pub body_md: Option<String>,
     #[serde(default)]
+    #[ts(optional)]
     pub attributes: Option<String>,
     #[serde(default)]
+    #[ts(optional)]
     pub canon_status: Option<String>,
     #[serde(default)]
+    #[ts(optional)]
     pub dates_meta: Option<String>,
 }
 
@@ -44,6 +50,13 @@ pub struct Referrer {
     pub id: String,
     pub name: String,
     pub via: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CanonStatus {
+    pub key: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -415,6 +428,20 @@ impl Universe {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 via: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The universe's canon statuses, built-in ones first, in the order they were added.
+    pub fn canon_statuses(&self) -> Result<Vec<CanonStatus>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT key, label FROM canon_status ORDER BY builtin DESC, rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(CanonStatus {
+                key: r.get(0)?,
+                label: r.get(1)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

@@ -502,6 +502,29 @@ fn deleting_removes_versions_aliases_tags_and_outgoing_links() {
 }
 
 #[test]
+fn canon_statuses_are_listed_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (u, _, _) = world(tmp.path());
+    let keys: Vec<String> = u
+        .canon_statuses()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.key)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "draft",
+            "proposed",
+            "canon",
+            "disputed",
+            "non_canon",
+            "superseded"
+        ]
+    );
+}
+
+#[test]
 fn link_targets_are_the_target_type_and_its_child_types() {
     let tmp = tempfile::tempdir().unwrap();
     let (u, chars, factions) = world(tmp.path());

@@ -4,4 +4,4 @@
  * The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
  * `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
  */
-export type EntryPatch = { name: string | null, summary: string | null, body_md: string | null, attributes: string | null, canon_status: string | null, dates_meta: string | null, };
+export type EntryPatch = { name?: string, summary?: string, body_md?: string, attributes?: string, canon_status?: string, dates_meta?: string, };
