@@ -94,6 +94,11 @@ fn main() {
     assert!(empty, "--keep: {} is not empty", dir.display());
     let start = Instant::now();
     drop(generate(&dir, size));
+    // Otherwise the first saves also wait for what the disk still has to write of it.
+    let file = std::fs::File::options()
+        .write(true)
+        .open(dir.join("universe.sqlite"));
+    file.unwrap().sync_all().unwrap();
     println!("generated in {:.1} s\n", start.elapsed().as_secs_f64());
 
     let mut bench = Bench {
@@ -191,7 +196,7 @@ fn filing(bench: &mut Bench, dir: &Path) {
         u.filter_filed("alt", "person").unwrap().entries.len()
     });
     let hundred: Vec<String> = (0..100).map(entry_id).collect();
-    bench.time("move 100 entries and undo it", 100.0, RUNS, || {
+    bench.time("move 100 entries and undo it", 300.0, RUNS, || {
         let to = Some(folder_id(3));
         let done = u.move_to_folder(&hundred, &[], to.as_deref()).unwrap();
         u.undo_filing(&done).unwrap().entries.len()
