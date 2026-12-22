@@ -1,18 +1,24 @@
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Search, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
+  archiveEntry,
+  beforeClose,
   type Category,
+  createEntry,
   createType,
   type Entry,
   type EntrySummary,
   errorMessage,
   getEntry,
   listCategories,
+  listArchived,
   listEntries,
   listTimelines,
+  restoreEntry,
   type TimelineInfo,
   type UniverseInfo,
 } from "./api";
+import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
 
@@ -98,6 +104,35 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     };
   }, [active, timeline]);
 
+  const renamePages = (id: string, name: string) => {
+    const rename = (t: Tab) => (t.id === id ? { ...t, name } : t);
+    setTabs((t) => t.map(rename));
+    setHistory((h) => h.map(rename));
+  };
+  const ed = useEntryEditor(entry, timeline, (saved) => {
+    renamePages(saved.id, saved.name);
+    setEntries({});
+  });
+  // Closing the window waits for the waiting save (see onCloseRequest).
+  beforeClose.save = ed.flush;
+  useEffect(() => () => {
+    beforeClose.save = async () => {};
+  }, []);
+  // A newly created entry opens in edit mode once it has loaded.
+  const editOnLoad = useRef<string | null>(null);
+  useEffect(() => {
+    if (entry && entry.id === editOnLoad.current) {
+      editOnLoad.current = null;
+      ed.setEditing(true);
+    }
+  }, [entry]);
+  const [deleting, setDeleting] = useState(false);
+  const reloadEntry = () => {
+    setEntries({});
+    setRevision((r) => r + 1);
+    getEntry(timeline, active).then(setEntry).catch(fail);
+  };
+
   const toggle = (typeId: string) =>
     setExpanded((x) => (x.includes(typeId) ? x.filter((t) => t !== typeId) : [...x, typeId]));
   const open = (e: { id: string; name: string }) => {
@@ -124,16 +159,25 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setTabs((t) => t.map(rename));
     setHistory((h) => h.map(rename));
   };
-  const typeDeleted = (typeId: string) => {
-    const gone = (t: Tab) => t.id === TYPE + typeId || t.id === EDIT + typeId;
+  /** Closes pages that no longer exist and drops them from history, so Back can't return to them. */
+  const dropPages = (gone: (t: Tab) => boolean) => {
     setTabs((t) => t.filter((x) => !gone(x)));
-    // Drop its pages from history so Back can't return to a type that no longer exists.
     const kept = history.filter((x, i) => i === 0 || !gone(x));
     setHistory([...kept, ...(kept[kept.length - 1].id === OVERVIEW ? [] : [{ id: OVERVIEW, name: "Overview" }])]);
     setPos(kept[kept.length - 1].id === OVERVIEW ? kept.length - 1 : kept.length);
     setEntries({});
     setRevision((r) => r + 1);
   };
+  const typeDeleted = (typeId: string) => dropPages((t) => t.id === TYPE + typeId || t.id === EDIT + typeId);
+  const newEntry = (typeId: string) =>
+    createEntry(typeId, timeline, "Untitled entry")
+      .then((e) => {
+        editOnLoad.current = e.id;
+        setEntries({});
+        setRevision((r) => r + 1);
+        open(e);
+      })
+      .catch(fail);
   const submitNewType = () => {
     if (!newType?.name.trim()) return;
     createType(newType.name.trim(), newType.parent || null)
@@ -144,7 +188,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       })
       .catch(fail);
   };
-  const visible = (list: EntrySummary[]) => (needle ? list.filter((e) => e.name.toLowerCase().includes(needle)) : list);
+  const matches = (e: EntrySummary) => [e.name, ...e.aliases].some((n) => n.toLowerCase().includes(needle));
+  const visible = (list: EntrySummary[]) => (needle ? list.filter(matches) : list);
   /** Back and forward reopen a page's tab if it was closed since. */
   const go = (step: number) => {
     const to = pos + step;
@@ -225,7 +270,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           </button>
         )}
         <ThemeButton />
-        <button type="button" className="ghost" onClick={onClose}>
+        <button type="button" className="ghost" onClick={() => void ed.flush().finally(onClose)}>
           <LogOut size={15} aria-hidden="true" /> Close universe
         </button>
       </header>
@@ -332,14 +377,34 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onDeleted={() => typeDeleted(active.slice(EDIT.length))}
             />
           ) : active.startsWith(TYPE) ? (
-            <CategoryPage name={activeTabName ?? ""} entries={(() => {
+            <CategoryPage
+              name={activeTabName ?? ""}
+              typeId={active.slice(TYPE.length)}
+              timeline={timeline}
+              revision={revision}
+              entries={(() => {
                 const list = listOf(active.slice(TYPE.length));
                 return list && visible(list);
-              })()} onOpen={open} onEdit={() => editType(active.slice(TYPE.length), activeTabName ?? "")} />
+              })()}
+              onOpen={open}
+              onEdit={() => editType(active.slice(TYPE.length), activeTabName ?? "")}
+              onNew={() => newEntry(active.slice(TYPE.length))}
+              onRestore={(id) => restoreEntry(id).then(() => {
+                setEntries({});
+                setRevision((r) => r + 1);
+              }).catch(fail)}
+            />
           ) : entry === null ? (
             <p className="muted">{activeTabName} isn't part of this timeline.</p>
           ) : entry ? (
-            <Article entry={entry} />
+            <EntryArticle
+              ed={ed}
+              timelineName={timelines.find((t) => t.id === timeline)?.name ?? timeline}
+              isCanon={(timelines.find((t) => t.id === timeline)?.parent_id ?? null) === null}
+              onArchive={() => archiveEntry(entry.id).then(reloadEntry).catch(fail)}
+              onRestore={() => restoreEntry(entry.id).then(reloadEntry).catch(fail)}
+              onDelete={() => setDeleting(true)}
+            />
           ) : null}
         </div>
       </main>
@@ -354,9 +419,19 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             </p>
           </>
         ) : (
-          entry && <Infobox entry={entry} onOpen={open} />
+          entry && <EntryDetails ed={ed} onOpen={open} onShared={() => setEntries({})} />
         )}
       </aside>
+      )}
+      {deleting && entry && (
+        <DeleteDialog
+          entry={entry}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            setDeleting(false);
+            dropPages((t) => t.id === entry.id);
+          }}
+        />
       )}
     </div>
   );
@@ -418,19 +493,43 @@ function Overview({
 
 function CategoryPage({
   name,
+  typeId,
+  timeline,
+  revision,
   entries,
   onOpen,
   onEdit,
+  onNew,
+  onRestore,
 }: {
   name: string;
+  typeId: string;
+  timeline: string;
+  revision: number;
   entries: EntrySummary[] | undefined;
   onOpen: (e: EntrySummary) => void;
   onEdit: () => void;
+  onNew: () => void;
+  onRestore: (id: string) => void;
 }) {
+  const [archived, setArchived] = useState<EntrySummary[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
+  useEffect(() => {
+    let live = true;
+    listArchived(timeline, typeId)
+      .then((a) => live && setArchived(a ?? []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [typeId, timeline, revision]);
   return (
     <article>
       <div className="title-row">
         <h1 className="title">{name}</h1>
+        <button type="button" className="primary" onClick={onNew}>
+          <Plus size={14} aria-hidden="true" /> New entry
+        </button>
         <button type="button" className="ghost" onClick={onEdit}>
           <Pencil size={14} aria-hidden="true" /> Edit type
         </button>
@@ -447,73 +546,30 @@ function CategoryPage({
           </li>
         ))}
       </ul>
+      {archived.length > 0 && (
+        <section className="archived">
+          <button type="button" className="tree-item" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
+            {showArchived ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+            Archived ({archived.length})
+          </button>
+          {showArchived && (
+            <ul className="entry-list">
+              {archived.map((e) => (
+                <li key={e.id} className="archived-row">
+                  <button type="button" className="card-button" onClick={() => onOpen(e)}>
+                    <span className="entry-name">{e.name}</span>
+                    <span className="muted">Archived · open to restore or delete permanently</span>
+                  </button>
+                  <button type="button" className="ghost" aria-label={`Restore ${e.name}`} onClick={() => onRestore(e.id)}>
+                    <RotateCcw size={14} aria-hidden="true" /> Restore
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </article>
   );
 }
 
-function Article({ entry }: { entry: Entry }) {
-  const paragraphs = entry.body_md.split(/\n\s*\n/).filter((p) => p.trim());
-  return (
-    <article>
-      <h1 className="title">{entry.name}</h1>
-      <p className="subtitle">
-        {entry.type_name} · <span className="tag">{entry.canon_label}</span>
-      </p>
-      {entry.summary && <p className="lede">{entry.summary}</p>}
-      {paragraphs.map((p, i) => (
-        <p key={i}>{p}</p>
-      ))}
-      {!entry.summary && paragraphs.length === 0 && <p className="muted">Nothing written yet.</p>}
-    </article>
-  );
-}
-
-/** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
-function parse(json: string): Record<string, unknown> {
-  try {
-    const v = JSON.parse(json);
-    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
-  } catch {
-    return {};
-  }
-}
-
-const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-
-function Infobox({ entry, onOpen }: { entry: Entry; onOpen: (e: EntrySummary) => void }) {
-  const dates = parse(entry.dates_meta) as Record<string, { entered?: string } | undefined>;
-  const rows: [string, string][] = [
-    ...(dates.from?.entered ? [["From", dates.from.entered] as [string, string]] : []),
-    ...(dates.to?.entered ? [["To", dates.to.entered] as [string, string]] : []),
-    ...Object.entries(parse(entry.attributes)).map(([k, v]) => [k, show(v)] as [string, string]),
-  ];
-  return (
-    <>
-      <div className="side-heading">{entry.type_name}</div>
-      {rows.length > 0 && (
-        <dl className="infobox">
-          {rows.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <div className="side-heading">Linked from</div>
-      {entry.linked_from.length === 0 ? (
-        <p className="side-empty">Nothing links here yet</p>
-      ) : (
-        <ul className="tree">
-          {entry.linked_from.map((l) => (
-            <li key={l.id}>
-              <button type="button" className="tree-item leaf link" onClick={() => onOpen(l)}>
-                {l.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}

@@ -1,0 +1,502 @@
+//! Writing entries (#9): create, edit per timeline, aliases, tags, archive and protected deletion.
+//! Design: docs/superpowers/specs/2026-12-22-entries-design.md.
+
+use rusqlite::{OptionalExtension, named_params, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
+
+use crate::browse::{LIVE, SUMMARY_COLUMNS};
+use crate::resolve::{Fact, resolved};
+use crate::{CoreError, Entry, EntrySummary, FieldError, FieldKind, Universe};
+
+/// The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
+/// `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EntryPatch {
+    #[serde(default)]
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub body_md: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub attributes: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub canon_status: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub dates_meta: Option<String>,
+}
+
+/// An entry as saved, with what breaks its type's rules (saved anyway: nothing typed is lost).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SavedEntry {
+    pub entry: Entry,
+    pub problems: Vec<FieldError>,
+}
+
+/// Something that still points at an entry, so it can't be deleted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Referrer {
+    pub id: String,
+    pub name: String,
+    pub via: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CanonStatus {
+    pub key: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeleteOutcome {
+    pub deleted: bool,
+    pub referrers: Vec<Referrer>,
+}
+
+fn refused(msg: impl Into<String>) -> CoreError {
+    CoreError::Refused(msg.into())
+}
+
+fn json_object(text: &str, what: &str) -> Result<serde_json::Map<String, Value>, CoreError> {
+    match serde_json::from_str(text) {
+        Ok(Value::Object(m)) => Ok(m),
+        _ => Err(refused(format!("{what} must be a JSON object"))),
+    }
+}
+
+fn ticks(dates: &serde_json::Map<String, Value>, end: &str) -> Option<i64> {
+    dates.get(end)?.get("ticks")?.as_i64()
+}
+
+/// Distinct, trimmed, non-empty names in their given order.
+fn clean(names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in names.iter().map(|n| n.trim()) {
+        if !n.is_empty() && !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out
+}
+
+/// Entries a link field may point at; with `typed`, only types in the `:types` JSON array.
+pub(crate) fn link_targets_sql(typed: bool) -> String {
+    let filter = if typed {
+        format!(
+            "{LIVE} AND x.entity_id IN (SELECT e.id FROM json_each(:types) j CROSS JOIN entity e ON e.type_id = j.value)"
+        )
+    } else {
+        LIVE.to_string()
+    };
+    format!(
+        "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
+        resolved(Fact::Entity, &filter)
+    )
+}
+
+pub(crate) fn archived_sql() -> String {
+    let filter =
+        format!("NOT ({LIVE}) AND x.entity_id IN (SELECT id FROM entity WHERE type_id = :type)");
+    format!(
+        "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
+        resolved(Fact::Entity, &filter)
+    )
+}
+
+/// Everything that still refers to entity `:id`, other than the entity itself. `+r.source_kind` keeps the
+/// planner on the target index; a reference whose source version is gone is listed rather than hidden.
+pub(crate) fn referrers_sql() -> String {
+    // An entity's name: its canon version's if it has one, else its first.
+    const NAME: &str = "(SELECT n.name FROM entity_version n WHERE n.entity_id = other
+                         ORDER BY n.timeline_id <> 'canon', n.vid LIMIT 1)";
+    format!(
+        "SELECT DISTINCT other, coalesce({NAME}, other), via FROM (
+           SELECT coalesce(v.entity_id, 'entity_version ' || r.source_id) AS other,
+                  CASE r.kind WHEN 'field' THEN 'field ' || r.field_key WHEN 'body_link' THEN 'link in the text'
+                              ELSE r.kind END AS via
+           FROM reference r LEFT JOIN entity_version v ON v.vid = CAST(r.source_id AS INTEGER)
+           WHERE r.target_id = :id AND +r.source_kind = 'entity_version' AND v.entity_id IS NOT :id
+           UNION ALL
+           SELECT r.source_kind || ' ' || r.source_id, r.kind FROM reference r
+           WHERE r.target_id = :id AND +r.source_kind <> 'entity_version'
+           UNION ALL
+           SELECT CASE WHEN rel.source_id = :id THEN rel.target_id ELSE rel.source_id END,
+                  'relationship ' || (SELECT rt.forward_label FROM relationship_type rt WHERE rt.id = rel.type_id)
+           FROM relationship rel
+           WHERE rel.source_id = :id AND rel.target_id <> :id
+           UNION ALL
+           SELECT rel.source_id, 'relationship ' || (SELECT rt.forward_label FROM relationship_type rt WHERE rt.id = rel.type_id)
+           FROM relationship rel
+           WHERE rel.target_id = :id AND rel.source_id <> :id
+           UNION ALL
+           SELECT entity_id, 'perspective' FROM entity_version WHERE perspective_id = :id AND entity_id <> :id
+           UNION ALL
+           SELECT entity_id, 'perspective' FROM assertion WHERE perspective_id = :id AND entity_id <> :id
+           UNION ALL
+           SELECT source_id, 'perspective' FROM relationship WHERE perspective_id = :id
+           UNION ALL
+           SELECT id, 'superseded by this entry' FROM entity WHERE superseded_by = :id AND id <> :id
+         ) ORDER BY 2 COLLATE NOCASE"
+    )
+}
+
+impl Universe {
+    pub fn create_entry(
+        &self,
+        type_id: &str,
+        timeline: &str,
+        name: &str,
+    ) -> Result<Entry, CoreError> {
+        let ty = self.type_info(type_id)?;
+        let timeline_ok: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM timeline WHERE id = ?1)",
+            [timeline],
+            |r| r.get(0),
+        )?;
+        if !timeline_ok {
+            return Err(CoreError::NotFound(format!("timeline {timeline}")));
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO entity(id, type_id, home_timeline_id) VALUES (?1, ?2, ?3)",
+            params![id, type_id, timeline],
+        )?;
+        tx.execute(
+            "INSERT INTO entity_version(entity_id, timeline_id, name, schema_version) VALUES (?1, ?2, ?3, ?4)",
+            params![id, timeline, name.trim(), ty.schema_version],
+        )?;
+        tx.commit()?;
+        self.entry(timeline, &id)?
+            .ok_or_else(|| CoreError::NotFound(format!("entry {id}")))
+    }
+
+    /// Saves a change in one timeline. The first change in a timeline that only inherits the entry
+    /// creates its own version, copied from what it showed.
+    pub fn update_entry(
+        &self,
+        timeline: &str,
+        id: &str,
+        patch: &EntryPatch,
+    ) -> Result<SavedEntry, CoreError> {
+        let sql = format!(
+            "SELECT x.vid, x.timeline_id FROM ({}) x",
+            resolved(Fact::Entity, "x.entity_id = :id")
+        );
+        let (vid, shown_in): (i64, String) = self
+            .conn
+            .query_row(&sql, named_params! {":tl": timeline, ":id": id}, |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("entry {id} in this timeline")))?;
+        let type_id: String =
+            self.conn
+                .query_row("SELECT type_id FROM entity WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+        let ty = self.type_info(&type_id)?;
+        let attributes = patch
+            .attributes
+            .as_deref()
+            .map(|a| json_object(a, "attributes"))
+            .transpose()?;
+        let dates = patch
+            .dates_meta
+            .as_deref()
+            .map(|d| json_object(d, "dates"))
+            .transpose()?;
+        let mut problems = Vec::new();
+
+        let tx = self.conn.unchecked_transaction()?;
+        let vid = if shown_in == timeline {
+            vid
+        } else {
+            tx.execute(
+                "INSERT INTO entity_version(entity_id, timeline_id, name, summary, body_md, attributes, schema_version,
+                   canon_status, exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi, dates_meta, perspective_id, source_ref)
+                 SELECT entity_id, ?2, name, summary, body_md, attributes, schema_version, canon_status, exists_from_lo,
+                   exists_from_hi, exists_to_lo, exists_to_hi, dates_meta, perspective_id, source_ref
+                 FROM entity_version WHERE vid = ?1",
+                params![vid, timeline],
+            )?;
+            tx.last_insert_rowid()
+        };
+        tx.execute(
+            "UPDATE entity_version SET name = coalesce(?2, name), summary = coalesce(?3, summary),
+               body_md = coalesce(?4, body_md), attributes = coalesce(?5, attributes),
+               canon_status = coalesce(?6, canon_status), schema_version = ?7,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE vid = ?1",
+            params![
+                vid,
+                patch.name.as_deref().map(str::trim),
+                patch.summary,
+                patch.body_md,
+                attributes
+                    .as_ref()
+                    .map(|a| Value::Object(a.clone()).to_string()),
+                patch.canon_status,
+                ty.schema_version,
+            ],
+        )?;
+        if let (Some(text), Some(d)) = (&patch.dates_meta, &dates) {
+            let (from, to) = (
+                ticks(d, "from").unwrap_or(i64::MIN),
+                ticks(d, "to").unwrap_or(i64::MAX),
+            );
+            // Text entered without readable ticks is kept as typed and flagged; that end stays open.
+            let unread = ["from", "to"].iter().any(|end| {
+                d.get(*end)
+                    .is_some_and(|v| v.get("entered").is_some() && ticks(d, end).is_none())
+            });
+            if unread {
+                problems.push(FieldError {
+                    key: "dates".into(),
+                    message: "A date couldn't be read; use \"year N\" or \"year N day D\"".into(),
+                });
+            }
+            if from > to {
+                // The entered text is kept; the interval waits until the dates make sense.
+                problems.push(FieldError {
+                    key: "dates".into(),
+                    message: "The start is after the end".into(),
+                });
+                tx.execute(
+                    "UPDATE entity_version SET dates_meta = ?2 WHERE vid = ?1",
+                    params![vid, text],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE entity_version SET dates_meta = ?2, exists_from_lo = ?3, exists_from_hi = ?3,
+                       exists_to_lo = ?4, exists_to_hi = ?4 WHERE vid = ?1",
+                    params![vid, text, from, to],
+                )?;
+            }
+        }
+        // Field references mirror the link values, so backlinks and protected deletion stay right.
+        let stored: String = tx.query_row(
+            "SELECT attributes FROM entity_version WHERE vid = ?1",
+            [vid],
+            |r| r.get(0),
+        )?;
+        let stored = json_object(&stored, "attributes")?;
+        tx.execute(
+            "DELETE FROM reference WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind = 'field'",
+            [vid.to_string()],
+        )?;
+        let links = ty
+            .inherited
+            .iter()
+            .map(|i| &i.field)
+            .chain(ty.fields.iter())
+            .filter(|f| matches!(f.kind, FieldKind::Reference | FieldKind::ReferenceList));
+        for f in links {
+            let targets: Vec<&str> = match stored.get(&f.key) {
+                Some(Value::String(s)) => vec![s.as_str()],
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
+                _ => vec![],
+            };
+            for t in targets {
+                tx.execute(
+                    "INSERT OR IGNORE INTO reference(source_kind, source_id, target_id, kind, field_key)
+                     SELECT 'entity_version', ?1, id, 'field', ?3 FROM entity WHERE id = ?2",
+                    params![vid.to_string(), t, f.key],
+                )?;
+            }
+        }
+        tx.commit()?;
+
+        let entry = self
+            .entry(timeline, id)?
+            .ok_or_else(|| CoreError::NotFound(format!("entry {id}")))?;
+        if entry.name.is_empty() {
+            problems.insert(
+                0,
+                FieldError {
+                    key: "name".into(),
+                    message: "Name is required".into(),
+                },
+            );
+        }
+        problems.extend(self.validate_attributes(&type_id, &Value::Object(stored))?);
+        Ok(SavedEntry { entry, problems })
+    }
+
+    /// Aliases belong to the entry in every timeline.
+    pub fn set_aliases(&self, id: &str, aliases: &[String]) -> Result<(), CoreError> {
+        self.require_entity(id)?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM entity_alias WHERE entity_id = ?1", [id])?;
+        for a in clean(aliases) {
+            tx.execute(
+                "INSERT INTO entity_alias(entity_id, alias) VALUES (?1, ?2)",
+                params![id, a],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Tags belong to the entry in every timeline; a new tag name creates the tag.
+    pub fn set_tags(&self, id: &str, tags: &[String]) -> Result<(), CoreError> {
+        self.require_entity(id)?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM entity_tag WHERE entity_id = ?1", [id])?;
+        for t in clean(tags) {
+            tx.execute(
+                "INSERT OR IGNORE INTO tag(id, name) VALUES (?1, ?2)",
+                params![uuid::Uuid::now_v7().to_string(), t],
+            )?;
+            tx.execute(
+                "INSERT INTO entity_tag(entity_id, tag_id) SELECT ?1, id FROM tag WHERE name = ?2",
+                params![id, t],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn archive_entry(&self, id: &str) -> Result<(), CoreError> {
+        self.require_entity(id)?;
+        self.conn.execute(
+            "UPDATE entity SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1 AND archived_at IS NULL",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    pub fn restore_entry(&self, id: &str) -> Result<(), CoreError> {
+        self.require_entity(id)?;
+        self.conn
+            .execute("UPDATE entity SET archived_at = NULL WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Entries a link field may point at: the target type and its child types, or every entry when the
+    /// field allows any. Archived entries are left out.
+    pub fn link_targets(
+        &self,
+        timeline: &str,
+        type_id: Option<&str>,
+    ) -> Result<Vec<EntrySummary>, CoreError> {
+        // shortcut: lists every candidate; switch to a filtered, paged search when worlds outgrow a list (#11).
+        let sql = link_targets_sql(type_id.is_some());
+        match type_id {
+            Some(t) => {
+                let types =
+                    serde_json::to_string(&self.subtree(t)?.into_iter().collect::<Vec<_>>())
+                        .unwrap_or_default();
+                self.summaries(&sql, named_params! {":tl": timeline, ":types": types})
+            }
+            None => self.summaries(&sql, named_params! {":tl": timeline}),
+        }
+    }
+
+    /// Archived entries of a type, as they stand in the timeline.
+    pub fn archived_entries(
+        &self,
+        timeline: &str,
+        type_id: &str,
+    ) -> Result<Vec<EntrySummary>, CoreError> {
+        let sql = archived_sql();
+        self.summaries(&sql, named_params! {":tl": timeline, ":type": type_id})
+    }
+
+    /// Permanently deletes an archived entry, unless something still refers to it: then nothing changes
+    /// and the referrers are returned. The revision log keeps the deleted rows.
+    pub fn delete_entry(&self, id: &str) -> Result<DeleteOutcome, CoreError> {
+        let archived: bool = self
+            .conn
+            .query_row(
+                "SELECT archived_at IS NOT NULL FROM entity WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("entry {id}")))?;
+        if !archived {
+            return Err(refused("archive the entry before deleting it permanently"));
+        }
+        let referrers = self.referrers(id)?;
+        if !referrers.is_empty() {
+            return Ok(DeleteOutcome {
+                deleted: false,
+                referrers,
+            });
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM reference WHERE source_kind = 'entity_version'
+               AND source_id IN (SELECT CAST(vid AS TEXT) FROM entity_version WHERE entity_id = ?1)",
+            [id],
+        )?;
+        // Rows that only point at the entry itself don't block its deletion; they go with it.
+        tx.execute(
+            "DELETE FROM relationship WHERE source_id = ?1 AND target_id = ?1",
+            [id],
+        )?;
+        tx.execute(
+            "UPDATE entity SET superseded_by = NULL WHERE id = ?1 AND superseded_by = ?1",
+            [id],
+        )?;
+        tx.execute("DELETE FROM entity WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(DeleteOutcome {
+            deleted: true,
+            referrers: vec![],
+        })
+    }
+
+    fn referrers(&self, id: &str) -> Result<Vec<Referrer>, CoreError> {
+        let mut stmt = self.conn.prepare(&referrers_sql())?;
+        let rows = stmt.query_map(named_params! {":id": id}, |r| {
+            Ok(Referrer {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                via: r.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The universe's canon statuses, built-in ones first, in the order they were added.
+    pub fn canon_statuses(&self) -> Result<Vec<CanonStatus>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT key, label FROM canon_status ORDER BY builtin DESC, rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(CanonStatus {
+                key: r.get(0)?,
+                label: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn require_entity(&self, id: &str) -> Result<(), CoreError> {
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM entity WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if exists {
+            Ok(())
+        } else {
+            Err(CoreError::NotFound(format!("entry {id}")))
+        }
+    }
+}

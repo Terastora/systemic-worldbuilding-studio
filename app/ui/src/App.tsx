@@ -7,6 +7,7 @@ import {
   errorMessage,
   forgetUniverse,
   listUniverses,
+  onCloseRequest,
   onCoreEvent,
   openUniverse,
   setArchived,
@@ -45,6 +46,11 @@ export default function App() {
     });
     return () => void unlisten.then((stop) => stop());
   }, [refresh]);
+
+  useEffect(() => {
+    const unlisten = onCloseRequest();
+    return () => void unlisten.then((stop) => stop()).catch(() => {});
+  }, []);
 
   const run = (action: () => Promise<unknown>) => {
     setError(null);

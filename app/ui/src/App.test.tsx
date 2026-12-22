@@ -7,11 +7,13 @@ import type { UniverseSummary } from "./bindings/UniverseSummary";
 
 const invoke = vi.fn();
 let coreListener: ((e: { payload: CoreEvent }) => void) | undefined;
+let closeListener: (() => void) | undefined;
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: (_name: string, cb: (e: { payload: CoreEvent }) => void) => {
-    coreListener = cb;
+  listen: (name: string, cb: (e: { payload: CoreEvent }) => void) => {
+    if (name === "core-event") coreListener = cb;
+    else closeListener = cb as () => void;
     return Promise.resolve(() => {});
   },
 }));
@@ -96,7 +98,7 @@ test("open_and_close_follow_core_events", async () => {
   emit({ type: "UniverseOpened", ...info("Vael") });
   expect(screen.getByRole("status").textContent).toContain("Vael");
   fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
-  expect(invoke).toHaveBeenCalledWith("close_universe");
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("close_universe"));
   emit({ type: "UniverseClosed", id: "id-Vael" });
   expect(screen.getByRole("status").textContent).toContain("No universe open");
   expect(await screen.findByText("Vael")).toBeTruthy();
@@ -122,4 +124,12 @@ test("clicking_a_universe_card_opens_it_but_its_other_buttons_do_not", async () 
   expect(invoke).not.toHaveBeenCalledWith("open_universe", expect.anything());
   fireEvent.click(screen.getByText(/Gone is not a universe/));
   expect(invoke).not.toHaveBeenCalledWith("open_universe", expect.anything());
+});
+
+test("a_window_close_request_is_answered_so_the_window_can_close", async () => {
+  invoke.mockResolvedValue([]);
+  render(<App />);
+  await vi.waitFor(() => expect(closeListener).toBeDefined());
+  closeListener!();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("finish_close"));
 });

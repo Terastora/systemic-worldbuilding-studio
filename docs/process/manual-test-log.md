@@ -94,3 +94,28 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 9 | K | Edit Characters | Pass: the preview shows the migrated `rank` value "Queen of Saltmarch" |
 | 10 | K | Delete type on Characters | Pass: refused with "Characters still has entries" |
 | 11 | K | Choosing a parent type (New type form or Inherits from); review scrolling into view | **Not run**: background automation cannot open selects, and the scroll was not re-checked by hand. Covered by `new_type_creates_it_reloads_the_sidebar_and_opens_its_editor`, `types_get_a_key_from_their_name_and_inherit_parent_fields`, `the_review_scrolls_into_view` |
+
+## 2026-12-22: entries (issue #9), Windows 11 Pro 10.0.26300
+
+**Build L** = release build of `2aa3399`. Same scratch "Vael Demo" universe; the owner's universe was not used. Database checks were read-only queries on the demo's `universe.sqlite`.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | L | Characters page, New entry | Pass: "Untitled entry" opens in a new tab in edit mode with its name selected; the sidebar count goes from 3 to 4; the details panel shows Canon status, From, To, the type's Title field, Add alias and Add tag |
+| 2 | L | Name "Serah Veil", Title "Tidewarden", From "year 401", To "sometime" | Pass: the tab and sidebar take the new name; "Saving…" then "Saved"; To shows the "year N or year N day D (1–365)" hint and is not saved. The database holds a UUIDv7 id, `{"rank":"Tidewarden"}` (the field's key from the #8 run), `dates_meta` with ticks 146365, `exists_from_lo` 146365 and schema_version 3 |
+| 3 | L | Done | Pass: back to reading; the infobox shows From "year 401" and Title "Tidewarden" |
+| 4 | L | Archive | Pass: the entry leaves the sidebar (count 3); the page shows the archived banner with Restore and Delete permanently; the Characters page shows "Archived (1)" |
+| 5 | L | Archive Saltmarch (linked from Ilse Varn's text), Delete permanently, Delete | Pass: refused, the dialog lists "Ilse Varn (link in the text)"; nothing was deleted |
+| 6 | L | Close, Restore | Pass: Saltmarch is back in the sidebar and opens normally |
+| 7 | L | Serah Veil: Delete permanently, Delete | Pass: deleted; its tab closes and the Overview shows 7 entries |
+| 8 | L | (found) | The archived banner's buttons wrapped ("Delete / permanently"). Fixed in CSS after this run; **not re-checked in the app** |
+| 9 | L | Adding an alias or tag (Enter), alternate-timeline editing, link fields | **Not run**: background automation cannot press Enter in the page or open the timeline select, and the demo's types have no link fields. Covered by `aliases_and_tags_are_added_as_chips`, `an_alternate_timeline_says_edits_apply_only_there`, `field_controls_save_typed_values_and_show_problems` and the core tests |
+
+**Build M** = release build of `81ded01` (review fixes). Same scratch universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 10 | M | Open "Vael Demo" | Pass: upgraded to format version 3; `backups/pre-migration-v2-20261222T002914Z.sqlite` exists and the four new indexes are present |
+| 11 | M | Oren the Elder: Edit, type a body, click Close universe at once (inside the save delay) | Pass: the database holds the new body |
+| 12 | M | Reopen, Edit, type a body, close the window at once | Pass: the database holds the new body and the app exits within a second (before the five-second fallback) |
+| 13 | M | The archived banner after the wrap fix | **Not re-checked** |

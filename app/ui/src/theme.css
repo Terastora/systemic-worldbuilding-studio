@@ -694,3 +694,166 @@ button.danger:hover {
   margin: 0.5rem 0;
   padding-left: 1.2rem;
 }
+
+/* Entries (#9): edit in place, field controls, chips, archive banner, delete dialog. */
+.banner.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  color: var(--fg);
+  background: var(--selected);
+}
+.save-status {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.title-row .title {
+  margin-right: auto;
+}
+.title-row .save-status + button,
+.title-row button + button {
+  flex: none;
+}
+input.title.edit {
+  flex: 1;
+  min-width: 0;
+  font: 600 30px var(--serif);
+  color: var(--fg);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  padding: 0.1rem 0.4rem;
+}
+textarea.edit {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.6rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  font: inherit;
+  line-height: 1.6;
+  resize: vertical;
+}
+textarea.lede.edit {
+  font-style: italic;
+}
+.field-problem {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 12px;
+  color: var(--error);
+}
+.infobox.editing input:not([type="checkbox"]),
+.infobox.editing select,
+.infobox.editing textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+.infobox dt label {
+  text-transform: capitalize;
+}
+.infobox button.link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.infobox button.link:hover {
+  text-decoration: underline;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0 0.4rem 0.6rem;
+}
+.infobox .chips {
+  margin: 0;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 12px;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+}
+.chip-remove {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.chips input {
+  flex: 1;
+  min-width: 6rem;
+  font-size: 12px;
+}
+.archived {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.archived-row .card-button {
+  flex: 1;
+  opacity: 0.75;
+}
+button.danger {
+  color: var(--error);
+}
+button.primary.danger {
+  color: #fff;
+  background: #b3382c;
+  border-color: #b3382c;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 10;
+}
+.dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1.2rem 1.4rem;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.dialog h2 {
+  margin: 0 0 0.6rem;
+  font: 600 18px var(--serif);
+}
+.dialog .row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.banner.notice button {
+  white-space: nowrap;
+  flex: none;
+}
