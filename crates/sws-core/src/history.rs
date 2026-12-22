@@ -1,0 +1,528 @@
+//! Revision history (#10): what changed in an entry and when, putting back an earlier state, and how long
+//! the log is kept. The log itself is written by triggers. Design:
+//! docs/superpowers/specs/2026-12-22-history-design.md.
+
+use std::collections::{BTreeSet, HashMap};
+
+use rusqlite::{OptionalExtension, named_params, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+
+use crate::resolve::{Fact, resolved};
+use crate::{CoreError, EntryPatch, FieldDef, SavedEntry, Universe};
+
+/// Rows this close together (seconds) come from one save.
+const ONE_SAVE: f64 = 0.5;
+
+/// One save of an entry. `seq` names the state it left.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Revision {
+    #[ts(type = "number")]
+    pub seq: i64,
+    pub changed_at: String,
+    /// What it touched, in words.
+    pub changes: Vec<String>,
+}
+
+/// An entry as it was, with its field values under the keys its type uses now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PastEntry {
+    pub name: String,
+    pub summary: String,
+    pub body_md: String,
+    pub canon_status: String,
+    pub canon_label: String,
+    pub attributes: String,
+    pub dates_meta: String,
+    pub aliases: Vec<String>,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HistoryInfo {
+    /// How many days are kept; `None` keeps everything.
+    pub keep_days: Option<u32>,
+    #[ts(type = "number")]
+    pub changes: i64,
+    #[ts(type = "number")]
+    pub bytes: i64,
+}
+
+/// An entry's row of the log, without its state.
+struct Logged {
+    seq: i64,
+    kind: String,
+}
+
+/// What the log says about an entry up to some row.
+#[derive(Clone, Default)]
+struct State {
+    version: Option<Map<String, Value>>,
+    /// Whether the first row seen is the version's creation (false: older ones were deleted).
+    from_start: bool,
+    aliases: BTreeSet<String>,
+    tags: BTreeSet<String>,
+    archived: bool,
+}
+
+impl State {
+    fn text(&self, key: &str) -> &str {
+        let value = self.version.as_ref().and_then(|v| v.get(key));
+        value.and_then(Value::as_str).unwrap_or_default()
+    }
+
+    fn object(&self, key: &str) -> Map<String, Value> {
+        match self.version.as_ref().and_then(|v| v.get(key)) {
+            Some(Value::Object(o)) => o.clone(),
+            _ => Map::new(),
+        }
+    }
+}
+
+/// The log rows of entity `:id` and its version `:vid`, from the index alone. Names and tags are keyed
+/// `["<entity>","<name or tag>"]`: those from `:from` to `:to`.
+pub(crate) const ROWS_SQL: &str = "
+    SELECT seq, record_kind FROM revision WHERE record_kind = 'entity_version' AND record_key = :vid
+    UNION ALL
+    SELECT seq, record_kind FROM revision WHERE record_kind = 'entity' AND record_key = :id
+    UNION ALL
+    SELECT seq, record_kind FROM revision
+      WHERE record_kind = 'entity_alias' AND record_key >= :from AND record_key < :to
+    UNION ALL
+    SELECT seq, record_kind FROM revision
+      WHERE record_kind = 'entity_tag' AND record_key >= :from AND record_key < :to
+    ORDER BY 1";
+
+/// Rows before number `:first` that a later one, also before it, replaces. Old field keys are read with the
+/// types' rows, so those stay.
+const OLD: &str = "record_kind <> 'entity_type' AND seq < :first
+    AND EXISTS (SELECT 1 FROM revision n
+                WHERE n.record_kind = revision.record_kind AND n.record_key = revision.record_key
+                  AND n.seq > revision.seq AND n.seq < :first)";
+
+impl Universe {
+    /// The saves of the version the timeline shows, newest first. The first is the present state.
+    pub fn entry_history(&self, timeline: &str, id: &str) -> Result<Vec<Revision>, CoreError> {
+        let (rows, type_id, home) = self.log_of(timeline, id)?;
+        // Rows were deleted before this one, so only the state they add up to is whole.
+        let whole_from: i64 = self.conn.query_row(
+            "SELECT coalesce(max(state ->> 'before'), 0) FROM revision WHERE record_kind = 'revision'",
+            [],
+            |r| r.get(0),
+        )?;
+        let info = self.type_info(&type_id)?;
+        let inherited = info.inherited.iter().map(|i| &i.field);
+        let fields: Vec<&FieldDef> = inherited.chain(&info.fields).collect();
+        let (mut saved, mut now) = (State::default(), State::default());
+        let mut out: Vec<Revision> = Vec::new();
+        // The row being looked at waits for the next one: only a pause ends a save.
+        let mut waiting: Option<(i64, String, f64)> = None;
+        for row in &rows {
+            let before = now.clone();
+            let (at, seconds) = self.apply(&mut now, row, id)?;
+            if let Some((seq, changed_at, last)) = waiting.take()
+                && (seconds - last).abs() >= ONE_SAVE
+                && row.seq >= whole_from
+            {
+                // Halfway through a type change that renames keys: not a state the author ever saw.
+                let halfway = before
+                    .object("attributes")
+                    .keys()
+                    .any(|k| k.starts_with("__sws_rename"));
+                if !halfway {
+                    let changes = changes(&saved, &before, &fields, &home);
+                    if !changes.is_empty() {
+                        out.push(Revision {
+                            seq,
+                            changed_at,
+                            changes,
+                        });
+                    }
+                    saved = before;
+                }
+            }
+            waiting = Some((row.seq, at, seconds));
+        }
+        if let Some((seq, changed_at, _)) = waiting {
+            let changes = changes(&saved, &now, &fields, &home);
+            if !changes.is_empty() {
+                out.push(Revision {
+                    seq,
+                    changed_at,
+                    changes,
+                });
+            }
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    /// The entry as the save `seq` left it.
+    pub fn past_entry(&self, timeline: &str, id: &str, seq: i64) -> Result<PastEntry, CoreError> {
+        let gone = || CoreError::NotFound("this version is no longer in the history".into());
+        let (mut rows, type_id, _) = self.log_of(timeline, id)?;
+        if !rows.iter().any(|r| r.seq == seq) {
+            return Err(gone());
+        }
+        rows.retain(|r| r.seq <= seq);
+        // Only the last text counts.
+        let last = rows
+            .iter()
+            .filter(|r| r.kind == "entity_version")
+            .map(|r| r.seq)
+            .max();
+        rows.retain(|r| r.kind != "entity_version" || Some(r.seq) == last);
+        let mut state = State::default();
+        for row in &rows {
+            self.apply(&mut state, row, id)?;
+        }
+        if state.version.is_none() {
+            return Err(gone());
+        }
+        let status = state.text("canon_status").to_string();
+        let label: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT label FROM canon_status WHERE key = ?1",
+                [&status],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let ids = serde_json::to_string(&state.tags).unwrap_or_default();
+        let mut stmt = self.conn.prepare(
+            "SELECT name FROM tag WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY name COLLATE NOCASE",
+        )?;
+        let tags = stmt
+            .query_map([ids], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let attributes = self.under_present_keys(&type_id, seq, state.object("attributes"))?;
+        Ok(PastEntry {
+            name: state.text("name").into(),
+            summary: state.text("summary").into(),
+            body_md: state.text("body_md").into(),
+            canon_label: label.unwrap_or_else(|| status.clone()),
+            canon_status: status,
+            attributes: Value::Object(attributes).to_string(),
+            dates_meta: Value::Object(state.object("dates_meta")).to_string(),
+            aliases: state.aliases.into_iter().collect(),
+            tags,
+        })
+    }
+
+    /// Puts back the state the save `seq` left, as a new change in this timeline.
+    pub fn restore_revision(
+        &self,
+        timeline: &str,
+        id: &str,
+        seq: i64,
+    ) -> Result<SavedEntry, CoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let past = self.past_entry(timeline, id, seq)?;
+        let known = self
+            .canon_statuses()?
+            .iter()
+            .any(|s| s.key == past.canon_status);
+        self.write_aliases(id, &past.aliases)?;
+        self.write_tags(id, &past.tags)?;
+        let saved = self.write_entry(
+            timeline,
+            id,
+            &EntryPatch {
+                name: Some(past.name),
+                summary: Some(past.summary),
+                body_md: Some(past.body_md),
+                attributes: Some(past.attributes),
+                canon_status: known.then_some(past.canon_status),
+                dates_meta: Some(past.dates_meta),
+            },
+        )?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    /// The log rows of the version the timeline shows, the entry's type and the timeline it was made in.
+    fn log_of(&self, timeline: &str, id: &str) -> Result<(Vec<Logged>, String, String), CoreError> {
+        let sql = format!(
+            "SELECT x.vid, e.type_id, e.home_timeline_id FROM ({}) x JOIN entity e ON e.id = x.entity_id",
+            resolved(Fact::Entity, "x.entity_id = :id")
+        );
+        let (vid, type_id, home): (i64, String, String) = self
+            .conn
+            .query_row(&sql, named_params! {":tl": timeline, ":id": id}, |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("entry {id} in this timeline")))?;
+        let key = Value::from(id).to_string();
+        let mut stmt = self.conn.prepare(ROWS_SQL)?;
+        let rows = stmt.query_map(
+            named_params! {
+                ":vid": vid.to_string(), ":id": id, ":from": format!("[{key},"), ":to": format!("[{key}-"),
+            },
+            |r| Ok(Logged { seq: r.get(0)?, kind: r.get(1)? }),
+        )?;
+        Ok((rows.collect::<Result<_, _>>()?, type_id, home))
+    }
+
+    /// Adds one row to the state; returns when it was written, as text and in seconds.
+    fn apply(&self, state: &mut State, row: &Logged, id: &str) -> Result<(String, f64), CoreError> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT op, state, changed_at, unixepoch(changed_at, 'subsec') FROM revision WHERE seq = ?1",
+        )?;
+        let (op, text, at, seconds): (String, String, String, Option<f64>) = stmt
+            .query_row([row.seq], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?;
+        let mut logged: Map<String, Value> = serde_json::from_str(&text)
+            .map_err(|e| CoreError::Db(format!("damaged history row {}: {e}", row.seq)))?;
+        let mut take = |key: &str| match logged.remove(key) {
+            Some(Value::String(s)) => Some(s),
+            _ => None,
+        };
+        match row.kind.as_str() {
+            "entity" => state.archived = take("archived_at").is_some(),
+            "entity_alias" | "entity_tag" => {
+                let (set, key) = match row.kind.as_str() {
+                    "entity_alias" => (&mut state.aliases, "alias"),
+                    _ => (&mut state.tags, "tag_id"),
+                };
+                if let Some(value) = take(key) {
+                    match op.as_str() {
+                        "delete" => set.remove(&value),
+                        _ => set.insert(value),
+                    };
+                }
+            }
+            // The number of a deleted version may have been given to another entry's since.
+            _ if take("entity_id").as_deref() != Some(id) => {}
+            _ => {
+                if state.version.is_none() {
+                    state.from_start = op == "insert";
+                }
+                state.version = (op != "delete").then_some(logged);
+            }
+        }
+        Ok((at, seconds.unwrap_or_default()))
+    }
+
+    /// Field values as logged at `seq`, under the keys their fields have now. Values of fields removed since
+    /// are left out; values that never belonged to a field are kept.
+    fn under_present_keys(
+        &self,
+        type_id: &str,
+        seq: i64,
+        values: Map<String, Value>,
+    ) -> Result<Map<String, Value>, CoreError> {
+        let info = self.type_info(type_id)?;
+        let inherited = info.inherited.iter().map(|i| &i.field);
+        let now: Vec<&FieldDef> = inherited.chain(&info.fields).collect();
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE up(id) AS (
+               SELECT ?1 UNION SELECT t.parent_type_id FROM entity_type t JOIN up ON t.id = up.id
+                         WHERE t.parent_type_id IS NOT NULL)
+             SELECT f.value ->> 'key', f.value ->> 'id' FROM up, json_each(
+               (SELECT r.state FROM revision r WHERE r.record_kind = 'entity_type' AND r.record_key = up.id
+                  AND r.seq <= ?2 ORDER BY r.seq DESC LIMIT 1), '$.schema_json.fields') f",
+        )?;
+        let then: HashMap<String, String> = stmt
+            .query_map(params![type_id, seq], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut out = Map::new();
+        for (key, value) in values {
+            let key = match then.get(&key) {
+                None => key,
+                Some(id) => {
+                    let same = now.iter().find(|f| f.id == *id);
+                    // Or the field that replaced it, but not one that had its own value then.
+                    let replaced = || {
+                        now.iter()
+                            .find(|f| f.key == key && !then.values().any(|v| *v == f.id))
+                    };
+                    match same.or_else(replaced) {
+                        Some(f) => f.key.clone(),
+                        None => continue,
+                    }
+                }
+            };
+            out.insert(key, value);
+        }
+        Ok(out)
+    }
+
+    pub fn history_info(&self) -> Result<HistoryInfo, CoreError> {
+        let keep_days = self.keep_days()?;
+        let (changes, bytes) = self.conn.query_row(
+            "SELECT count(*), coalesce(sum(octet_length(state)), 0) FROM revision",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(HistoryInfo {
+            keep_days,
+            changes,
+            bytes,
+        })
+    }
+
+    /// What keeping only `days` would delete now.
+    pub fn history_older_than(&self, days: u32) -> Result<HistoryInfo, CoreError> {
+        let (changes, bytes) = self.conn.query_row(
+            &format!(
+                "SELECT count(*), coalesce(sum(octet_length(state)), 0) FROM revision WHERE {OLD}"
+            ),
+            named_params! {":first": self.first_within(days)?},
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(HistoryInfo {
+            keep_days: Some(days),
+            changes,
+            bytes,
+        })
+    }
+
+    /// Sets how many days of history are kept (`None`: everything), deletes what is older and gives its disk
+    /// space back.
+    pub fn set_history_days(&self, days: Option<u32>) -> Result<HistoryInfo, CoreError> {
+        match days {
+            Some(0) => {
+                return Err(CoreError::Refused(
+                    "keep at least one day of history".into(),
+                ));
+            }
+            Some(d) => self.conn.execute(
+                "INSERT INTO universe_meta(key, value) VALUES ('history_days', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [d.to_string()],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM universe_meta WHERE key = 'history_days'", [])?,
+        };
+        if self.prune_history()? > 0 {
+            // The rows are gone either way; without room for this the file only stays as large as it was.
+            let _ = self
+                .conn
+                .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+        self.history_info()
+    }
+
+    /// On opening. If nothing at all is within the limit, the clock may be wrong, so nothing is deleted.
+    pub(crate) fn prune_on_open(&self) -> Result<(), CoreError> {
+        if let Some(days) = self.keep_days()? {
+            let last: Option<i64> =
+                self.conn
+                    .query_row("SELECT max(seq) FROM revision", [], |r| r.get(0))?;
+            if last.is_some_and(|last| self.first_within(days).is_ok_and(|first| first <= last)) {
+                self.prune_history()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes what is older than the setting allows; returns how many rows.
+    pub fn prune_history(&self) -> Result<usize, CoreError> {
+        let Some(days) = self.keep_days()? else {
+            return Ok(0);
+        };
+        let first = self.first_within(days)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let free: Option<i64> = tx.query_row(
+            &format!("SELECT min(seq) FROM revision WHERE {OLD}"),
+            named_params! {":first": first},
+            |r| r.get(0),
+        )?;
+        let Some(free) = free else {
+            return Ok(0);
+        };
+        let deleted = tx.execute(
+            &format!("DELETE FROM revision WHERE {OLD}"),
+            named_params! {":first": first},
+        )?;
+        // The log says where it was cut, in the place of a deleted row: the last number stays the last.
+        tx.execute(
+            "INSERT INTO revision(seq, record_kind, record_key, op, state)
+             VALUES (?1, 'revision', 'older', 'delete', json_object('before', ?2))",
+            [free, first],
+        )?;
+        tx.commit()?;
+        Ok(deleted)
+    }
+
+    fn keep_days(&self) -> Result<Option<u32>, CoreError> {
+        let days: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM universe_meta WHERE key = 'history_days'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(days.and_then(|d| d.parse().ok()).filter(|d| *d > 0))
+    }
+
+    /// The first row of the last `days` days, or the number after the last row. Order counts, not only time:
+    /// what was logged after that row is kept even if a wrong clock dated it earlier.
+    fn first_within(&self, days: u32) -> Result<i64, CoreError> {
+        // Further back than SQLite's calendar goes is NULL, and nothing is that old.
+        Ok(self.conn.query_row(
+            "SELECT coalesce(
+               (SELECT seq FROM revision
+                WHERE record_kind <> 'revision'
+                  AND changed_at >= coalesce(strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?1), '') ORDER BY seq LIMIT 1),
+               (SELECT max(seq) + 1 FROM revision), 1)",
+            [format!("-{days} days")],
+            |r| r.get(0),
+        )?)
+    }
+}
+
+/// What differs between two states, in words; empty if nothing the author sees does.
+fn changes(old: &State, new: &State, fields: &[&FieldDef], home: &str) -> Vec<String> {
+    if new.version.is_none() {
+        return vec![];
+    }
+    if old.version.is_none() {
+        let first = match (new.from_start, new.text("timeline_id") == home) {
+            (false, _) => "Oldest version kept",
+            (true, true) => "Created",
+            (true, false) => "This timeline's own version",
+        };
+        return vec![first.into()];
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (key, label) in [
+        ("name", "Name"),
+        ("summary", "Summary"),
+        ("body_md", "Article"),
+        ("canon_status", "Canon status"),
+    ] {
+        if old.text(key) != new.text(key) {
+            out.push(label.into());
+        }
+    }
+    if old.object("dates_meta") != new.object("dates_meta") {
+        out.push("Dates".into());
+    }
+    let (was, is) = (old.object("attributes"), new.object("attributes"));
+    let keys: BTreeSet<&String> = was.keys().chain(is.keys()).collect();
+    for key in keys.into_iter().filter(|k| was.get(*k) != is.get(*k)) {
+        let field = fields.iter().find(|f| f.key == *key);
+        out.push(field.map_or_else(|| key.clone(), |f| f.label.clone()));
+    }
+    if old.aliases != new.aliases {
+        out.push("Other names".into());
+    }
+    if old.tags != new.tags {
+        out.push("Tags".into());
+    }
+    match (old.archived, new.archived) {
+        (false, true) => out.push("Archived".into()),
+        (true, false) => out.push("Out of the archive".into()),
+        _ => {}
+    }
+    out
+}

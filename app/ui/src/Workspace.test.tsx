@@ -383,3 +383,40 @@ test("ctrl_shift_f_opens_the_search_over_the_page", async () => {
   fireEvent.keyDown(screen.getByLabelText("Search everything"), { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
 });
+
+test("history_opens_from_the_page_and_escape_closes_it", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
+    if (cmd === "entry_history") return Promise.resolve([{ seq: 2, changed_at: "2026-01-02T10:00:00.000Z", changes: ["Name"] }, { seq: 1, changed_at: "2026-01-01T10:00:00.000Z", changes: ["Created"] }]);
+    return plain(cmd, args);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  const dialog = await screen.findByRole("dialog", { name: "History of Ilse Varn" });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("past_entry", expect.objectContaining({ seq: 1 })));
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("typing_right_after_a_restore_starts_from_the_restored_text", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  const plain = invoke.getMockImplementation()!;
+  const restored = { ...(await plain("get_entry", { timeline: "canon", id: "ilse" })), summary: "Restored" };
+  const past = { ...restored, tags: [], aliases: [] };
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
+    if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: `2026-01-0${seq}T10:00:00.000Z`, changes: ["Summary"] })));
+    if (cmd === "past_entry") return Promise.resolve(past);
+    if (cmd === "restore_revision") return Promise.resolve({ entry: restored, problems: [] });
+    if (cmd === "get_entry") return new Promise(() => {}); // the reload takes its time
+    return plain(cmd, args);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  await vi.waitFor(() => expect(document.querySelector(".past-values")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.querySelector(".lede")!.textContent).toBe("Restored");
+});

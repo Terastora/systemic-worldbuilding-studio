@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
-    EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, LinkTarget, Picture, SavedEntry,
-    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
-    UnusedFiles,
+    EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, HistoryInfo, LinkTarget, PastEntry,
+    Picture, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo,
+    UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -267,6 +267,55 @@ fn calendar_year_days(state: State<'_, AppState>) -> Result<u32, CoreError> {
     session(&state).with_current(|u| u.calendar_year_days())
 }
 
+// Revision history (#10).
+
+#[tauri::command(async)]
+fn entry_history(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+) -> Result<Vec<Revision>, CoreError> {
+    session(&state).with_current(|u| u.entry_history(&timeline, &id))
+}
+
+#[tauri::command(async)]
+fn past_entry(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+    seq: i64,
+) -> Result<PastEntry, CoreError> {
+    session(&state).with_current(|u| u.past_entry(&timeline, &id, seq))
+}
+
+#[tauri::command(async)]
+fn restore_revision(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+    seq: i64,
+) -> Result<SavedEntry, CoreError> {
+    session(&state).with_current(|u| u.restore_revision(&timeline, &id, seq))
+}
+
+#[tauri::command(async)]
+fn history_info(state: State<'_, AppState>) -> Result<HistoryInfo, CoreError> {
+    session(&state).with_current(|u| u.history_info())
+}
+
+#[tauri::command(async)]
+fn history_older_than(state: State<'_, AppState>, days: u32) -> Result<HistoryInfo, CoreError> {
+    session(&state).with_current(|u| u.history_older_than(days))
+}
+
+#[tauri::command(async)]
+fn set_history_days(
+    state: State<'_, AppState>,
+    days: Option<u32>,
+) -> Result<HistoryInfo, CoreError> {
+    session(&state).with_current(|u| u.set_history_days(days))
+}
+
 // Pictures (#24).
 
 #[tauri::command(async)]
@@ -510,6 +559,12 @@ fn main() {
             find_entries,
             search,
             list_tags,
+            entry_history,
+            past_entry,
+            restore_revision,
+            history_info,
+            history_older_than,
+            set_history_days,
             calendar_year_days,
             list_canon_statuses,
             list_pictures,

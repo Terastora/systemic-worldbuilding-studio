@@ -201,6 +201,7 @@ fn queries() -> Vec<(&'static str, String)> {
             "SELECT op, state FROM revision WHERE record_kind = 'entity_version' AND record_key = :k ORDER BY seq"
                 .into(),
         ),
+        ("history of an entry", crate::history::ROWS_SQL.into()),
         ("full-text search", "SELECT rowid FROM entity_fts WHERE entity_fts MATCH :q".into()),
         ("entry link targets of a type", crate::entries::link_targets_sql(true)),
         ("entry link targets", crate::entries::link_targets_sql(false)),

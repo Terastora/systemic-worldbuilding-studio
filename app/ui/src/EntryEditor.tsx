@@ -1,4 +1,4 @@
-import { Archive, Check, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { Archive, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   calendarYearDays,
@@ -32,7 +32,7 @@ export function parse(json: string): Record<string, unknown> {
   }
 }
 
-const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+export const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 type DateEnd = { entered: string; ticks: number | null };
 type Dates = { from?: DateEnd; to?: DateEnd };
 
@@ -176,6 +176,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     if (entry && draft && entry.id === draft.id && !waiting && !inFlight.current) {
       // Keep the draft in step with fresh loads (archive, restore) when nothing is waiting to be saved.
       setDraft(entry);
+      savedName.current = entry.name;
     }
   }, [entry]);
   // The type is fetched again when editing starts, so fields changed in the type editor meanwhile show.
@@ -263,6 +264,7 @@ export function EntryArticle({
   onArchive,
   onRestore,
   onDelete,
+  onHistory,
   timeline,
   onOpen,
 }: {
@@ -274,6 +276,7 @@ export function EntryArticle({
   onArchive: () => void;
   onRestore: () => void;
   onDelete: () => void;
+  onHistory: () => void;
 }) {
   const e = ed.draft;
   const nameRef = useRef<HTMLInputElement>(null);
@@ -322,16 +325,21 @@ export function EntryArticle({
             <Check size={14} aria-hidden="true" /> Done
           </button>
         ) : (
-          !e.archived && (
-            <span className="title-actions">
+          <span className="title-actions">
+            {!e.archived && (
               <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
                 <Pencil size={14} aria-hidden="true" /> Edit
               </button>
+            )}
+            <button type="button" className="ghost" title="Earlier versions of this entry" onClick={onHistory}>
+              <FileClock size={14} aria-hidden="true" /> History
+            </button>
+            {!e.archived && (
               <button type="button" className="ghost" title="Hide from lists; can be restored" onClick={onArchive}>
                 <Archive size={14} aria-hidden="true" /> Archive
               </button>
-            </span>
-          )
+            )}
+          </span>
         )}
       </div>
       {nameProblem && <p className="field-problem">{nameProblem.message}</p>}

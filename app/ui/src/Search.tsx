@@ -14,6 +14,7 @@ import {
   type SearchHit,
   type SearchResults,
 } from "./api";
+import { keepFocus } from "./dialog";
 
 /** The core puts matched words between U+FDD0 and U+FDD1. */
 const Marked = ({ text }: { text: string }) => text.split(/[\uFDD0\uFDD1]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
@@ -160,12 +161,7 @@ export default function Search({
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
-        if (e.key !== "Tab") return;
-        // Focus stays in the dialog.
-        const all = [...e.currentTarget.querySelectorAll<HTMLElement>("input, select")];
-        const next = all.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1);
-        e.preventDefault();
-        all[(next + all.length) % all.length].focus();
+        keepFocus(e);
       }}
     >
       <div className="search-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label="Search">

@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, RotateCcw, Search, SunMoon, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, RotateCcw, Search, SunMoon, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   archiveEntry,
@@ -22,6 +22,7 @@ import {
 } from "./api";
 import Backups from "./Backups";
 import Export from "./Export";
+import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
 import SearchDialog from "./Search";
@@ -139,6 +140,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     }
   }, [entry]);
   const [deleting, setDeleting] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  /** What was typed last is saved first, so it is in the history too. */
+  const openHistory = () => {
+    ed.setEditing(false);
+    void ed.flush().then(() => setShowHistory(true));
+  };
   const reloadEntry = () => {
     setEntries({});
     setRevision((r) => r + 1);
@@ -277,6 +284,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             open({ id, name: at.name });
           },
         });
+      if (here) own.push({ label: "History", icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
       if (archived) own.push({ label: "Restore", icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id)) });
       else if (!(here && ed.editing)) own.push({ label: "Archive (can be restored)", icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id)) });
     }
@@ -495,6 +503,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onArchive={() => archiveEntry(entry.id).then(reloadEntry).catch(fail)}
               onRestore={() => restoreEntry(entry.id).then(reloadEntry).catch(fail)}
               onDelete={() => setDeleting(true)}
+              onHistory={openHistory}
             />
           ) : null}
         </div>
@@ -515,6 +524,23 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         )}
         </div>
       </aside>
+      )}
+      {showHistory && ed.draft && (
+        <EntryHistory
+          ed={ed}
+          now={ed.draft}
+          timeline={timeline}
+          timelineName={timelines.length > 1 ? (timelines.find((t) => t.id === timeline)?.name ?? timeline) : null}
+          onClose={() => setShowHistory(false)}
+          onRestored={(saved) => {
+            setShowHistory(false);
+            renamePages(saved.entry.id, saved.entry.name);
+            ed.setProblems(saved.problems);
+            // At once: typing on the old text would save it over the restored one.
+            setEntry(saved.entry);
+            reloadEntry();
+          }}
+        />
       )}
       {deleting && entry && (
         <DeleteDialog
@@ -586,6 +612,7 @@ function Overview({
         )
       )}
       <Backups path={universe.path} />
+      <HistorySetting />
       <Export path={universe.path} />
       <p className="facts">
         Created {universe.created_at.slice(0, 10)} · Format version {universe.schema_version} ·{" "}
