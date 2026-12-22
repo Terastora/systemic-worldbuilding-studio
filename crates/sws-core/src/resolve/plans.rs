@@ -54,6 +54,7 @@ fn plan(conn: &Connection, sql: &str) -> Vec<String> {
         (":k", "42"),
         (":q", "Person"),
         (":type", "type3"),
+        (":types", "[\"type3\", \"type4\"]"),
     ] {
         if let Some(i) = stmt.parameter_index(name).unwrap() {
             stmt.raw_bind_parameter(i, value).unwrap();
@@ -92,7 +93,11 @@ fn print_plans() {
 ///
 /// `whole_table` exempts a query whose answer is its whole table (only on `x`).
 fn violations(lines: &[String], whole_table: bool) -> Vec<String> {
-    let small = |alias: &str| matches!(alias, "chain_c" | "chain_c2" | "chain_t" | "timeline");
+    // Small tables, and subquery results (already narrowed by their own indexed lookups).
+    let small = |alias: &str| {
+        matches!(alias, "chain_c" | "chain_c2" | "chain_t" | "timeline")
+            || alias.starts_with("(subquery")
+    };
     lines
         .iter()
         .filter(|line| {
@@ -146,7 +151,11 @@ fn core_queries_use_indexes_at_scale() {
     fixture(&u.conn);
     for (name, sql) in queries() {
         let lines = plan(&u.conn, &sql);
-        let bad = violations(&lines, name == "whole timeline");
+        // Listing every link target is a whole-timeline read by design (see the shortcut in link_targets).
+        let bad = violations(
+            &lines,
+            name == "whole timeline" || name == "entry link targets",
+        );
         assert!(bad.is_empty(), "{name}: {bad:?}\nfull plan: {lines:#?}");
     }
     // The guard itself: without the covering source index, the same query must be flagged.
@@ -188,5 +197,9 @@ fn queries() -> Vec<(&'static str, String)> {
                 .into(),
         ),
         ("full-text search", "SELECT rowid FROM entity_fts WHERE entity_fts MATCH :q".into()),
+        ("entry link targets of a type", crate::entries::link_targets_sql(true)),
+        ("entry link targets", crate::entries::link_targets_sql(false)),
+        ("archived entries of a type", crate::entries::archived_sql()),
+        ("referrers of an entry", crate::entries::referrers_sql()),
     ]
 }

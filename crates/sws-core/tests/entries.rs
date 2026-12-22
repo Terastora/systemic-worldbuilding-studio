@@ -549,3 +549,67 @@ fn link_targets_are_the_target_type_and_its_child_types() {
     assert_eq!(ids(None).len(), 3);
     assert!(ids(None).contains(&ilse.id));
 }
+
+#[test]
+fn links_from_an_entry_to_itself_do_not_block_its_deletion() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (u, chars, _) = world(tmp.path());
+    let ilse = u.create_entry(&chars, "canon", "Ilse").unwrap();
+    db(tmp.path())
+        .execute_batch(&format!(
+            "PRAGMA foreign_keys = ON;
+             INSERT INTO relationship_type(id, key, forward_label, inverse_label) VALUES ('rt', 'mirror', 'mirrors', 'mirrored by');
+             INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id) VALUES ('r1', 'canon', 'rt', '{0}', '{0}');
+             UPDATE entity SET superseded_by = '{0}' WHERE id = '{0}';",
+            ilse.id
+        ))
+        .unwrap();
+    u.archive_entry(&ilse.id).unwrap();
+    let out = u.delete_entry(&ilse.id).unwrap();
+    assert!(out.deleted, "{:?}", out.referrers);
+}
+
+#[test]
+fn a_reference_from_a_missing_version_is_listed_not_a_raw_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (u, chars, _) = world(tmp.path());
+    let ilse = u.create_entry(&chars, "canon", "Ilse").unwrap();
+    db(tmp.path())
+        .execute(
+            "INSERT INTO reference(source_kind, source_id, target_id, kind) VALUES ('entity_version', '999999', ?1, 'body_link')",
+            [&ilse.id],
+        )
+        .unwrap();
+    u.archive_entry(&ilse.id).unwrap();
+    let out = u.delete_entry(&ilse.id).unwrap();
+    assert!(!out.deleted);
+    assert_eq!(out.referrers[0].via, "link in the text");
+}
+
+#[test]
+fn a_date_that_cannot_be_read_is_kept_and_flagged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (u, chars, _) = world(tmp.path());
+    let e = u.create_entry(&chars, "canon", "Ilse").unwrap();
+    let dates = r#"{"from": {"entered": "year 412 da", "ticks": null}}"#;
+    let saved = u
+        .update_entry(
+            "canon",
+            &e.id,
+            &EntryPatch {
+                dates_meta: Some(dates.into()),
+                ..patch()
+            },
+        )
+        .unwrap();
+    assert!(
+        saved.entry.dates_meta.contains("year 412 da"),
+        "kept: {}",
+        saved.entry.dates_meta
+    );
+    assert!(
+        saved.problems.iter().any(|p| p.key == "dates"),
+        "{:?}",
+        saved.problems
+    );
+}

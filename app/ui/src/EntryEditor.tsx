@@ -31,7 +31,7 @@ export function parse(json: string): Record<string, unknown> {
 }
 
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-type DateEnd = { entered: string; ticks: number };
+type DateEnd = { entered: string; ticks: number | null };
 type Dates = { from?: DateEnd; to?: DateEnd };
 
 /** "year N" or "year N day D" as ticks on the universe's plain count (same rule as the core's). */
@@ -45,44 +45,85 @@ export function plainTicks(text: string, yearDays: number): number | null {
 const SAVE_DELAY = 500;
 const RETRY_DELAY = 3000;
 type Status = "idle" | "saving" | "saved" | "error";
+type Job = { timeline: string; id: string; patch: EntryPatch };
+const sameTarget = (a: Job, b: Job) => a.timeline === b.timeline && a.id === b.id;
+/** Errors that may clear up by themselves (a busy disk); anything else is reported and not retried. */
+const transient = (err: unknown) => {
+  const kind = err && typeof err === "object" && "kind" in err ? String((err as { kind: unknown }).kind) : "";
+  return kind === "" || kind === "Db" || kind === "Io";
+};
 
 /**
- * The open entry's draft. Edits show at once and are saved after typing stops (or at once on Done, on
- * leaving the page and on unmount); a failed save keeps the change and retries.
+ * The open entry's draft. Edits show at once and are saved after typing stops, or at once on leaving a
+ * field, Done, leaving the page and closing. Saves go one at a time, oldest first, one waiting save per
+ * timeline and entry (later edits merged over earlier ones), so an older value never lands after a newer
+ * one. A failed save keeps its change under anything typed since and is retried; a save that can't
+ * succeed says why.
  */
 export function useEntryEditor(entry: Entry | null | undefined, timeline: string, onSaved: (e: Entry) => void) {
   const [draft, setDraft] = useState<Entry | null>(null);
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [problems, setProblems] = useState<FieldError[]>([]);
   const [type, setType] = useState<TypeInfo | null>(null);
   const [targets, setTargets] = useState<Record<string, EntrySummary[]>>({});
   const [statuses, setStatuses] = useState<CanonStatus[]>([]);
   const [yearDays, setYearDays] = useState(365);
-  const pending = useRef<{ timeline: string; id: string; patch: EntryPatch } | null>(null);
+  const queue = useRef<Job[]>([]);
+  const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const mounted = useRef(true);
+  const shown = useRef<Job | null>(null);
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
 
-  const flush = () => {
+  /** Adds a change to the waiting save for its timeline and entry; `under` keeps newer waiting values on top. */
+  const enqueue = (job: Job, under = false) => {
+    const i = queue.current.findIndex((j) => sameTarget(j, job));
+    if (i < 0) queue.current.push(job);
+    else {
+      const waiting = queue.current[i].patch;
+      queue.current[i] = { ...job, patch: under ? { ...job.patch, ...waiting } : { ...waiting, ...job.patch } };
+    }
+  };
+  /** Sends every waiting save, one at a time; resolves when the queue is empty or a save is left to retry. */
+  const flush = async (): Promise<void> => {
     clearTimeout(timer.current);
-    const job = pending.current;
+    while (inFlight.current) await inFlight.current;
+    const job = queue.current.shift();
     if (!job) return;
-    pending.current = null;
-    setStatus("saving");
-    updateEntry(job.timeline, job.id, job.patch)
-      .then((saved) => {
-        setProblems(saved.problems);
-        setStatus(pending.current ? "saving" : "saved");
+    let retry = false;
+    inFlight.current = (async () => {
+      if (mounted.current) setStatus("saving");
+      try {
+        const saved = await updateEntry(job.timeline, job.id, job.patch);
+        if (mounted.current && shown.current && sameTarget(job, shown.current)) {
+          setProblems(saved.problems);
+          setSaveError(null);
+        }
         savedRef.current(saved.entry);
-      })
-      .catch(() => {
-        // Keep the change (under anything typed since) and try again.
-        const later = pending.current?.id === job.id ? pending.current.patch : {};
-        pending.current = { ...job, patch: { ...job.patch, ...later } };
+      } catch (err) {
+        if (!transient(err)) {
+          if (mounted.current) setSaveError(errorMessage(err));
+          return;
+        }
+        const newer = queue.current.some((j) => sameTarget(j, job));
+        enqueue(job, true);
+        retry = !newer; // with newer edits waiting, the merged save goes now
+      }
+    })();
+    await inFlight.current;
+    inFlight.current = null;
+    if (retry) {
+      if (mounted.current) {
         setStatus("error");
-        timer.current = setTimeout(flush, RETRY_DELAY);
-      });
+        timer.current = setTimeout(() => void flush(), RETRY_DELAY);
+      }
+      return;
+    }
+    if (queue.current.length) return flush();
+    if (mounted.current) setStatus("saved");
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;
@@ -92,17 +133,21 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     setDraft(entry ?? null);
     setEditing(false);
     setProblems([]);
+    setSaveError(null);
     setStatus("idle");
+    shown.current = entry ? { timeline, id: entry.id, patch: {} } : null;
     if (!entry) return;
-    // Leaving the page (another entry, another timeline, closing) saves what is waiting.
-    return () => flushRef.current();
+    // Leaving the page (another entry, another timeline) saves what is waiting.
+    return () => void flushRef.current();
   }, [key]);
   useEffect(() => {
-    if (entry && draft && entry.id === draft.id && !pending.current) {
+    const waiting = draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline);
+    if (entry && draft && entry.id === draft.id && !waiting && !inFlight.current) {
       // Keep the draft in step with fresh loads (archive, restore) when nothing is waiting to be saved.
       setDraft(entry);
     }
   }, [entry]);
+  // The type is fetched again when editing starts, so fields changed in the type editor meanwhile show.
   useEffect(() => {
     if (!entry) return;
     let live = true;
@@ -110,6 +155,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
       .then((t) => {
         if (!live || !t) return;
         setType(t);
+        setTargets({});
         const links = [...t.inherited.map((i) => i.field), ...t.fields].filter((f) => f.kind === "reference" || f.kind === "reference_list");
         for (const f of links) {
           listLinkTargets(timeline, f.target_type)
@@ -121,21 +167,28 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     return () => {
       live = false;
     };
-  }, [entry?.type_id, timeline]);
+  }, [entry?.type_id, timeline, editing]);
   useEffect(() => {
     listCanonStatuses().then((s) => s && setStatuses(s)).catch(() => {});
     calendarYearDays().then((d) => d && setYearDays(d)).catch(() => {});
   }, []);
-  useEffect(() => () => flushRef.current(), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      // Send what is waiting once more, but never retry from a page that is gone.
+      mounted.current = false;
+      clearTimeout(timer.current);
+      void flushRef.current();
+    };
+  }, []);
 
   const change = (patch: EntryPatch, view: Partial<Entry>) => {
     if (!draft) return;
     setDraft({ ...draft, ...view });
-    const same = pending.current?.id === draft.id && pending.current.timeline === timeline;
-    pending.current = { timeline, id: draft.id, patch: { ...(same ? pending.current!.patch : {}), ...patch } };
+    enqueue({ timeline, id: draft.id, patch });
     setStatus("saving");
     clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SAVE_DELAY);
+    timer.current = setTimeout(() => void flush(), SAVE_DELAY);
   };
   const setField = (k: string, v: unknown) => {
     if (!draft) return;
@@ -150,13 +203,13 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     change({ dates_meta: text }, { dates_meta: text });
   };
   const done = () => {
-    flush();
+    void flush();
     setEditing(false);
   };
   /** Shows a change saved some other way (aliases, tags) without queueing a save. */
   const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
-  return { draft, adopt, editing, setEditing, done, status, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+  return { draft, adopt, editing, setEditing, done, flush, status, saveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -207,6 +260,7 @@ export function EntryArticle({
             ref={nameRef}
             className="title edit"
             aria-label="Name"
+            onBlur={() => void ed.flush()}
             autoFocus
             value={e.name}
             onChange={(x) => ed.change({ name: x.target.value }, { name: x.target.value })}
@@ -215,7 +269,7 @@ export function EntryArticle({
           <h1 className="title">{e.name}</h1>
         )}
         <span className="save-status" aria-live="polite">
-          {STATUS_TEXT[ed.status]}
+          {ed.saveError ? `Couldn't save: ${ed.saveError}` : STATUS_TEXT[ed.status]}
         </span>
         {ed.editing ? (
           <button type="button" className="primary" onClick={ed.done}>
@@ -243,6 +297,7 @@ export function EntryArticle({
           <textarea
             className="lede edit"
             aria-label="Summary"
+            onBlur={() => void ed.flush()}
             rows={2}
             placeholder="A one-line summary"
             value={e.summary}
@@ -251,6 +306,7 @@ export function EntryArticle({
           <textarea
             className="body edit"
             aria-label="Body"
+            onBlur={() => void ed.flush()}
             rows={14}
             placeholder="Write the article. Blank lines separate paragraphs."
             value={e.body_md}
@@ -323,7 +379,7 @@ function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to
             const t = plainTicks(v, ed.yearDays);
             const next = { ...dates };
             if (v.trim() === "") delete next[end];
-            else if (t === null) return; // shown as a problem below, saved once it reads
+            // Unreadable text is kept as typed (the core leaves that end open and flags it).
             else next[end] = { entered: v.trim(), ticks: t };
             ed.setDates(next);
           }}

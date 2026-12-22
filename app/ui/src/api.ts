@@ -72,6 +72,17 @@ export const listLinkTargets = (timeline: string, typeId: string | null) =>
 export const calendarYearDays = () => invoke<number>("calendar_year_days");
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 
+/** What the open page must save before the window closes; the workspace sets it. */
+export const beforeClose: { save: () => Promise<void> } = { save: async () => {} };
+/** On a close request, save what is waiting, then let the window close. */
+export const onCloseRequest = (): Promise<() => void> =>
+  listen("save-before-close", () => {
+    beforeClose
+      .save()
+      .catch(() => {})
+      .finally(() => void invoke("finish_close"));
+  });
+
 export const onCoreEvent = (cb: (event: CoreEvent) => void): Promise<() => void> =>
   listen<CoreEvent>("core-event", (e) => cb(e.payload));
 

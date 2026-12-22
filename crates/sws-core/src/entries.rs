@@ -92,6 +92,67 @@ fn clean(names: &[String]) -> Vec<String> {
     out
 }
 
+/// Entries a link field may point at; with `typed`, only types in the `:types` JSON array.
+pub(crate) fn link_targets_sql(typed: bool) -> String {
+    let filter = if typed {
+        format!(
+            "{LIVE} AND x.entity_id IN (SELECT e.id FROM json_each(:types) j CROSS JOIN entity e ON e.type_id = j.value)"
+        )
+    } else {
+        LIVE.to_string()
+    };
+    format!(
+        "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
+        resolved(Fact::Entity, &filter)
+    )
+}
+
+pub(crate) fn archived_sql() -> String {
+    let filter =
+        format!("NOT ({LIVE}) AND x.entity_id IN (SELECT id FROM entity WHERE type_id = :type)");
+    format!(
+        "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
+        resolved(Fact::Entity, &filter)
+    )
+}
+
+/// Everything that still refers to entity `:id`, other than the entity itself. `+r.source_kind` keeps the
+/// planner on the target index; a reference whose source version is gone is listed rather than hidden.
+pub(crate) fn referrers_sql() -> String {
+    // An entity's name: its canon version's if it has one, else its first.
+    const NAME: &str = "(SELECT n.name FROM entity_version n WHERE n.entity_id = other
+                         ORDER BY n.timeline_id <> 'canon', n.vid LIMIT 1)";
+    format!(
+        "SELECT DISTINCT other, coalesce({NAME}, other), via FROM (
+           SELECT coalesce(v.entity_id, 'entity_version ' || r.source_id) AS other,
+                  CASE r.kind WHEN 'field' THEN 'field ' || r.field_key WHEN 'body_link' THEN 'link in the text'
+                              ELSE r.kind END AS via
+           FROM reference r LEFT JOIN entity_version v ON v.vid = CAST(r.source_id AS INTEGER)
+           WHERE r.target_id = :id AND +r.source_kind = 'entity_version' AND v.entity_id IS NOT :id
+           UNION ALL
+           SELECT r.source_kind || ' ' || r.source_id, r.kind FROM reference r
+           WHERE r.target_id = :id AND +r.source_kind <> 'entity_version'
+           UNION ALL
+           SELECT CASE WHEN rel.source_id = :id THEN rel.target_id ELSE rel.source_id END,
+                  'relationship ' || (SELECT rt.forward_label FROM relationship_type rt WHERE rt.id = rel.type_id)
+           FROM relationship rel
+           WHERE rel.source_id = :id AND rel.target_id <> :id
+           UNION ALL
+           SELECT rel.source_id, 'relationship ' || (SELECT rt.forward_label FROM relationship_type rt WHERE rt.id = rel.type_id)
+           FROM relationship rel
+           WHERE rel.target_id = :id AND rel.source_id <> :id
+           UNION ALL
+           SELECT entity_id, 'perspective' FROM entity_version WHERE perspective_id = :id AND entity_id <> :id
+           UNION ALL
+           SELECT entity_id, 'perspective' FROM assertion WHERE perspective_id = :id AND entity_id <> :id
+           UNION ALL
+           SELECT source_id, 'perspective' FROM relationship WHERE perspective_id = :id
+           UNION ALL
+           SELECT id, 'superseded by this entry' FROM entity WHERE superseded_by = :id AND id <> :id
+         ) ORDER BY 2 COLLATE NOCASE"
+    )
+}
+
 impl Universe {
     pub fn create_entry(
         &self,
@@ -197,6 +258,17 @@ impl Universe {
                 ticks(d, "from").unwrap_or(i64::MIN),
                 ticks(d, "to").unwrap_or(i64::MAX),
             );
+            // Text entered without readable ticks is kept as typed and flagged; that end stays open.
+            let unread = ["from", "to"].iter().any(|end| {
+                d.get(*end)
+                    .is_some_and(|v| v.get("entered").is_some() && ticks(d, end).is_none())
+            });
+            if unread {
+                problems.push(FieldError {
+                    key: "dates".into(),
+                    message: "A date couldn't be read; use \"year N\" or \"year N day D\"".into(),
+                });
+            }
             if from > to {
                 // The entered text is kept; the interval waits until the dates make sense.
                 problems.push(FieldError {
@@ -322,20 +394,14 @@ impl Universe {
         type_id: Option<&str>,
     ) -> Result<Vec<EntrySummary>, CoreError> {
         // shortcut: lists every candidate; switch to a filtered, paged search when worlds outgrow a list (#11).
-        let filter = match type_id {
-            Some(_) => format!(
-                "{LIVE} AND x.entity_id IN (SELECT id FROM entity WHERE type_id IN (
-                   WITH RECURSIVE sub(id) AS (SELECT :type UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)
-                   SELECT id FROM sub))"
-            ),
-            None => LIVE.to_string(),
-        };
-        let sql = format!(
-            "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
-            resolved(Fact::Entity, &filter)
-        );
+        let sql = link_targets_sql(type_id.is_some());
         match type_id {
-            Some(t) => self.summaries(&sql, named_params! {":tl": timeline, ":type": t}),
+            Some(t) => {
+                let types =
+                    serde_json::to_string(&self.subtree(t)?.into_iter().collect::<Vec<_>>())
+                        .unwrap_or_default();
+                self.summaries(&sql, named_params! {":tl": timeline, ":types": types})
+            }
             None => self.summaries(&sql, named_params! {":tl": timeline}),
         }
     }
@@ -346,13 +412,7 @@ impl Universe {
         timeline: &str,
         type_id: &str,
     ) -> Result<Vec<EntrySummary>, CoreError> {
-        let filter = format!(
-            "NOT ({LIVE}) AND x.entity_id IN (SELECT id FROM entity WHERE type_id = :type)"
-        );
-        let sql = format!(
-            "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
-            resolved(Fact::Entity, &filter)
-        );
+        let sql = archived_sql();
         self.summaries(&sql, named_params! {":tl": timeline, ":type": type_id})
     }
 
@@ -384,6 +444,15 @@ impl Universe {
                AND source_id IN (SELECT CAST(vid AS TEXT) FROM entity_version WHERE entity_id = ?1)",
             [id],
         )?;
+        // Rows that only point at the entry itself don't block its deletion; they go with it.
+        tx.execute(
+            "DELETE FROM relationship WHERE source_id = ?1 AND target_id = ?1",
+            [id],
+        )?;
+        tx.execute(
+            "UPDATE entity SET superseded_by = NULL WHERE id = ?1 AND superseded_by = ?1",
+            [id],
+        )?;
         tx.execute("DELETE FROM entity WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(DeleteOutcome {
@@ -393,36 +462,7 @@ impl Universe {
     }
 
     fn referrers(&self, id: &str) -> Result<Vec<Referrer>, CoreError> {
-        // An entity's name: its canon version's if it has one, else its first.
-        const NAME: &str = "(SELECT n.name FROM entity_version n WHERE n.entity_id = other
-                             ORDER BY n.timeline_id <> 'canon', n.vid LIMIT 1)";
-        let sql = format!(
-            "SELECT DISTINCT other, coalesce({NAME}, other), via FROM (
-               SELECT v.entity_id AS other,
-                      CASE r.kind WHEN 'field' THEN 'field ' || r.field_key WHEN 'body_link' THEN 'link in the text'
-                                  ELSE r.kind END AS via
-               FROM reference r JOIN entity_version v ON r.source_kind = 'entity_version'
-                 AND v.vid = CAST(r.source_id AS INTEGER)
-               WHERE r.target_id = :id AND v.entity_id <> :id
-               UNION ALL
-               SELECT r.source_kind || ' ' || r.source_id, r.kind FROM reference r
-               WHERE r.target_id = :id AND r.source_kind <> 'entity_version'
-               UNION ALL
-               SELECT CASE WHEN rel.source_id = :id THEN rel.target_id ELSE rel.source_id END,
-                      'relationship ' || rt.forward_label
-               FROM relationship rel JOIN relationship_type rt ON rt.id = rel.type_id
-               WHERE rel.source_id = :id OR rel.target_id = :id
-               UNION ALL
-               SELECT entity_id, 'perspective' FROM entity_version WHERE perspective_id = :id AND entity_id <> :id
-               UNION ALL
-               SELECT entity_id, 'perspective' FROM assertion WHERE perspective_id = :id AND entity_id <> :id
-               UNION ALL
-               SELECT source_id, 'perspective' FROM relationship WHERE perspective_id = :id
-               UNION ALL
-               SELECT id, 'superseded by this entry' FROM entity WHERE superseded_by = :id
-             ) ORDER BY 2 COLLATE NOCASE"
-        );
-        let mut stmt = self.conn.prepare(&sql)?;
+        let mut stmt = self.conn.prepare(&referrers_sql())?;
         let rows = stmt.query_map(named_params! {":id": id}, |r| {
             Ok(Referrer {
                 id: r.get(0)?,

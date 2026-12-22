@@ -601,7 +601,7 @@ impl Universe {
         Ok((key, name, parent, version, schema))
     }
 
-    fn subtree(&self, id: &str) -> Result<HashSet<String>, CoreError> {
+    pub(crate) fn subtree(&self, id: &str) -> Result<HashSet<String>, CoreError> {
         let mut stmt = self
             .conn
             .prepare(&format!("{SUBTREE} SELECT id FROM sub"))?;

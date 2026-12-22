@@ -269,8 +269,34 @@ fn apply_type_change(
     session(&state).with_current_mut(|u| u.apply_type_change(&id, &fields, base_version))
 }
 
+/// Set once the page has saved what was waiting; the next close request then goes through.
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The page has saved its waiting edits after a close request: close the window now.
+#[tauri::command]
+fn finish_close(window: tauri::Window) -> Result<(), String> {
+    CLOSING.store(true, std::sync::atomic::Ordering::SeqCst);
+    window.close().map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
+        // Closing the window first asks the page to save waiting edits (it answers with finish_close);
+        // if the page never answers, the window closes anyway after five seconds.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && !CLOSING.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                api.prevent_close();
+                let _ = window.emit("save-before-close", ());
+                let w = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    CLOSING.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let _ = w.close();
+                });
+            }
+        })
         .setup(|app| {
             let recent_file = app.path().app_config_dir()?.join("recent.json");
             app.manage(AppState(Mutex::new(Session::new(recent_file))));
@@ -305,7 +331,8 @@ fn main() {
             delete_entry,
             list_link_targets,
             calendar_year_days,
-            list_canon_statuses
+            list_canon_statuses,
+            finish_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

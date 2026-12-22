@@ -151,7 +151,7 @@ test("close_button_calls_onClose", async () => {
   const onClose = vi.fn();
   render(<Workspace universe={vael} onClose={onClose} />);
   fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
-  expect(onClose).toHaveBeenCalled();
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
 });
 
 test("overview_cards_open_a_category_page_whose_entries_open_articles", async () => {

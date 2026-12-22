@@ -55,6 +55,7 @@ beforeEach(() => {
     tags: [],
   };
   saved = [];
+  personType.fields = [f("title"), f("age", { kind: "number", min: 0 }), f("house", { kind: "reference", target_type: "faction" })];
   invoke.mockReset();
   invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
     if (cmd === "archive_entry" || cmd === "restore_entry") {
@@ -77,7 +78,7 @@ beforeEach(() => {
       list_entries: [{ id: "ilse", name: ilse.name, summary: "", aliases: [] }],
       get_entry:
         args?.id === "new1" ? { ...ilse, id: "new1", name: "Untitled entry", attributes: "{}" } : args?.timeline === "alt" ? { ...ilse, own_version: false } : ilse,
-      get_type: personType,
+      get_type: { ...personType },
       list_link_targets: [
         { id: "varn", name: "House Varn", summary: "", aliases: [] },
         { id: "holt", name: "House Holt", summary: "", aliases: [] },
@@ -146,6 +147,8 @@ test("dates_take_year_and_day_and_flag_what_they_cannot_read", async () => {
   await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string)).toEqual({ from: { entered: "year 389", ticks: 141985 } }), { timeout: 2000 });
   fireEvent.change(within(details()).getByLabelText("To"), { target: { value: "sometime" } });
   expect(within(details()).getByText(/Use "year N" or "year N day D"/)).toBeTruthy();
+  // Kept as typed, never thrown away; the core flags it.
+  await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string).to).toEqual({ entered: "sometime", ticks: null }), { timeout: 2000 });
 });
 
 test("aliases_and_tags_are_added_as_chips", async () => {
@@ -219,4 +222,84 @@ test("the_category_page_lists_archived_entries", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 1 entry" }));
   fireEvent.click(await screen.findByRole("button", { name: "Archived (1)" }));
   expect(screen.getByRole("button", { name: /^Old Captain/ })).toBeTruthy();
+});
+
+/** update_entry answers from a queue of outcomes, recording how many saves were in flight at once. */
+function scriptedSaves(outcomes: ("ok" | "transient" | "notfound")[]) {
+  const base = invoke.getMockImplementation()!;
+  const stats = { inFlight: 0, most: 0, bodies: [] as string[] };
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd !== "update_entry") return base(cmd, args);
+    const outcome = outcomes.shift() ?? "ok";
+    stats.inFlight++;
+    stats.most = Math.max(stats.most, stats.inFlight);
+    stats.bodies.push((args.patch as { body_md?: string }).body_md ?? "");
+    return new Promise((resolve, reject) =>
+      setTimeout(() => {
+        stats.inFlight--;
+        if (outcome === "ok") resolve(base(cmd, args));
+        else reject(outcome === "transient" ? { kind: "Db", message: "disk busy" } : { kind: "NotFound", message: "entry ilse was not found" });
+      }, 150),
+    );
+  });
+  return stats;
+}
+
+test("a_failed_save_never_overwrites_a_newer_edit", async () => {
+  const stats = scriptedSaves(["transient", "ok"]);
+  await edit();
+  const body = screen.getByLabelText("Body");
+  fireEvent.change(body, { target: { value: "abc" } });
+  await vi.waitFor(() => expect(stats.bodies).toEqual(["abc"]), { timeout: 2000 });
+  // Typed while the first save is still in flight; Done asks for an immediate save.
+  fireEvent.change(body, { target: { value: "abcd" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await vi.waitFor(() => expect(stats.bodies).toEqual(["abc", "abcd"]), { timeout: 2000 });
+  await new Promise((r) => setTimeout(r, 400));
+  expect(stats.bodies).toEqual(["abc", "abcd"]);
+  expect(stats.most).toBe(1);
+});
+
+test("a_save_that_cannot_succeed_says_why_and_stops_retrying", async () => {
+  const stats = scriptedSaves(["notfound", "notfound"]);
+  await edit();
+  fireEvent.change(screen.getByLabelText("Body"), { target: { value: "abc" } });
+  expect(await screen.findByText(/Couldn't save: entry ilse was not found/, {}, { timeout: 2000 })).toBeTruthy();
+  await new Promise((r) => setTimeout(r, 600));
+  expect(stats.bodies).toEqual(["abc"]);
+});
+
+test("closing_the_universe_saves_the_waiting_edit_first", async () => {
+  const order: string[] = [];
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "update_entry") order.push("save");
+    return base(cmd, args);
+  });
+  const onClose = vi.fn(() => order.push("close"));
+  render(<Workspace universe={vael} onClose={onClose} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Characters/ }));
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "Ilse Varn" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Body"), { target: { value: "last words" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(order).toEqual(["save", "close"]);
+});
+
+test("leaving_a_field_saves_at_once", async () => {
+  await edit();
+  const summary = screen.getByLabelText("Summary");
+  fireEvent.change(summary, { target: { value: "Exiled" } });
+  fireEvent.blur(summary);
+  await vi.waitFor(() => expect(lastPatch()).toEqual({ summary: "Exiled" }), { timeout: 200 });
+});
+
+test("editing_after_a_type_change_shows_the_new_fields", async () => {
+  await openIlse();
+  await within(details()).findByText("Title");
+  personType.fields = [f("family")];
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(await within(details()).findByLabelText("Family")).toBeTruthy();
+  expect(within(details()).queryByLabelText("Title")).toBeNull();
 });

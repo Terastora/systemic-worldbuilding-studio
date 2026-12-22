@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, History, LogOut, Map 
 import { useEffect, useRef, useState } from "react";
 import {
   archiveEntry,
+  beforeClose,
   type Category,
   createEntry,
   createType,
@@ -112,6 +113,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     renamePages(saved.id, saved.name);
     setEntries({});
   });
+  // Closing the window waits for the waiting save (see onCloseRequest).
+  beforeClose.save = ed.flush;
+  useEffect(() => () => {
+    beforeClose.save = async () => {};
+  }, []);
   // A newly created entry opens in edit mode once it has loaded.
   const editOnLoad = useRef<string | null>(null);
   useEffect(() => {
@@ -264,7 +270,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           </button>
         )}
         <ThemeButton />
-        <button type="button" className="ghost" onClick={onClose}>
+        <button type="button" className="ghost" onClick={() => void ed.flush().finally(onClose)}>
           <LogOut size={15} aria-hidden="true" /> Close universe
         </button>
       </header>
