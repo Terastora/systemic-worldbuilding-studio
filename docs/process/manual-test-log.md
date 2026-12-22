@@ -369,8 +369,8 @@ cargo-deny 0.22.3 and npm, run by hand with the rules CI uses.
 
 | # | Step | Result |
 |---|---|---|
-| 1 | `cargo-deny --all-features check` and `npm audit --audit-level=high` on the app | Pass: nothing found |
+| 1 | `cargo-deny --all-features check` and `npm audit --audit-level=high` on the app | Pass: nothing found, also with `--locked` and withdrawn versions refused, added after the review |
 | 2 | `node tools/check_npm_licences.mjs` on the app | Pass: 81 shipped libraries, none refused |
 | 3 | `npm audit` on a project with lodash 4.17.15 | Fails, as it should |
-| 4 | The licence check on a lock file with one GPL-3.0 library and one without a licence | Fails and names both |
+| 4 | The licence check on a lock file with one GPL-3.0 library and one without a licence | Fails and names both. After the review: also fails on a library from a Git address |
 | 5 | cargo-deny on projects with smallvec 1.6.0 (RUSTSEC-2021-0003), term_size 0.3 (unmaintained), gmp-mpfr-sys (LGPL), and a library from GitHub | Each fails, for that reason |

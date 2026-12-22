@@ -9,10 +9,11 @@ targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 # Every known vulnerability fails, whatever its severity, and so does a library nobody maintains any more.
 unmaintained = "all"
 unsound = "all"
+yanked = "deny"
 
 [licenses]
-# All fit an app whose own code stays closed. MPL-2.0 asks that changes to the library itself be published;
-# we use those libraries unchanged.
+# All fit an app whose own code stays closed. MPL-2.0 asks more than a notice: whoever gets the app must be
+# told where those libraries' source is, our changes to them included (there are none). See KI-031.
 allow = [
     "MIT",
     "Apache-2.0",
