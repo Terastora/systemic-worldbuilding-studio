@@ -160,3 +160,21 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 |---|---|---|---|
 | 23 | R | Select a line of text, then Table; paste two lines into a filled cell | Fail, as the review reported: the line was deleted, and the lines replaced both cells |
 | 24 | S | Step 23 again | Pass: the table goes after the line; both pasted lines join the cell and its neighbour is untouched |
+
+## 2026-12-22: Chart redesign, Windows 11 Pro 10.0.26300
+
+**Build T** = release build of `942a1bf`; **build U** = the same with the review fixes, before they were committed. Scratch universe "Vael Demo", driven over WebView2's debugging port with real mouse and key events, except where a script clicked the element directly.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | T | Start page, overview, type page, reading, editing, type editor | Pass: each has its own map. The type editor was seen in the development build only |
+| 2 | T | Light mode and back | Pass: the maps change with it, and come back identical |
+| 3 | T | New entry, rename it, Done | Pass: the map does not change with the name |
+| 4 | T | Archive, Delete permanently, Delete | Pass: the dialog is centred over the whole window |
+| 5 | T | Scroll a page, then switch tab | Pass: the map scrolls with the page; the next page starts at its top |
+| 6 | T | Choose light, close the app, start it again | Pass: still light |
+| 7 | dev | Text contrast against the drawn pixels, 11 screens in each theme | Pass after a stronger fade behind the sidebar: 4.5:1 (3:1 for large text) over at least 90% of each text's area. The reviewer's wider sample then found two more places, fixed in U with solid backgrounds and not measured again |
+| 8 | dev | Time to draw a map | 23 ms for a page at 1100 px, 67 ms at 2880 px, 3 ms for a card |
+| 9 | U | Open a folder that is not a universe | Pass: the error shows (in T it was hidden behind the map, found by the review) |
+| 10 | U | Table button; type `@il` near the details panel; click a link | Pass: the size grid opens under its button, and the popups lie over the panel (both wrong in T, found by the review) |
+| 11 | U | Widen the window | Pass: the map is redrawn once the size settles |

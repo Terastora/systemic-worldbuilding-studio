@@ -415,7 +415,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               }).catch(fail)}
             />
           ) : entry === null ? (
-            <p className="muted">{activeTabName} isn't part of this timeline.</p>
+            <p className="empty">{activeTabName} isn't part of this timeline.</p>
           ) : entry ? (
             <EntryArticle
               ed={ed}

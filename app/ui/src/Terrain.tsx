@@ -22,16 +22,22 @@ export default function Terrain({ seed, zoom = 250 }: { seed: string; zoom?: num
       canvas.getContext("2d")?.putImageData(new ImageData(drawTerrain(seed, w, h, zoom, PALETTES[theme], ratio), w, h), 0, 0);
     };
     // Long lists draw only the maps that are on screen.
-    const seen = new IntersectionObserver(([e]) => {
-      shown ||= e.isIntersecting;
+    const seen = new IntersectionObserver((entries) => {
+      shown = entries[entries.length - 1].isIntersecting;
       draw();
     });
-    const sized = new ResizeObserver(draw);
+    // While the window is being resized the old map stretches; it is redrawn once that settles.
+    let settle: ReturnType<typeof setTimeout>;
+    const sized = new ResizeObserver(() => {
+      clearTimeout(settle);
+      settle = setTimeout(draw, 100);
+    });
     seen.observe(canvas);
     sized.observe(canvas);
     return () => {
       seen.disconnect();
       sized.disconnect();
+      clearTimeout(settle);
     };
   }, [seed, zoom, theme]);
   return <canvas ref={ref} className="terrain" aria-hidden="true" />;
