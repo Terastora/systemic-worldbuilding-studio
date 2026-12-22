@@ -117,7 +117,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               <span className="grow">{T.commands.names[id]}</span>
               <button
                 type="button"
-                aria-label={T.commands.withKeys(T.commands.names[id], changing === id ? T.commands.pressNew : keys[id] || T.commands.noShortcut)}
+                aria-label={T.commands.withKeys(T.commands.names[id], changing === id ? T.commands.pressKeys : keys[id] || T.commands.none)}
                 aria-pressed={changing === id}
                 onClick={(e) => {
                   e.currentTarget.focus(); // WebKit doesn't by itself

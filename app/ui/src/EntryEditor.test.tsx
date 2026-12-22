@@ -182,7 +182,7 @@ test("an_alternate_timeline_says_edits_apply_only_there", async () => {
 
 test("new_entry_creates_one_and_opens_it_for_editing", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 1 entry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "1 Characters" }));
   fireEvent.click(await screen.findByRole("button", { name: "New entry" }));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("create_entry", { typeId: "person", timeline: "canon", name: "Untitled entry" }));
   expect(await within(openPages()).findByRole("button", { name: "Untitled entry", current: "page" })).toBeTruthy();
@@ -225,7 +225,7 @@ test("the_category_page_lists_archived_entries", async () => {
     cmd === "list_archived" ? Promise.resolve([{ id: "gone", name: "Old Captain", summary: "", aliases: [] }]) : base(cmd, args),
   );
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 1 entry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "1 Characters" }));
   fireEvent.click(await screen.findByRole("button", { name: "Archived (1)" }));
   expect(screen.getByRole("button", { name: /^Old Captain/ })).toBeTruthy();
 });

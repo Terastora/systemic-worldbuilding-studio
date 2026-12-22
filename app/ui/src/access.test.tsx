@@ -81,9 +81,9 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the start page": async () => void render(<App />),
   "the overview": universe,
   "the new type form": async () => (await universe(), fireEvent.click(button("New type"))),
-  "a type's page": async () => (await universe(), await use(button("Open People, 2 entries")), fireEvent.click(button(/^Archived/))),
-  "the type editor": async () => (await universe(), await use(button("Open People, 2 entries")), await use(button("Edit type")), await use(button("rank"))),
-  "a type's review": async () => (await universe(), await use(button("Open People, 2 entries")), await use(button("Edit type")), await use(button("Add field")), await use(button("Review and apply"))),
+  "a type's page": async () => (await universe(), await use(button("2 People")), fireEvent.click(button(/^Archived/))),
+  "the type editor": async () => (await universe(), await use(button("2 People")), await use(button("Edit type")), await use(button("rank"))),
+  "a type's review": async () => (await universe(), await use(button("2 People")), await use(button("Edit type")), await use(button("Add field")), await use(button("Review and apply"))),
   "an entry": openIlse,
   "an entry being edited": async () => {
     await openIlse();
@@ -108,7 +108,7 @@ for (const [name, show] of Object.entries(screens))
 test("the_page_gets_the_focus_when_what_had_it_is_gone", async () => {
   await universe();
   expect(document.activeElement).toBe(page());
-  await use(button("Open People, 2 entries"));
+  await use(button("2 People"));
   expect(document.activeElement).toBe(page());
   expect(page().getAttribute("aria-label")).toBe("People");
   await use(screen.getAllByRole("button", { name: /^Ilse Varn/ }).at(-1)!);

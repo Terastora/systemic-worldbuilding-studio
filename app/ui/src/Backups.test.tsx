@@ -23,7 +23,7 @@ test("lists_backups_and_only_offers_to_restore_readable_ones", async () => {
   expect(screen.getByText("2026-12-22 10:00 UTC")).toBeTruthy();
   expect(screen.getByText("2.5 MB")).toBeTruthy();
   expect(screen.getByText("Can't be read: half.swsarchive")).toBeTruthy();
-  await click(/^Restore the backup of/);
+  await click(/^Restore as a new universe/);
   expect(invoke).toHaveBeenCalledWith("restore_backup", { archive: auto.path, folder: null });
   expect(screen.getByRole("status").textContent).toContain("Restored to F:/W/Vael (restored)");
 });

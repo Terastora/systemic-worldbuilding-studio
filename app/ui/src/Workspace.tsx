@@ -721,7 +721,7 @@ function Overview({
                     className="card-button"
                     data-picture={TYPE + c.type_id}
                     data-name={c.name}
-                    aria-label={T.workspace.openCount(c.name, c.count)}
+                    aria-label={T.workspace.cardOf(c.name, c.count)}
                     onClick={() => onOpen(c)}
                   >
                     <Terrain owner={TYPE + c.type_id} seed={c.type_id} zoom={110} />

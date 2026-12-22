@@ -1273,13 +1273,16 @@ button.primary.danger {
   border: 0;
   border-top: 1px solid var(--border-strong);
 }
+/* Underlined, not only coloured: some readers don't see the difference. */
 .doc .live {
   color: var(--link);
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
   border-radius: 3px;
   cursor: pointer;
 }
 .doc .live:hover {
-  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 .doc .gone {
   color: var(--muted);

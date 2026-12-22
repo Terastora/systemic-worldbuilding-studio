@@ -158,7 +158,7 @@ test("close_button_calls_onClose", async () => {
 
 test("overview_cards_open_a_category_page_whose_entries_open_articles", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.click(await screen.findByRole("button", { name: "2 Characters" }));
   expect((await screen.findByRole("heading", { level: 1, name: "Characters" })).textContent).toBe("Characters");
   expect(within(openPages()).getByRole("button", { name: "Characters" })).toBeTruthy();
   const page = screen.getByRole("article");
@@ -321,7 +321,7 @@ test("edit_type_opens_from_the_category_page", async () => {
     cmd === "get_type" ? Promise.resolve(typeInfo("person", "Characters")) : base(cmd, args),
   );
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.click(await screen.findByRole("button", { name: "2 Characters" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
   expect(within(openPages()).getByRole("button", { name: "Edit Characters", current: "page" })).toBeTruthy();
   expect(((await screen.findByLabelText("Type name")) as HTMLInputElement).value).toBe("Characters");
@@ -339,7 +339,7 @@ test("deleting_a_type_closes_its_tabs_and_reloads_the_sidebar", async () => {
     return base(cmd, args);
   });
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Places, 1 entry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "1 Places" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
   fireEvent.click(await screen.findByRole("button", { name: "Delete type" }));
   await vi.waitFor(() => expect(within(sidebar()).queryByRole("button", { name: /^Places/ })).toBeNull());
@@ -352,7 +352,7 @@ const choose = (name: string) => act(async () => void fireEvent.click(screen.get
 
 test("right_click_menus_offer_what_fits_each_place", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.contextMenu(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "2 Characters" }));
   expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…"]);
   await choose("Open");
   const card = await within(await screen.findByRole("article")).findByRole("button", { name: /Ilse Varn/ });
