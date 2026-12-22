@@ -77,6 +77,9 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const [error, setError] = useState<string | null>(null);
   const fail = (err: unknown) => setError(errorMessage(err));
   const addRef = useRef<HTMLButtonElement>(null);
+  // A preview that arrives after further typing is about something else.
+  const latest = useRef(draft);
+  latest.current = draft;
 
   const load = (t: TypeInfo) => {
     setInfo(t);
@@ -129,7 +132,9 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   };
   const review_ = () => {
     setError(null);
-    previewTypeChange(info.id, draft, info.schema_version).then(setReview).catch(fail);
+    previewTypeChange(info.id, draft, info.schema_version)
+      .then((ops) => latest.current === draft && setReview(ops))
+      .catch(fail);
   };
   const apply = () => {
     // The question goes at once, so it can't be answered twice.

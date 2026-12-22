@@ -448,7 +448,7 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
       </div>
 
       <div className="type-actions">
-        <button type="button" className="ghost" aria-disabled={JSON.stringify(draft) === JSON.stringify(saved)} onClick={() => ((keep.kind = undefined), load(saved), setSelected(null))}>
+        <button type="button" className="ghost" aria-disabled={JSON.stringify(draft) === JSON.stringify(saved)} onClick={() => ((keep.kind = undefined), (keep.words = {}), load(saved), setSelected(null))}>
           {T.kinds.discard}
         </button>
         <button

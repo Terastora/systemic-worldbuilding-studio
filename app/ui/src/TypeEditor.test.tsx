@@ -208,3 +208,16 @@ test("changing_the_parent_keeps_unsaved_field_edits", async () => {
   await new Promise((r) => setTimeout(r, 0));
   expect(within(fieldList()).getByRole("button", { name: "New field" })).toBeTruthy();
 });
+
+test("a_preview_that_comes_after_more_typing_opens_nothing", async () => {
+  const base = invoke.getMockImplementation()!;
+  let answer = (_: unknown) => {};
+  invoke.mockImplementation((cmd: string, args: unknown) => (cmd === "preview_type_change" ? new Promise((r) => (answer = r)) : base(cmd, args)));
+  render(<TypeEditor {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Rank" } });
+  answer([{ description: "Add field", entries_affected: 0 }]);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

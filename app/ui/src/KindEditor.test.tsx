@@ -205,6 +205,18 @@ test("discard_goes_back_to_what_is_saved", async () => {
   expect(value("Name of this kind")).toBe("Parentage");
 });
 
+test("discard_forgets_the_words_typed_for_a_field", async () => {
+  parentage.wording.by_field = null;
+  await show();
+  const change = (field: string) => fireEvent.change(screen.getByLabelText("Choose a field"), { target: { value: field } });
+  change("f-sex");
+  fireEvent.change(screen.getByLabelText("Female, parent of"), { target: { value: "dam of" } });
+  change("");
+  await click("Discard");
+  change("f-sex");
+  expect(value("Female, parent of")).toBe("");
+});
+
 test("deleting_a_used_kind_says_why_not", async () => {
   await show();
   await click("Delete kind");

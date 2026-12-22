@@ -26,10 +26,10 @@ export function useUndo() {
     }
     const to = t.at + by;
     const changes = t.steps[by > 0 ? t.at : to]?.changes;
-    // Anything else would give this timeline its own version of an entry it only shows.
-    if (relationshipsOnly && changes?.join() !== T.relationships.change) return "elsewhere";
     // Keeping less history may have deleted the step.
     if (!list.some((r) => r.seq === t.steps[to]?.seq)) return null;
+    // Anything else would give this timeline its own version of an entry it only shows.
+    if (relationshipsOnly && changes?.join() !== T.relationships.change) return "elsewhere";
     const saved = await restoreRevision(timeline, entry.id, t.steps[to].seq, true);
     const head = (await entryHistory(timeline, entry.id))[0]?.seq;
     trails.current.set(key, { ...t, at: to, head });

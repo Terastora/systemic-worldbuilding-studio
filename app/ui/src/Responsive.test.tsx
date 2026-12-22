@@ -10,9 +10,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
 const ilse = { id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: ["coast"] };
 let width = 1280;
+const watching = new Set<() => void>();
+const resize = (to: number) => act(async () => ((width = to), watching.forEach((changed) => changed())));
 beforeEach(() => {
   localStorage.clear();
-  window.matchMedia = ((query: string) => ({ matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((query: string) => ({ get matches() { return width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1); }, addEventListener: (_: string, f: () => void) => watching.add(f), removeEventListener: (_: string, f: () => void) => watching.delete(f) })) as unknown as typeof window.matchMedia;
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string) =>
     ({ list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "person", key: "person", name: "People", count: 1 }], list_entries: [ilse], get_entry: ilse, list_pictures: {}, calendar_year_days: 365 })[cmd],
@@ -69,4 +71,37 @@ test("the_narrowest_windows_keep_the_sidebar_in_a_drawer", async () => {
   fireEvent.click(menuButton());
   fireEvent.click(document.querySelector(".scrim-drawer")!);
   expect(workspace().classList.contains("drawer")).toBe(false);
+});
+
+test("new_type_from_a_menu_in_a_narrow_window_lands_in_the_name_box", async () => {
+  width = 500;
+  await openIlse();
+  fireEvent.contextMenu(document.querySelector(".page")!);
+  fireEvent.click(screen.getByRole("menuitem", { name: "New type" }));
+  await settle();
+  expect(workspace().classList.contains("drawer")).toBe(true);
+  expect(document.activeElement).toBe(within(sidebar()).getByLabelText("New type name"));
+});
+
+test("widening_the_window_shuts_the_drawer_for_good", async () => {
+  width = 500;
+  await openIlse();
+  fireEvent.click(menuButton());
+  await resize(900);
+  await resize(500);
+  expect(workspace().classList.contains("drawer")).toBe(false);
+});
+
+test("half_typed_words_and_the_focus_stay_when_the_details_move", async () => {
+  await openIlse();
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const tag = () => screen.getByLabelText<HTMLInputElement>("Add tag");
+  tag().focus();
+  fireEvent.change(tag(), { target: { value: "harb" } });
+  for (const to of [900, 1280]) {
+    await resize(to);
+    expect(tag().value).toBe("harb");
+    expect(document.activeElement).toBe(tag());
+    expect(!!tag().closest(".page")).toBe(to < 1000);
+  }
 });

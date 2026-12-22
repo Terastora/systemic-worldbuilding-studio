@@ -2518,6 +2518,10 @@ button.primary.danger {
 .tab {
   flex: none;
 }
+/* What carries the details panel from one place to the other takes no place itself. */
+.holder {
+  display: contents;
+}
 .details.below {
   margin-top: 2rem;
   padding: 0;

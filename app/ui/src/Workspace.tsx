@@ -1,5 +1,6 @@
 import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback, useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   archiveEntry,
   beforeClose,
@@ -100,8 +101,18 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const sidebarRef = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (drawer) sidebarRef.current?.querySelector<HTMLElement>("button, input")?.focus();
+    // What opened the drawer may have put the focus in it already.
+    if (drawer && !sidebarRef.current?.contains(document.activeElement)) sidebarRef.current?.querySelector<HTMLElement>("button, input")?.focus();
   }, [drawer]);
+  useEffect(() => {
+    if (!slim) setDrawer(false);
+  }, [slim]);
+  // The details panel is moved, not made anew, when the window's width puts it elsewhere: what is half typed
+  // in it stays. A move takes the focus, so it is given back.
+  const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "holder" }));
+  const hold = useCallback((slot: HTMLElement | null) => void slot?.appendChild(holder), [holder]);
+  const held = holder.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  useLayoutEffect(() => held?.focus(), [narrow]);
   const shutDrawer = () => {
     setDrawer(false);
     menuButton.current?.focus();
@@ -798,11 +809,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               )}
             </EntryArticle>
           ) : null}
-          {narrow && details}
+          {narrow && <div key="details" className="holder" ref={hold} />}
         </div>
       </main>
 
-      {!narrow && details}
+      {!narrow && <div className="holder" ref={hold} />}
+      {createPortal(details, holder)}
       {showHistory && ed.draft && (
         <EntryHistory
           ed={ed}

@@ -92,6 +92,8 @@ test("a_save_that_only_moved_relationships_is_not_passed_over", async () => {
 test("where_the_entry_comes_from_elsewhere_only_relationships_are_taken_back", async () => {
   const step = renderHook(() => useUndo()).result.current;
   expect(await step("canon", entry, 1, true)).toBe("elsewhere");
+  // With nothing to take back, that is what is said.
+  expect(await step("canon", entry, -1, true)).toBeNull();
   expect(invoke.mock.calls.some((c) => c[0] === "restore_revision")).toBe(false);
 });
 
