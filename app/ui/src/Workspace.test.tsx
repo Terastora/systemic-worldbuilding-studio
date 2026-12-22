@@ -360,7 +360,7 @@ test("right_click_menus_offer_what_fits_each_place", async () => {
   await choose("Archive (can be restored)");
   expect(invoke).toHaveBeenCalledWith("archive_entry", { id: "ilse" });
   fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: "Characters" }));
-  expect(menuNames()).toEqual(["New entry", "Edit type", "BackAlt+Left", "New type", "Light mode", "Close universe", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["New entry", "Edit type", "BackAlt+Left", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…"]);
 });
 
 test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
@@ -372,4 +372,14 @@ test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
   fireEvent.contextMenu(screen.getByRole("tablist"));
   expect(menuNames()).toContain("Done editing");
   expect(menuNames()).not.toContain("Archive (can be restored)");
+});
+
+test("ctrl_shift_f_opens_the_search_over_the_page", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await within(sidebar()).findByRole("button", { name: /^Characters/ });
+  expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
+  fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+  expect(screen.getByRole("dialog", { name: "Search" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByLabelText("Search everything"), { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "Search" })).toBeNull();
 });

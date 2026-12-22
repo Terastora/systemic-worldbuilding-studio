@@ -174,6 +174,8 @@ impl Universe {
 
     fn finish_open(dir: &Path, conn: Connection, sink: &dyn EventSink) -> Result<Self, CoreError> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Up to 64 MB. With SQLite's 2 MB, a search through 10,000 articles reads them again and again.
+        conn.pragma_update(None, "cache_size", -65536)?;
         let info = read_info(dir, &conn)?;
         sink.emit(CoreEvent::UniverseOpened(info.clone()));
         Ok(Self { conn, info })

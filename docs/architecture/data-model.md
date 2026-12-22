@@ -104,7 +104,7 @@ erDiagram
 - **`assertion`**: time-varying attribute value: `lineage_id`, `timeline_id`, `entity_id`, `field_key`, `value` (JSON), valid interval, status, perspective, provenance, tombstone.
 - **`reference`**: `source_kind`, `source_id`, `target_id` (real FK, RESTRICT), `kind` (body_link/field/geometry/mention), `field_key`. Gives backlinks and blocks hard deletion of referenced entities, whatever the source kind.
 - **`revision`**: append-only; `op` (insert/update/delete) and the full row `state` (after insert/update, before delete). No-op updates are not logged. The spike writes the triggers by hand for entity versions (all three operations) and for relationships/assertions (insert and delete). Production generates them for every table.
-- **`entity_fts`**: FTS5; rowid = `entity_version.vid`, kept in sync for versions and aliases.
+- **`entity_fts`**: FTS5; rowid = `entity_version.vid`, kept in sync for versions and aliases. Link addresses (`swu://…`) are left out.
 - **`validation_issue`**: fingerprint (rule + subjects + timeline), severity, status (open/acknowledged/overridden/resolved), note.
 
 ### Planned (designed, not in the spike)

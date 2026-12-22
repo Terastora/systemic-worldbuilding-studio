@@ -12,6 +12,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (2, include_str!("../migrations/0002_core_schema.sql")),
     (3, include_str!("../migrations/0003_referrer_indexes.sql")),
     (4, include_str!("../migrations/0004_pictures.sql")),
+    (5, include_str!("../migrations/0005_search.sql")),
 ];
 
 /// The newest schema version this build can read and write.

@@ -256,3 +256,27 @@ Not run: a large universe, macOS, Linux.
 | 6 | AC | Take a picture and a tag away again; export without the history, then with it | Pass: neither is in the first export; both are in the second |
 | 7 | AC | Type in an article, go to the overview at once and export | Pass: the last words are in the file |
 | 8 | AC | Damage the picture's file, export | Pass: the picture is left out and the author is told |
+
+## 2026-12-22: search (issue #11), Windows 11 Pro 10.0.26300
+
+**Build AD** = release build before the first commit, with its own app identifier. New scratch universe with 64 entries in two types. Driven over WebView2's debugging port.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | AD | Ctrl+Shift+F, type "lamp" | Pass: the name comes first, then the alias, then the summary; the words are marked |
+| 2 | AD | "vorn harbour" for Ilse Vörn, whose article mentions the harbour | Pass |
+| 3 | AD | "entity", with an article that links to another | Pass: nothing found |
+| 4 | AD | A word in 60 articles | Pass: the first 50, and it says so |
+| 5 | AD | No words; type, status and a link field | Pass: the one entry that fits |
+| 6 | AD | Enter; type in the article, search for that word at once; Esc | Pass: opens; found; closes |
+
+**Build AE** = release build with the review fixes; same setup.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 7 | AE | Steps 1 to 6 again | Pass |
+| 8 | AE | Open a copy of an older scratch universe and search it | Pass: upgraded to version 5; found; no link addresses |
+| 9 | AE | Type a name fast and press Enter at once | Pass: opens that entry |
+| 10 | AE | Click the dialog's footer, then Tab, then Esc | Pass: focus stays inside; closes |
+
+Not run: macOS, Linux, a screen reader.
