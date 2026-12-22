@@ -11,10 +11,11 @@ use sws_core::{
 };
 
 struct World {
-    _tmp: tempfile::TempDir,
     u: Universe,
     dir: PathBuf,
     person: String,
+    /// Last, because Windows deletes no folder with an open database in it.
+    _tmp: tempfile::TempDir,
 }
 
 /// "alt" leaves canon in year 0.

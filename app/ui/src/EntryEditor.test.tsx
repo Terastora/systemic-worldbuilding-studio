@@ -8,6 +8,7 @@ import Workspace from "./Workspace";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael: UniverseInfo = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 2, created_at: "2026-12-21T00:00:00Z", archived: false };
 const f = (key: string, extra: Partial<FieldDef> = {}): FieldDef => ({

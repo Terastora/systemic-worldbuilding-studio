@@ -10,9 +10,10 @@ const MIN: i64 = i64::MIN;
 const MAX: i64 = i64::MAX;
 
 struct World {
-    _tmp: tempfile::TempDir,
     universe: Universe,
     n: u32,
+    /// Last, because Windows deletes no folder with an open database in it.
+    _tmp: tempfile::TempDir,
 }
 
 impl World {

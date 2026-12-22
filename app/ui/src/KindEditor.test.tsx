@@ -7,6 +7,7 @@ import { newKeep } from "./TypeEditor";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const sex = { id: "f-sex", key: "sex", label: "Sex", kind: "enum" as const, required: false, indexed: false, min: null, max: null, pattern: null, options: [{ key: "f", label: "Female" }, { key: "m", label: "Male" }], target_type: null };
 const info = (id: string, name: string, parent: string | null): TypeInfo => ({ id, key: id, name, parent_type_id: parent, schema_version: 1, fields: id === "person" ? [sex] : [], inherited: parent === "person" ? [{ from_type_id: "person", from_type_name: "Person", field: sex }] : [], entry_count: 1, child_count: 0 });

@@ -467,6 +467,22 @@ small,
 .backups .keep input {
   width: 5rem;
 }
+.backups .path,
+.left-alone {
+  overflow-wrap: anywhere;
+}
+.up-to-date {
+  color: var(--back);
+}
+.left-alone {
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: var(--away-bg);
+}
+.left-alone ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
 .facts {
   margin-top: 2.5rem;
   font-size: 12px;

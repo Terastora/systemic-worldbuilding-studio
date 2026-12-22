@@ -4,9 +4,10 @@ use rusqlite::Connection;
 use sws_core::{CoreError, EntryPatch, FieldDef, FieldKind, NoopSink, Session, Universe};
 
 struct World {
-    tmp: tempfile::TempDir,
     u: Universe,
     people: String,
+    /// Last, because Windows deletes no folder with an open database in it.
+    tmp: tempfile::TempDir,
 }
 
 fn field(id: &str, key: &str) -> FieldDef {

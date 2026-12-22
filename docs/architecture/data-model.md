@@ -10,6 +10,8 @@ Decisions: [ADR-0004](../adr/0004-entity-model.md), [ADR-0005](../adr/0005-relat
 MyUniverse/                    one folder per universe (self-contained, movable)
 ├── universe.sqlite            canonical data (this model)
 ├── assets/ab/abcd…ef.png      attachments, content-addressed by SHA-256
+├── backups/                   automatic backups, and those made by hand unless put elsewhere
+├── Entries/                   canon entries as Markdown files: a copy for reading, never read back
 └── scenarios/<id>.sqlite      Simulation Laboratory stores (M7+), never canon
 ```
 

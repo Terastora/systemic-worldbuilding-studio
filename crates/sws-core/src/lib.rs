@@ -3,6 +3,8 @@
 mod archive;
 mod attachments;
 mod browse;
+mod copier;
+mod copies;
 mod entries;
 mod error;
 mod events;
@@ -27,6 +29,11 @@ pub use attachments::{
     read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
+pub use copier::{Copier, EntryFiles, write_last};
+/// For tests/copies.rs, which stops a run at every step.
+#[doc(hidden)]
+pub use copies::copy_entries_watched;
+pub use copies::{CopyReport, SkippedFile, copy_entries};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};

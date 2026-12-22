@@ -105,19 +105,86 @@ pub(crate) fn relabel(body: &str, rename: impl Fn(&str, &str) -> Option<String>)
         out.replace_range(range, &new);
     }
     // A new name can, in contrived text, change how its surroundings read; then the text stays as it was.
-    let addresses = |text: &str| -> Vec<String> {
-        parser(text)
-            .filter_map(|e| match e {
-                Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
-                _ => None,
-            })
-            .collect()
-    };
     (addresses(&out) == addresses(body)).then_some(out)
 }
 
+fn addresses(text: &str) -> Vec<String> {
+    let links = parser(text).filter_map(|e| match e {
+        Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
+        _ => None,
+    });
+    links.collect()
+}
+
+/// Gives links to entries another address: `to(id)` is the entry's name and that address, or `None` to leave the
+/// link as it is. Returns `None` when nothing changed.
+pub(crate) fn readdress(
+    body: &str,
+    to: impl Fn(&str) -> Option<(String, String)>,
+) -> Option<String> {
+    let new = |url: &str| to(entity_id(url)?);
+    // Where `url` is written, after the label.
+    let place = |url: &str, within: Range<usize>| -> Option<(Range<usize>, String)> {
+        let at = within.start + body.get(within)?.find(url)?;
+        let (_, address) = new(url)?;
+        let address = match body[..at].ends_with('<') {
+            true => address,
+            false => format!("<{address}>"),
+        };
+        Some((at..at + url.len(), address))
+    };
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let events = parser(body).into_offset_iter();
+    for (label, definition) in events.reference_definitions().iter() {
+        let span = &definition.span;
+        let after = (span.start + label.len()).min(span.end)..span.end;
+        edits.extend(place(&definition.dest, after));
+    }
+    let mut open: Option<(String, usize)> = None;
+    for (event, range) in events {
+        match (event, &mut open) {
+            (
+                Event::Start(Tag::Link {
+                    link_type,
+                    dest_url,
+                    ..
+                }),
+                _,
+            ) => {
+                match link_type {
+                    LinkType::Inline => open = Some((dest_url.to_string(), range.start)),
+                    LinkType::Autolink => edits.extend(new(&dest_url).map(|(name, address)| {
+                        (range, format!("[{}](<{address}>)", escape(&name)))
+                    })),
+                    _ => {}
+                }
+            }
+            (Event::End(TagEnd::Link), _) => {
+                if let Some((url, label_end)) = open.take() {
+                    edits.extend(place(&url, label_end..range.end));
+                }
+            }
+            (_, Some((_, label_end))) => *label_end = range.end,
+            _ => {}
+        }
+    }
+    if edits.is_empty() {
+        return None;
+    }
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut out = body.to_string();
+    for (range, address) in edits.into_iter().rev() {
+        out.replace_range(range, &address);
+    }
+    // As in `relabel`: only if every link still is one, and leads to where it should.
+    let wanted = addresses(body)
+        .into_iter()
+        .map(|url| new(&url).map_or(url, |(_, address)| address));
+    (addresses(&out) == wanted.collect::<Vec<_>>()).then_some(out)
+}
+
 /// A name as link text: characters Markdown would read as formatting are escaped.
-fn escape(name: &str) -> String {
+pub(crate) fn escape(name: &str) -> String {
     let mut out = String::new();
     let mut chars = name.chars().peekable();
     while let Some(c) = chars.next() {
@@ -181,6 +248,52 @@ mod tests {
             ("[Old N]([Old N](swu://entity/x)<b>)", None),
         ] {
             assert_eq!(to_new(body).as_deref(), want, "{body}");
+        }
+    }
+
+    #[test]
+    fn readdresses_every_kind_of_link_to_a_known_entry() {
+        let to = |id: &str| (id == "x").then(|| ("X *y*".to_string(), "../A b.md".to_string()));
+        for (body, want) in [
+            ("[a](swu://entity/x)", Some("[a](<../A b.md>)")),
+            (
+                "é [**a** ![i](p.png)](<swu://entity/x?embed=card> \"swu://entity/x\")",
+                Some("é [**a** ![i](p.png)](<../A b.md> \"swu://entity/x\")"),
+            ),
+            (
+                "[swu://entity/x](swu://entity/x)",
+                Some("[swu://entity/x](<../A b.md>)"),
+            ),
+            ("[](swu://entity/x)", Some("[](<../A b.md>)")),
+            (
+                "[a][r] [r]\n\n[r]: swu://entity/x 't'",
+                Some("[a][r] [r]\n\n[r]: <../A b.md> 't'"),
+            ),
+            ("<swu://entity/x>", Some(r"[X \*y\*](<../A b.md>)")),
+            (
+                "| t |\n| --- |\n| [e](swu://entity/x) |",
+                Some("| t |\n| --- |\n| [e](<../A b.md>) |"),
+            ),
+            ("[a](swu://entity/y) [b](https://e.x)", None),
+            ("`[a](swu://entity/x)`", None),
+        ] {
+            assert_eq!(readdress(body, to).as_deref(), want, "{body}");
+        }
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn readdressing_takes_any_text_and_changes_nothing_but_addresses(
+            parts in proptest::collection::vec(0..18usize, 0..14)
+        ) {
+            let all = ["[", "]", "(", ")", "<", ">", "!", "`", "\\", "\n", "\n\n[é]: ", "[é]", " ", "\"", "| ",
+                "é", "swu://entity/x", "[a](swu://entity/x)"];
+            let body: String = parts.into_iter().map(|p| all[p]).collect();
+            let to = |id: &str| (id == "x").then(|| ("X".to_string(), "a b.md".to_string()));
+            if let Some(new) = readdress(&body, to) {
+                let kept = addresses(&body).into_iter().zip(addresses(&new));
+                proptest::prop_assert!(kept.into_iter().all(|(old, new)| old == new || new == "a b.md"));
+            }
         }
     }
 
