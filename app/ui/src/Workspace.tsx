@@ -96,7 +96,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setError(null);
     if (active === OVERVIEW || active.startsWith(TYPE) || active.startsWith(EDIT)) return;
     let live = true;
-    getEntry(timeline, active)
+    // What the page being left still has to save comes first: this page may list it under Linked from.
+    ed.flush()
+      .then(() => getEntry(timeline, active))
       .then((e) => live && setEntry(e))
       .catch(fail);
     return () => {
@@ -399,6 +401,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           ) : entry ? (
             <EntryArticle
               ed={ed}
+              timeline={timeline}
+              onOpen={open}
               timelineName={timelines.find((t) => t.id === timeline)?.name ?? timeline}
               isCanon={(timelines.find((t) => t.id === timeline)?.parent_id ?? null) === null}
               onArchive={() => archiveEntry(entry.id).then(reloadEntry).catch(fail)}

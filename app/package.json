@@ -10,8 +10,21 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@tauri-apps/api": "^2.13.0",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-code": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "lucide-react": "^1.94.0",
+    "markdown-it": "^15.2.0",
+    "prosemirror-markdown": "^1.14.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

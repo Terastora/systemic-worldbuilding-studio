@@ -8,8 +8,8 @@ use std::sync::Mutex;
 
 use sws_core::{
     CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry, EntryPatch,
-    EntrySummary, EventSink, FieldDef, SavedEntry, Session, TimelineInfo, TypeInfo, UniverseInfo,
-    UniverseSummary,
+    EntrySummary, EventSink, FieldDef, LinkTarget, SavedEntry, Session, TimelineInfo, TypeInfo,
+    UniverseInfo, UniverseSummary,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -205,6 +205,15 @@ fn list_link_targets(
 }
 
 #[tauri::command(async)]
+fn find_entries(
+    state: State<'_, AppState>,
+    timeline: String,
+    text: String,
+) -> Result<Vec<LinkTarget>, CoreError> {
+    session(&state).with_current(|u| u.find_entries(&timeline, &text))
+}
+
+#[tauri::command(async)]
 fn list_canon_statuses(state: State<'_, AppState>) -> Result<Vec<CanonStatus>, CoreError> {
     session(&state).with_current(|u| u.canon_statuses())
 }
@@ -330,6 +339,7 @@ fn main() {
             list_archived,
             delete_entry,
             list_link_targets,
+            find_entries,
             calendar_year_days,
             list_canon_statuses,
             finish_close

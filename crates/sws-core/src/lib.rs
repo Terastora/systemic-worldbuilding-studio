@@ -4,6 +4,7 @@ mod browse;
 mod entries;
 mod error;
 mod events;
+mod links;
 mod migrate;
 mod recent;
 mod resolve;
@@ -11,7 +12,7 @@ mod session;
 mod types;
 mod universe;
 
-pub use browse::{Category, Entry, EntrySummary, TimelineInfo};
+pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};

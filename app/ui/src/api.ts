@@ -15,12 +15,13 @@ import type { FieldKind } from "./bindings/FieldKind";
 import type { TypeInfo } from "./bindings/TypeInfo";
 import type { Entry } from "./bindings/Entry";
 import type { EntrySummary } from "./bindings/EntrySummary";
+import type { LinkTarget } from "./bindings/LinkTarget";
 import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, TimelineInfo, UniverseInfo, UniverseSummary };
+export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -69,6 +70,8 @@ export const listArchived = (timeline: string, typeId: string) =>
 export const deleteEntry = (id: string) => invoke<DeleteOutcome>("delete_entry", { id });
 export const listLinkTargets = (timeline: string, typeId: string | null) =>
   invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
+/** Entries to link to, by name or alias (#20). */
+export const findEntries = (timeline: string, text: string) => invoke<LinkTarget[]>("find_entries", { timeline, text });
 export const calendarYearDays = () => invoke<number>("calendar_year_days");
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 

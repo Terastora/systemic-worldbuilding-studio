@@ -1,14 +1,14 @@
 //! Writing entries (#9): create, edit per timeline, aliases, tags, archive and protected deletion.
 //! Design: docs/superpowers/specs/2026-12-22-entries-design.md.
 
-use rusqlite::{OptionalExtension, named_params, params};
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
 use crate::browse::{LIVE, SUMMARY_COLUMNS};
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, Entry, EntrySummary, FieldError, FieldKind, Universe};
+use crate::{CoreError, Entry, EntrySummary, FieldError, FieldKind, Universe, links};
 
 /// The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
 /// `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
@@ -153,6 +153,49 @@ pub(crate) fn referrers_sql() -> String {
     )
 }
 
+/// The stored texts that link to entity `:id`, with their timelines.
+pub(crate) fn linking_texts_sql() -> String {
+    "SELECT v.vid, v.timeline_id, v.body_md FROM reference r JOIN entity_version v ON v.vid = CAST(r.source_id AS INTEGER)
+     WHERE r.target_id = :id AND +r.source_kind = 'entity_version' AND r.kind = 'body_link'"
+        .into()
+}
+
+/// After version `vid` of entity `id` took a new name: link text that was the old name follows it, in every
+/// timeline that shows this version. Text the author worded differently stays.
+fn rename_links(
+    tx: &Connection,
+    id: &str,
+    vid: i64,
+    old: &str,
+    new: &str,
+) -> Result<(), CoreError> {
+    let texts: Vec<(i64, String, String)> = tx
+        .prepare(&linking_texts_sql())?
+        .query_map(named_params! {":id": id}, |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut shows = tx.prepare(&resolved(
+        Fact::Entity,
+        "x.entity_id = :id AND x.vid = :vid",
+    ))?;
+    for (source, timeline, body) in texts {
+        let renamed = links::relabel(&body, |target, label| {
+            (target == id && label == old).then(|| new.to_string())
+        });
+        if let Some(body) = renamed
+            && shows.exists(named_params! {":tl": timeline, ":id": id, ":vid": vid})?
+        {
+            tx.execute(
+                "UPDATE entity_version SET body_md = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 WHERE vid = ?1",
+                params![source, body],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 impl Universe {
     pub fn create_entry(
         &self,
@@ -193,13 +236,13 @@ impl Universe {
         patch: &EntryPatch,
     ) -> Result<SavedEntry, CoreError> {
         let sql = format!(
-            "SELECT x.vid, x.timeline_id FROM ({}) x",
+            "SELECT x.vid, x.timeline_id, x.name FROM ({}) x",
             resolved(Fact::Entity, "x.entity_id = :id")
         );
-        let (vid, shown_in): (i64, String) = self
+        let (vid, shown_in, old_name): (i64, String, String) = self
             .conn
             .query_row(&sql, named_params! {":tl": timeline, ":id": id}, |r| {
-                Ok((r.get(0)?, r.get(1)?))
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
             })
             .optional()?
             .ok_or_else(|| CoreError::NotFound(format!("entry {id} in this timeline")))?;
@@ -220,6 +263,12 @@ impl Universe {
             .map(|d| json_object(d, "dates"))
             .transpose()?;
         let mut problems = Vec::new();
+        // What this timeline showed, link names included, is what its own version starts from.
+        let inherited_body = if shown_in == timeline {
+            None
+        } else {
+            self.entry(timeline, id)?.map(|e| e.body_md)
+        };
 
         let tx = self.conn.unchecked_transaction()?;
         let vid = if shown_in == timeline {
@@ -233,7 +282,14 @@ impl Universe {
                  FROM entity_version WHERE vid = ?1",
                 params![vid, timeline],
             )?;
-            tx.last_insert_rowid()
+            let own = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO reference(source_kind, source_id, target_id, kind, field_key)
+                 SELECT source_kind, ?2, target_id, kind, field_key FROM reference
+                 WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind <> 'field'",
+                params![vid.to_string(), own.to_string()],
+            )?;
+            own
         };
         tx.execute(
             "UPDATE entity_version SET name = coalesce(?2, name), summary = coalesce(?3, summary),
@@ -245,7 +301,7 @@ impl Universe {
                 vid,
                 patch.name.as_deref().map(str::trim),
                 patch.summary,
-                patch.body_md,
+                patch.body_md.as_ref().or(inherited_body.as_ref()),
                 attributes
                     .as_ref()
                     .map(|a| Value::Object(a.clone()).to_string()),
@@ -286,6 +342,27 @@ impl Universe {
                     params![vid, text, from, to],
                 )?;
             }
+        }
+        // Links in the text are found again whenever the text changes.
+        if let Some(body) = &patch.body_md {
+            tx.execute(
+                "DELETE FROM reference WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind = 'body_link'",
+                [vid.to_string()],
+            )?;
+            for target in links::targets(body) {
+                tx.execute(
+                    "INSERT INTO reference(source_kind, source_id, target_id, kind)
+                     SELECT 'entity_version', ?1, id, 'body_link' FROM entity WHERE id = ?2",
+                    params![vid.to_string(), target],
+                )?;
+            }
+        }
+        if let Some(new) = patch.name.as_deref().map(str::trim)
+            && !new.is_empty()
+            && !old_name.is_empty()
+            && new != old_name
+        {
+            rename_links(&tx, id, vid, &old_name, new)?;
         }
         // Field references mirror the link values, so backlinks and protected deletion stay right.
         let stored: String = tx.query_row(
