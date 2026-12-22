@@ -55,6 +55,8 @@ fn plan(conn: &Connection, sql: &str) -> Vec<String> {
         (":q", "Person"),
         (":type", "type3"),
         (":types", "[\"type3\", \"type4\"]"),
+        (":ids", "[\"e5000\", \"e7\"]"),
+        (":text", "Person"),
     ] {
         if let Some(i) = stmt.parameter_index(name).unwrap() {
             stmt.raw_bind_parameter(i, value).unwrap();
@@ -200,6 +202,9 @@ fn queries() -> Vec<(&'static str, String)> {
         ("entry link targets of a type", crate::entries::link_targets_sql(true)),
         ("entry link targets", crate::entries::link_targets_sql(false)),
         ("archived entries of a type", crate::entries::archived_sql()),
+        ("live link targets", crate::browse::links_sql()),
+        ("find entries", crate::browse::find_sql()),
+        ("texts linking to an entry", crate::entries::linking_texts_sql()),
         ("referrers of an entry", crate::entries::referrers_sql()),
     ]
 }

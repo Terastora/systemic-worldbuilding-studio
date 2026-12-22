@@ -1,12 +1,14 @@
 //! Read-only workspace queries for the app shell: categories, entries, one entry, timelines. Every query
 //! resolves records in the chosen timeline through `resolve`, the one place that decides visibility.
 
+use std::collections::HashMap;
+
 use rusqlite::{OptionalExtension, named_params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, Universe};
+use crate::{CoreError, Universe, links};
 
 /// An entity type with how many entries are visible in the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -28,6 +30,17 @@ pub struct EntrySummary {
     pub aliases: Vec<String>,
 }
 
+/// An entry a link points at, or could: what the link finder and hover text show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LinkTarget {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    pub type_name: String,
+    pub aliases: Vec<String>,
+}
+
 /// One entry as it stands in a timeline. `attributes` and `dates_meta` are JSON text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -43,6 +56,8 @@ pub struct Entry {
     pub attributes: String,
     pub dates_meta: String,
     pub linked_from: Vec<EntrySummary>,
+    /// The entries its text links to that are live in this timeline; any other link leads nowhere here.
+    pub links: Vec<LinkTarget>,
     pub archived: bool,
     /// Whether the timeline holds its own version (false: it shows one inherited from a parent timeline).
     pub own_version: bool,
@@ -66,6 +81,31 @@ pub(crate) const LIVE: &str =
 /// The summary columns, aliases included; the resolved subquery must be aliased `q`.
 pub(crate) const SUMMARY_COLUMNS: &str = "q.entity_id, q.name, q.summary,
     (SELECT group_concat(al.alias, char(31)) FROM entity_alias al WHERE al.entity_id = q.entity_id)";
+
+const TYPE_NAME: &str =
+    "(SELECT t.name FROM entity e JOIN entity_type t ON t.id = e.type_id WHERE e.id = q.entity_id)";
+
+const BY_IDS: &str = "x.entity_id IN (SELECT value FROM json_each(:ids))";
+
+/// The live entries among the `:ids` JSON array.
+pub(crate) fn links_sql() -> String {
+    let filter = format!("{LIVE} AND {BY_IDS}");
+    format!(
+        "SELECT {SUMMARY_COLUMNS}, {TYPE_NAME} FROM ({}) q",
+        resolved(Fact::Entity, &filter)
+    )
+}
+
+/// Entries matching the full-text query `:q`; names that start with `:text` come first.
+pub(crate) fn find_sql() -> String {
+    let filter =
+        format!("{LIVE} AND x.vid IN (SELECT rowid FROM entity_fts WHERE entity_fts MATCH :q)");
+    format!(
+        "SELECT {SUMMARY_COLUMNS}, {TYPE_NAME} FROM ({}) q
+         ORDER BY instr(lower(q.name), lower(:text)) <> 1, q.name COLLATE NOCASE LIMIT 8",
+        resolved(Fact::Entity, &filter)
+    )
+}
 
 pub(crate) fn split_aliases(joined: Option<String>) -> Vec<String> {
     joined
@@ -108,7 +148,7 @@ impl Universe {
     pub fn entry(&self, timeline: &str, id: &str) -> Result<Option<Entry>, CoreError> {
         let sql = format!(
             "SELECT x.entity_id, e.type_id, t.name, x.name, x.summary, x.body_md, x.canon_status, s.label,
-                    x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl
+                    x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl, x.timeline_id
              FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
              JOIN canon_status s ON s.key = x.canon_status",
             resolved(Fact::Entity, "x.entity_id = :id")
@@ -116,7 +156,7 @@ impl Universe {
         let entry = self
             .conn
             .query_row(&sql, named_params! {":tl": timeline, ":id": id}, |r| {
-                Ok(Entry {
+                let entry = Entry {
                     id: r.get(0)?,
                     type_id: r.get(1)?,
                     type_name: r.get(2)?,
@@ -128,16 +168,33 @@ impl Universe {
                     attributes: r.get(8)?,
                     dates_meta: r.get(9)?,
                     linked_from: Vec::new(),
+                    links: Vec::new(),
                     archived: r.get(10)?,
                     own_version: r.get(11)?,
                     aliases: Vec::new(),
                     tags: Vec::new(),
-                })
+                };
+                Ok((entry, r.get::<_, String>(12)?))
             })
             .optional()?;
-        let Some(mut entry) = entry else {
+        let Some((mut entry, stored_in)) = entry else {
             return Ok(None);
         };
+        let targets = links::targets(&entry.body_md);
+        if !targets.is_empty() {
+            let ids = serde_json::to_string(&targets).unwrap_or_default();
+            entry.links =
+                self.link_list(&links_sql(), named_params! {":tl": timeline, ":ids": ids})?;
+            if stored_in != timeline {
+                // Text inherited from a parent timeline names its links as this timeline does.
+                let (there, here) = (self.names(&stored_in, &ids)?, self.names(timeline, &ids)?);
+                let renamed = links::relabel(&entry.body_md, |id, label| {
+                    let new = here.get(id).filter(|n| !n.is_empty() && *n != label)?;
+                    (there.get(id)? == label).then(|| new.clone())
+                });
+                entry.body_md = renamed.unwrap_or(entry.body_md);
+            }
+        }
         // Only the linker's version resolved in this timeline counts: reference.source_id holds that version's vid.
         let linking = format!(
             "{LIVE} AND x.entity_id <> :id AND x.vid IN (
@@ -160,6 +217,51 @@ impl Universe {
             "SELECT t.name FROM entity_tag et JOIN tag t ON t.id = et.tag_id WHERE et.entity_id = ?1 ORDER BY t.name COLLATE NOCASE",
         )?;
         Ok(Some(entry))
+    }
+
+    /// Up to eight live entries whose name or an alias has words starting with `text`'s, best first.
+    pub fn find_entries(&self, timeline: &str, text: &str) -> Result<Vec<LinkTarget>, CoreError> {
+        // Each word is quoted, so nothing typed is read as search syntax.
+        let words: Vec<String> = text
+            .split_whitespace()
+            .filter(|w| w.contains(char::is_alphanumeric))
+            .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
+            .collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        let q = format!("{{name aliases}} : ({}*)", words.join(" "));
+        self.link_list(
+            &find_sql(),
+            named_params! {":tl": timeline, ":q": q, ":text": text.trim()},
+        )
+    }
+
+    /// The names of the entries in the `:ids` JSON array, as the timeline shows them.
+    fn names(&self, timeline: &str, ids: &str) -> Result<HashMap<String, String>, CoreError> {
+        let mut stmt = self.conn.prepare(&resolved(Fact::Entity, BY_IDS))?;
+        let rows = stmt.query_map(named_params! {":tl": timeline, ":ids": ids}, |r| {
+            Ok((r.get("entity_id")?, r.get("name")?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn link_list(
+        &self,
+        sql: &str,
+        params: &[(&str, &dyn rusqlite::ToSql)],
+    ) -> Result<Vec<LinkTarget>, CoreError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |r| {
+            Ok(LinkTarget {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                summary: r.get(2)?,
+                aliases: split_aliases(r.get(3)?),
+                type_name: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Canon first, then alternates in the order they were made.
