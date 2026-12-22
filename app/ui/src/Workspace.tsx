@@ -21,7 +21,7 @@ import {
   unusedFiles,
 } from "./api";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
-import { PictureMenu, usePicture } from "./pictures";
+import { PictureMenu, useAllPictures } from "./pictures";
 import Terrain from "./Terrain";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
@@ -476,11 +476,11 @@ function Overview({
   onOpen: (c: Category) => void;
 }) {
   // A new picture can leave an old file behind; they are the author's, so they are only counted.
-  const picture = usePicture("universe");
+  const pictures = useAllPictures();
   const [unused, setUnused] = useState<UnusedFiles | null>(null);
   useEffect(() => {
     unusedFiles().then((u) => setUnused(u ?? null)).catch(() => {});
-  }, [picture]);
+  }, [pictures]);
   const total = categories?.reduce((n, c) => n + c.count, 0) ?? 0;
   return (
     <article>

@@ -71,6 +71,20 @@ test("right_clicking_the_background_or_the_button_is_for_the_page_itself", async
   expect(screen.getByRole("menu", { name: "Picture for Vael" })).toBeTruthy();
 });
 
+test("a_second_picture_waits_until_the_first_is_saved", async () => {
+  await page();
+  let finish = () => {};
+  invoke.mockImplementation((cmd: string) => (cmd === "set_picture" ? new Promise<void>((done) => (finish = done)) : Promise.resolve({})));
+  fireEvent.click(screen.getByRole("button", { name: "Page picture" }));
+  fireEvent.click(screen.getByRole("menuitem"));
+  await pick(png());
+  fireEvent.contextMenu(screen.getByText("Background"));
+  expect(screen.queryByRole("menu")).toBeNull();
+  await act(async () => finish());
+  fireEvent.contextMenu(screen.getByText("Background"));
+  expect(screen.getByRole("menu")).toBeTruthy();
+});
+
 test("text_boxes_keep_their_own_menu", async () => {
   await page();
   expect(fireEvent.contextMenu(screen.getByLabelText("Name"))).toBe(true);

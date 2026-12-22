@@ -21,6 +21,9 @@ export const usePicture = (owner: string): string | undefined =>
     () => chosen[owner],
   );
 
+/** Changes whenever any choice does. */
+export const useAllPictures = () => useSyncExternalStore((changed) => (listeners.add(changed), () => void listeners.delete(changed)), () => chosen);
+
 type Target = { owner: string; name: string };
 
 /** Places where a right-click keeps its usual meaning (copy, paste, spelling). */
@@ -33,6 +36,8 @@ const TEXT = "input, textarea, select, .doc, .body-source, .popup, .dialog-backd
 export function PictureMenu({ page, reload, onError }: { page: Target; reload?: unknown; onError: (message: string | null) => void }) {
   const [menu, setMenu] = useState<(Target & { x: number; y: number }) | null>(null);
   const [busy, setBusy] = useState(false);
+  // Read by the right-click handler, which is set up once.
+  const saving = useRef(false);
   const pageRef = useRef(page);
   pageRef.current = page;
   const target = useRef(page);
@@ -42,11 +47,15 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
 
   const run = (action: () => Promise<unknown>) => {
     onError(null);
+    saving.current = true;
     setBusy(true);
     action()
       .then(load)
       .catch((err) => onError(errorMessage(err)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        saving.current = false;
+        setBusy(false);
+      });
   };
   useEffect(() => {
     load().catch((err) => onError(errorMessage(err)));
@@ -54,6 +63,7 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
   useEffect(() => () => show({}), []);
 
   const openAt = (at: Target, x: number, y: number) => {
+    if (saving.current) return;
     opener.current = document.activeElement as HTMLElement | null;
     setMenu({ ...at, x: Math.max(8, Math.min(x, window.innerWidth - 260)), y: Math.max(8, Math.min(y, window.innerHeight - 150)) });
   };
@@ -84,7 +94,7 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
         aria-label="Page picture"
         title="Page picture (or right-click any card or background)"
         aria-haspopup="menu"
-        disabled={busy}
+        aria-disabled={busy}
         onClick={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           openAt(page, box.left, box.bottom + 6);
@@ -112,6 +122,8 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
           aria-label={`Picture for ${menu.name}`}
           className="popup picture-menu"
           style={{ left: menu.x, top: menu.y }}
+          // WebKit doesn't focus a pressed button, so the press itself must not take the focus away.
+          onMouseDown={(e) => e.preventDefault()}
           onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setMenu(null)}
           onKeyDown={(e) => {
             if (e.key === "Escape" || e.key === "Tab") {

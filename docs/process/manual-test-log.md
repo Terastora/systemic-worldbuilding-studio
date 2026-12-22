@@ -178,3 +178,27 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 9 | U | Open a folder that is not a universe | Pass: the error shows (in T it was hidden behind the map, found by the review) |
 | 10 | U | Table button; type `@il` near the details panel; click a link | Pass: the size grid opens under its button, and the popups lie over the panel (both wrong in T, found by the review) |
 | 11 | U | Widen the window | Pass: the map is redrawn once the size settles |
+
+## 2026-12-22: pictures (issue #24, first part), Windows 11 Pro 10.0.26300
+
+**Build V** = release build just before the title fix; **build W** = release build of `31f4a53`'s content. Both were built with a different app identifier, so the test had its own settings and the real app's were untouched. A new scratch universe with 4 types and 5 entries. Driven over WebView2's debugging port with real right-clicks; the files were handed to the page's file box by the script, not picked in the Windows dialog.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | V | Right-click the start page's background; its universe card | Pass: the menu names what it is for; a 4200 × 2600 JPEG and a PNG show at once |
+| 2 | V | Open the universe | Pass: its picture is at the top of the overview |
+| 3 | V | Right-click two type cards, an entry card, and an entry page's background | Pass: about half a second each; every card and page shows its own |
+| 4 | V | Choose a text file named `fake.png` | Pass: refused with the reason; nothing changes |
+| 5 | V | Look in `assets/` after seven choices from three files | Pass: three files; the large one is stored shrunk |
+| 6 | V | A pure white picture, dark and light theme | Pass by eye: title, tabs and sidebar stay readable |
+| 7 | V | Page picture button, "Go back to the drawn map" | Pass |
+| 8 | V | (found) | "Characters" broke in the middle of the word next to two buttons. From the redesign; fixed in W |
+| 9 | W | Start the app again | Pass: both start page pictures are there |
+| 10 | W | Remove the only use of a picture, open the overview | Pass: "1 unused file" |
+| 11 | W | Duplicate the universe | Pass: the copy shows its picture |
+
+**Build X** = release build with the review fixes, before they were committed; same setup.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 12 | X | Steps 1 to 4 and 7 again, in a new universe | Pass |

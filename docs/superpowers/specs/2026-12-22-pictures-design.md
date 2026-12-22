@@ -10,7 +10,7 @@
 ## How it is stored
 - Schema v4: `asset` (one row per file) and `picture` (`universe`, `type:<id>` or `entry:<id>` → asset). Older universes are backed up and upgraded on open, as before.
 - The file goes to `assets/<first two hex digits>/<sha256>.<ext>`, once however often it is used, written under a temporary name first.
-- Rust decodes the whole file before keeping it: at most 40 MB, 16,000 pixels a side and 512 MB decoded. A picture longer than 2560 pixels is stored shrunk to that (JPEG, or PNG if it has transparency), to spare the author's disk; the original file is never touched. A smaller one is kept byte for byte.
+- Rust decodes the whole file before keeping it: at most 40 MB, 16,000 pixels a side and 512 MB decoded (shrinking a very large one briefly takes more). A picture longer than 2560 pixels is stored shrunk to that (JPEG, or PNG if it has transparency, with its colour profile), to spare the author's disk; the original file is never touched. A smaller one is kept byte for byte.
 - Replaced and removed pictures stay in `assets/`; the overview says how many files are unused and how large they are. Nothing deletes them yet.
 - The start page's picture belongs to the app, so it is kept in the app's own settings folder.
 - The page gets picture data through Tauri's own channel (`ipc:`), now allowed in the CSP. No new permission, no file access for the page, no network.

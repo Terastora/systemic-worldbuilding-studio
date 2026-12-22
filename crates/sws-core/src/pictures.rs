@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, metadata::Orientation};
+use image::{
+    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits,
+    metadata::Orientation,
+};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -42,7 +45,8 @@ fn refused(why: impl Into<String>) -> CoreError {
 }
 
 impl Picture {
-    /// Decodes the whole picture within the limits, so a damaged or hostile file is never stored.
+    /// Decodes the whole picture within the limits, so a hostile file is never stored. (A JPEG that was cut
+    /// short still opens, with its end missing, and is accepted.)
     pub fn read(filename: &str, bytes: &[u8]) -> Result<Self, CoreError> {
         if bytes.len() > MAX_FILE {
             return Err(refused("the picture is larger than 40 MB"));
@@ -68,6 +72,10 @@ impl Picture {
         };
         let mut decoder = reader.into_decoder().map_err(explain)?;
         let turned = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        // Written again with the picture, or a phone's photo loses its colours. Only an RGB profile: grey and
+        // CMYK pictures come out of the decoder as RGB.
+        let profile = decoder.icc_profile().ok().flatten();
+        let profile = profile.filter(|p| p.get(16..20) == Some(b"RGB "));
         if decoder.total_bytes() > MAX_DECODED {
             return Err(refused("the picture has too many pixels to open"));
         }
@@ -78,12 +86,20 @@ impl Picture {
             // The photo's own "this way up" note is lost when it is written again, so turn it here.
             image.apply_orientation(turned);
             let mut out = Cursor::new(Vec::new());
-            let written = if image.color().has_alpha() {
+            let pixels = image.to_rgba8();
+            let written = if pixels.pixels().any(|p| p[3] < 255) {
                 ext = "png";
-                image.write_to(&mut out, ImageFormat::Png)
+                let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
+                if let Some(p) = profile {
+                    let _ = encoder.set_icc_profile(p);
+                }
+                pixels.write_with_encoder(encoder)
             } else {
                 ext = "jpg";
-                let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88);
+                let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88);
+                if let Some(p) = profile {
+                    let _ = encoder.set_icc_profile(p);
+                }
                 image.to_rgb8().write_with_encoder(encoder)
             };
             written.map_err(|e| CoreError::Io(e.to_string()))?;
@@ -128,13 +144,23 @@ fn asset_path(universe: &Path, sha: &str, ext: &str) -> PathBuf {
 }
 
 fn picture_of(conn: &Connection, owner: &str) -> Result<Option<(String, String)>, CoreError> {
-    Ok(conn
+    let found: Option<(String, String)> = conn
         .query_row(
             "SELECT a.sha256, a.ext FROM picture p JOIN asset a USING (sha256) WHERE p.owner = ?1",
             [owner],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .optional()?)
+        .optional()?;
+    // These become a file path, and the universe may come from someone else: nothing but our own names.
+    let ours = |(sha, ext): &(String, String)| {
+        sha.len() == 64
+            && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && matches!(ext.as_str(), "png" | "jpg" | "webp" | "gif")
+    };
+    if found.as_ref().is_some_and(|f| !ours(f)) {
+        return Err(CoreError::Db("a picture's record is damaged".into()));
+    }
+    Ok(found)
 }
 
 impl Universe {
@@ -223,11 +249,14 @@ impl Universe {
                 let file = file?;
                 if file.file_type()?.is_dir() {
                     folders.push(file.path());
-                } else if !file
-                    .path()
+                    continue;
+                }
+                let path = file.path();
+                let kept = path
                     .file_stem()
-                    .is_some_and(|s| used.iter().any(|u| s == u.as_str()))
-                {
+                    .is_some_and(|s| used.iter().any(|u| s == u.as_str()));
+                // A .tmp is what a crash left of a picture being stored.
+                if !kept || path.extension().is_some_and(|e| e == "tmp") {
                     unused.count += 1;
                     unused.bytes += file.metadata()?.len() as f64;
                 }
@@ -245,7 +274,7 @@ const START: &str = "start-";
 impl Session {
     pub fn pictures(&self) -> Result<HashMap<String, String>, CoreError> {
         let mut all = HashMap::new();
-        if let Some(file) = self.start_files().pop()
+        if let Some(file) = self.start_file()
             && let Some(name) = file.file_stem().and_then(|s| s.to_str())
         {
             all.insert("start".to_owned(), name[START.len()..].to_owned());
@@ -295,7 +324,7 @@ impl Session {
     pub fn picture_file(&self, owner: &str) -> Result<PathBuf, CoreError> {
         let missing = || CoreError::NotFound(owner.to_owned());
         if owner == "start" {
-            self.start_files().pop().ok_or_else(missing)
+            self.start_file().ok_or_else(missing)
         } else if let Some(dir) = owner.strip_prefix("dir:").map(Path::new) {
             let (sha, ext) = Universe::peek_picture(dir).ok_or_else(missing)?;
             Ok(asset_path(dir, &sha, &ext))
@@ -304,6 +333,17 @@ impl Session {
         }
     }
 
+    /// The newest one: a crash while replacing it can leave the old file too.
+    fn start_file(&self) -> Option<PathBuf> {
+        let done = |f: &PathBuf| f.extension().is_none_or(|e| e != "tmp");
+        let changed = |f: &PathBuf| f.metadata().and_then(|m| m.modified()).ok();
+        self.start_files()
+            .into_iter()
+            .filter(done)
+            .max_by_key(changed)
+    }
+
+    /// Every start page file, unfinished ones too, so that replacing the picture clears them all.
     fn start_files(&self) -> Vec<PathBuf> {
         let Ok(files) = std::fs::read_dir(self.config_dir()) else {
             return vec![];
@@ -311,8 +351,9 @@ impl Session {
         files
             .filter_map(|f| f.ok().map(|f| f.path()))
             .filter(|p| {
-                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                name.starts_with(START) && !name.ends_with(".tmp")
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(START))
             })
             .collect()
     }

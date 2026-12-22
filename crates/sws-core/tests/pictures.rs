@@ -3,7 +3,9 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+use image::{
+    DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage,
+};
 use sws_core::{CoreError, NoopSink, Picture, Session, Universe};
 
 fn encode(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
@@ -153,6 +155,70 @@ fn large_pictures_are_stored_smaller_and_keep_transparency() {
         assert_eq!((kept.width(), kept.height()), size);
         assert_eq!(kept.color().has_alpha(), ext == "png");
     }
+}
+
+#[test]
+fn a_shrunk_picture_keeps_its_colours_and_an_opaque_one_never_becomes_a_png() {
+    let mut profile = vec![0u8; 128];
+    profile[16..20].copy_from_slice(b"RGB ");
+    let mut photo = Cursor::new(Vec::new());
+    let mut encoder = image::codecs::png::PngEncoder::new(&mut photo);
+    encoder.set_icc_profile(profile.clone()).unwrap();
+    RgbaImage::from_pixel(3000, 300, Rgba([9, 90, 9, 255]))
+        .write_with_encoder(encoder)
+        .unwrap();
+    let (_tmp, u, ..) = universe();
+    let photo = Picture::read("photo.png", photo.get_ref()).unwrap();
+    u.set_picture("universe", &photo).unwrap();
+    let file = u.picture_file("universe").unwrap();
+    assert_eq!(file.extension().unwrap(), "jpg");
+    let reader = image::ImageReader::open(&file).unwrap();
+    let mut kept = reader.into_decoder().unwrap();
+    assert_eq!(kept.icc_profile().unwrap(), Some(profile));
+}
+
+#[test]
+fn a_tampered_record_never_becomes_a_path_outside_the_universe() {
+    let (tmp, u, ..) = universe();
+    u.set_picture("universe", &picture(1)).unwrap();
+    let conn = rusqlite::Connection::open(tmp.path().join("universe.sqlite")).unwrap();
+    let share = format!(r"\\host\share\{}", "a".repeat(51));
+    let accents = "é".repeat(64);
+    let upper = "A".repeat(64);
+    let fine = "a".repeat(64);
+    for (sha, ext) in [
+        (&share, "png"),
+        (&accents, "png"),
+        (&upper, "png"),
+        (&fine, "/../../../secret.png"),
+    ] {
+        conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        conn.execute("UPDATE asset SET sha256 = ?1, ext = ?2", [sha, ext])
+            .unwrap();
+        conn.execute("UPDATE picture SET sha256 = ?1", [sha])
+            .unwrap();
+        assert!(matches!(u.picture_file("universe"), Err(CoreError::Db(_))));
+    }
+}
+
+#[test]
+fn what_a_crash_left_behind_is_reported_or_replaced() {
+    let (tmp, u, ..) = universe();
+    u.set_picture("universe", &picture(1)).unwrap();
+    let half = u.picture_file("universe").unwrap().with_extension("tmp");
+    std::fs::write(half, b"half").unwrap();
+    assert_eq!(u.unused_files().unwrap().count, 1);
+
+    let config = tmp.path().join("config");
+    let mut s = Session::new(config.join("recent.json"));
+    s.set_picture("start", &picture(1)).unwrap();
+    std::fs::write(config.join("start-half.tmp"), b"half").unwrap();
+    assert_eq!(
+        std::fs::read(s.picture_file("start").unwrap()).unwrap(),
+        png(1, 8, 6)
+    );
+    s.set_picture("start", &picture(2)).unwrap();
+    assert_eq!(files(&config).len(), 1);
 }
 
 #[test]
