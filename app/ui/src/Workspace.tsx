@@ -24,6 +24,7 @@ import Backups from "./Backups";
 import Export from "./Export";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
+import SearchDialog from "./Search";
 import Terrain from "./Terrain";
 import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
@@ -47,6 +48,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [expanded, setExpanded] = useState<string[]>([]);
   const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
   const [filter, setFilter] = useState("");
+  const [searching, setSearching] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>([]);
   // Browser-style history of pages visited; the current page is history[pos].
   const [history, setHistory] = useState<Tab[]>([{ id: OVERVIEW, name: "Overview" }]);
@@ -212,6 +214,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   goRef.current = go;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        // Not on top of a question that waits for an answer.
+        if (!document.querySelector("[aria-modal]")) setSearching(true);
+        return;
+      }
       if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
       e.preventDefault();
       goRef.current(e.key === "ArrowLeft" ? -1 : 1);
@@ -278,6 +286,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       [
         ...(pos > 0 ? [{ label: "Back", keys: "Alt+Left", icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
         ...(pos < history.length - 1 ? [{ label: "Forward", keys: "Alt+Right", icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
+        { label: "Search", keys: "Ctrl+Shift+F", icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
         { label: "New type", icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
       ],
       [
@@ -293,6 +302,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       <div ref={backdrop} className={`backdrop${ed.editing || active.startsWith(EDIT) ? " low" : ""}`}>
         <Terrain owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") ? 170 : 250} />
       </div>
+      {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={open} onClose={() => setSearching(false)} />}
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
@@ -310,10 +320,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </span>
-        <label className="search">
-          <Search size={15} aria-hidden="true" />
-          <input aria-label="Filter entries" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </label>
+        <button type="button" className="search" title="Search (Ctrl+Shift+F)" onClick={() => setSearching(true)}>
+          <Search size={15} aria-hidden="true" /> Search everything <kbd aria-hidden="true">Ctrl+Shift+F</kbd>
+        </button>
         <span className="spacer" />
         <label className="timeline">
           <History size={15} aria-hidden="true" />
@@ -351,6 +360,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <Plus size={14} aria-hidden="true" />
           </button>
         </div>
+        {!!categories?.length && (
+          <input className="side-filter" aria-label="Filter entries" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        )}
         {newType && (
           <form
             className="new-type"

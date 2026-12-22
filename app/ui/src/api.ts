@@ -18,13 +18,16 @@ import type { TypeInfo } from "./bindings/TypeInfo";
 import type { Entry } from "./bindings/Entry";
 import type { EntrySummary } from "./bindings/EntrySummary";
 import type { LinkTarget } from "./bindings/LinkTarget";
+import type { SearchHit } from "./bindings/SearchHit";
+import type { SearchQuery } from "./bindings/SearchQuery";
+import type { SearchResults } from "./bindings/SearchResults";
 import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, LinkTarget, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -75,6 +78,9 @@ export const listLinkTargets = (timeline: string, typeId: string | null) =>
   invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
 /** Entries to link to, by name or alias (#20). */
 export const findEntries = (timeline: string, text: string) => invoke<LinkTarget[]>("find_entries", { timeline, text });
+/** Search (#11): every word must be found, and every filter given must hold. */
+export const search = (timeline: string, query: SearchQuery) => invoke<SearchResults>("search", { timeline, query });
+export const listTags = () => invoke<string[]>("list_tags");
 export const calendarYearDays = () => invoke<number>("calendar_year_days");
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 

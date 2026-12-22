@@ -11,6 +11,7 @@ mod migrate;
 mod pictures;
 mod recent;
 mod resolve;
+mod search;
 mod session;
 mod types;
 mod universe;
@@ -24,6 +25,7 @@ pub use export::{ExportInfo, export, import};
 pub use migrate::SCHEMA_VERSION;
 pub use pictures::{Picture, UnusedFiles};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
+pub use search::{FieldFilter, SearchHit, SearchQuery, SearchResults};
 pub use session::Session;
 pub use types::{
     ChangeOp, EnumOption, FieldDef, FieldError, FieldKind, InheritedField, TypeInfo,

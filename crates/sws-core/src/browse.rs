@@ -221,12 +221,7 @@ impl Universe {
 
     /// Up to eight live entries whose name or an alias has words starting with `text`'s, best first.
     pub fn find_entries(&self, timeline: &str, text: &str) -> Result<Vec<LinkTarget>, CoreError> {
-        // Each word is quoted, so nothing typed is read as search syntax.
-        let words: Vec<String> = text
-            .split_whitespace()
-            .filter(|w| w.contains(char::is_alphanumeric))
-            .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
-            .collect();
+        let words = crate::search::quoted_words(text);
         if words.is_empty() {
             return Ok(vec![]);
         }

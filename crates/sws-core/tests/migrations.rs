@@ -360,3 +360,43 @@ fn backup_is_finished_before_upgrading_and_failure_blocks_upgrade() {
         "{names:?}"
     );
 }
+
+#[test]
+fn the_search_index_of_a_v4_universe_loses_the_link_addresses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = Universe::create(tmp.path(), "Old").unwrap();
+    let pages = u.create_type("Pages", None).unwrap().id;
+    let id = u.create_entry(&pages, "canon", "Ilse").unwrap().id;
+    drop(u);
+    let conn = db(tmp.path());
+    let body = "near [the marsh](swu://entity/x)";
+    conn.execute("UPDATE entity_version SET body_md = ?1", [body])
+        .unwrap();
+    conn.execute("UPDATE entity_fts SET body_md = ?1", [body])
+        .unwrap();
+    conn.execute(
+        "UPDATE universe_meta SET value = '4' WHERE key = 'schema_version'",
+        [],
+    )
+    .unwrap();
+    let changes = || -> i64 {
+        conn.query_row(
+            "SELECT count(*) FROM revision WHERE record_kind = 'entity_version'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let before = changes();
+    let u = Universe::open(tmp.path()).unwrap();
+    let found = |text: &str| {
+        let query = sws_core::SearchQuery {
+            text: text.into(),
+            ..Default::default()
+        };
+        u.search("canon", &query).unwrap().hits.len()
+    };
+    assert_eq!((found("entity"), found("marsh")), (0, 1));
+    assert_eq!(u.entry("canon", &id).unwrap().unwrap().body_md, body);
+    assert_eq!(changes(), before);
+}

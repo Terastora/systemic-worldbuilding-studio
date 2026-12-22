@@ -12,7 +12,8 @@ use std::time::Duration;
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
     EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, LinkTarget, Picture, SavedEntry,
-    Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
+    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
+    UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -240,6 +241,20 @@ fn find_entries(
     text: String,
 ) -> Result<Vec<LinkTarget>, CoreError> {
     session(&state).with_current(|u| u.find_entries(&timeline, &text))
+}
+
+#[tauri::command(async)]
+fn search(
+    state: State<'_, AppState>,
+    timeline: String,
+    query: SearchQuery,
+) -> Result<SearchResults, CoreError> {
+    session(&state).with_current(|u| u.search(&timeline, &query))
+}
+
+#[tauri::command(async)]
+fn list_tags(state: State<'_, AppState>) -> Result<Vec<String>, CoreError> {
+    session(&state).with_current(|u| u.tags())
 }
 
 #[tauri::command(async)]
@@ -493,6 +508,8 @@ fn main() {
             delete_entry,
             list_link_targets,
             find_entries,
+            search,
+            list_tags,
             calendar_year_days,
             list_canon_statuses,
             list_pictures,
