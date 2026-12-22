@@ -99,6 +99,9 @@ const raw: Record<string, string> = {
   "footnote definition with html": "[^1]: <b>x</b>",
   "link definition": '[salt]: swu://entity/1 "Salt"',
   "mixed task list": "- [ ] a\n- b",
+  "table row with too many cells": "| a | b |\n| --- | --- |\n| 1 | 2 | lost |",
+  "definition inside a quote": "> See [salt].\n>\n> [salt]: swu://entity/1",
+  "definition inside a list": "- a\n\n  [x]: https://example.org",
   comment: "<!-- note\n\nstill -->",
 };
 for (const [name, text] of Object.entries(raw)) {

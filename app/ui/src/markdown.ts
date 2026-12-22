@@ -275,11 +275,25 @@ export function converter(schema: Schema) {
     return same(parse(escaped, references), doc) ? escaped : out;
   };
 
+  /**
+   * Text the Markdown parser reads and drops without a trace: link definitions inside a quote or list, and
+   * table cells beyond the header's columns.
+   */
+  const drops = (src: string, block: Node): boolean => {
+    const env: NonNullable<Parameters<typeof md.parse>[1]> = {};
+    md.parse(src, env);
+    if (Object.keys(env.references ?? {}).length) return true;
+    let table = false;
+    block.descendants((n) => void (table ||= n.type.name === "tableRow"));
+    const words = (text: string) => md.utils.unescapeAll(text).replace(/[^\p{L}\p{N}]/gu, "");
+    return table && words(src) !== words(write(block));
+  };
+
   /** The editor's form of one block's source, or a raw block if it can't say exactly the same. */
   const read = (src: string, references: object): Node => {
     try {
       const doc = parse(src, references);
-      if (doc.childCount === 1 && doc.child(0).content.size + +doc.child(0).isAtom > 0 && same(parse(write(doc.child(0), references), references), doc)) {
+      if (doc.childCount === 1 && doc.child(0).content.size + +doc.child(0).isAtom > 0 && same(parse(write(doc.child(0), references), references), doc) && !drops(src, doc.child(0))) {
         doc.check();
         return doc.child(0);
       }
