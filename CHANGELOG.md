@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 
 ## [Unreleased]
 
+### Added (M2)
+
+- Relationships, the part without screens (#21): kinds of relationship with their own words, rules and fields; relationships with dates, a status and notes in every timeline; circles refused where a kind forbids them; undo. Opening a universe upgrades it to schema version 6 (a backup is made first); exports are now format 2, and older ones still load. Design: `docs/superpowers/specs/2026-12-23-relationships-design.md`.
+
 ### Added (M1)
 
 - Test worlds (#18): seven small universes with little in common (a medieval dynasty, an interstellar state, an alternate history, nomads without a state, a company that is the state, a dream without planets, and contradictory notes), read in the way an export is. They are test data only: none is in the app.

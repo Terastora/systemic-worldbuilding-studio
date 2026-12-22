@@ -1,7 +1,7 @@
 //! Read-only workspace queries for the app shell: categories, entries, one entry, timelines. Every query
 //! resolves records in the chosen timeline through `resolve`, the one place that decides visibility.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, named_params};
 use serde::{Deserialize, Serialize};
@@ -85,7 +85,7 @@ pub(crate) const SUMMARY_COLUMNS: &str = "q.entity_id, q.name, q.summary,
 const TYPE_NAME: &str =
     "(SELECT t.name FROM entity e JOIN entity_type t ON t.id = e.type_id WHERE e.id = q.entity_id)";
 
-const BY_IDS: &str = "x.entity_id IN (SELECT value FROM json_each(:ids))";
+pub(crate) const BY_IDS: &str = "x.entity_id IN (SELECT value FROM json_each(:ids))";
 
 /// The live entries among the `:ids` JSON array.
 pub(crate) fn links_sql() -> String {
@@ -96,10 +96,19 @@ pub(crate) fn links_sql() -> String {
     )
 }
 
-/// Entries matching the full-text query `:q`; names that start with `:text` come first.
-pub(crate) fn find_sql() -> String {
-    let filter =
-        format!("{LIVE} AND x.vid IN (SELECT rowid FROM entity_fts WHERE entity_fts MATCH :q)");
+/// Entries matching the full-text query `:q`; names that start with `:text` come first. With `typed`, only
+/// types in the `:types` JSON array.
+pub(crate) fn find_sql(typed: bool) -> String {
+    let of_type = match typed {
+        true => {
+            " AND EXISTS (SELECT 1 FROM entity e WHERE e.id = x.entity_id
+                          AND e.type_id IN (SELECT value FROM json_each(:types)))"
+        }
+        false => "",
+    };
+    let filter = format!(
+        "{LIVE} AND x.vid IN (SELECT rowid FROM entity_fts WHERE entity_fts MATCH :q){of_type}"
+    );
     format!(
         "SELECT {SUMMARY_COLUMNS}, {TYPE_NAME} FROM ({}) q
          ORDER BY instr(lower(q.name), lower(:text)) <> 1, q.name COLLATE NOCASE LIMIT 8",
@@ -219,21 +228,39 @@ impl Universe {
         Ok(Some(entry))
     }
 
-    /// Up to eight live entries whose name or an alias has words starting with `text`'s, best first.
-    pub fn find_entries(&self, timeline: &str, text: &str) -> Result<Vec<LinkTarget>, CoreError> {
+    /// Up to eight live entries whose name or an alias has words starting with `text`'s, best first. With
+    /// `types`, only entries of those types and their child types; an empty list allows every type.
+    pub fn find_entries(
+        &self,
+        timeline: &str,
+        text: &str,
+        types: &[String],
+    ) -> Result<Vec<LinkTarget>, CoreError> {
         let words = crate::search::quoted_words(text);
         if words.is_empty() {
             return Ok(vec![]);
         }
         let q = format!("{{name aliases}} : ({}*)", words.join(" "));
-        self.link_list(
-            &find_sql(),
-            named_params! {":tl": timeline, ":q": q, ":text": text.trim()},
-        )
+        let text = text.trim();
+        if types.is_empty() {
+            let of = named_params! {":tl": timeline, ":q": q, ":text": text};
+            return self.link_list(&find_sql(false), of);
+        }
+        let mut family = HashSet::new();
+        for t in types {
+            family.extend(self.subtree(t)?);
+        }
+        let family = serde_json::json!(family).to_string();
+        let of = named_params! {":tl": timeline, ":q": q, ":text": text, ":types": family};
+        self.link_list(&find_sql(true), of)
     }
 
     /// The names of the entries in the `:ids` JSON array, as the timeline shows them.
-    fn names(&self, timeline: &str, ids: &str) -> Result<HashMap<String, String>, CoreError> {
+    pub(crate) fn names(
+        &self,
+        timeline: &str,
+        ids: &str,
+    ) -> Result<HashMap<String, String>, CoreError> {
         let mut stmt = self.conn.prepare(&resolved(Fact::Entity, BY_IDS))?;
         let rows = stmt.query_map(named_params! {":tl": timeline, ":ids": ids}, |r| {
             Ok((r.get("entity_id")?, r.get("name")?))

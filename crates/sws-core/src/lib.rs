@@ -11,6 +11,7 @@ mod links;
 mod migrate;
 mod pictures;
 mod recent;
+mod relationships;
 mod resolve;
 mod search;
 mod session;
@@ -28,6 +29,10 @@ pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
 pub use pictures::{Picture, UnusedFiles};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
+pub use relationships::{
+    Related, RelatedEntry, RelatedPair, RelationshipPatch, RelationshipType, Wording, Words,
+    WordsByField,
+};
 /// For benches/scale.rs, until the relationship services (M2) ask these questions themselves.
 #[doc(hidden)]
 pub use resolve::{Fact, resolved};

@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 1
+      "const": 2
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -175,6 +175,27 @@
           },
           "metadata_schema_json": {
             "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "wording": {
+            "type": "object",
+            "description": "Other words for a relationship that has an end, and by a choice field of the entry whose page it is on. May be empty."
+          },
+          "max_sources": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many sources one target may have at one moment; null is any number."
+          },
+          "max_targets": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many targets one source may have at one moment; null is any number."
           }
         },
         "required": [
@@ -188,7 +209,11 @@
           "target_must_exist",
           "allowed_source_types",
           "allowed_target_types",
-          "metadata_schema_json"
+          "metadata_schema_json",
+          "name",
+          "wording",
+          "max_sources",
+          "max_targets"
         ],
         "additionalProperties": false
       }
@@ -468,6 +493,13 @@
           "tombstone": {
             "type": "boolean",
             "description": "True: the record does not exist in this timeline."
+          },
+          "status": {
+            "type": "string",
+            "description": "A few words by the author, such as secret or annulled."
+          },
+          "notes": {
+            "type": "string"
           }
         },
         "required": [
@@ -487,7 +519,9 @@
           "perspective_id",
           "source_ref",
           "metadata",
-          "tombstone"
+          "tombstone",
+          "status",
+          "notes"
         ],
         "additionalProperties": false
       }

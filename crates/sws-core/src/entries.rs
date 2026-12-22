@@ -41,6 +41,9 @@ pub struct EntryPatch {
 pub struct SavedEntry {
     pub entry: Entry,
     pub problems: Vec<FieldError>,
+    /// Whether an undo put relationships back. They aren't part of `entry`, which may be the same as before.
+    #[serde(default)]
+    pub relationships_changed: bool,
 }
 
 /// Something that still points at an entry, so it can't be deleted.
@@ -66,11 +69,14 @@ pub struct DeleteOutcome {
     pub referrers: Vec<Referrer>,
 }
 
-fn refused(msg: impl Into<String>) -> CoreError {
+pub(crate) fn refused(msg: impl Into<String>) -> CoreError {
     CoreError::Refused(msg.into())
 }
 
-fn json_object(text: &str, what: &str) -> Result<serde_json::Map<String, Value>, CoreError> {
+pub(crate) fn json_object(
+    text: &str,
+    what: &str,
+) -> Result<serde_json::Map<String, Value>, CoreError> {
     match serde_json::from_str(text) {
         Ok(Value::Object(m)) => Ok(m),
         _ => Err(refused(format!("{what} must be a JSON object"))),
@@ -133,8 +139,8 @@ pub(crate) fn referrers_sql() -> String {
            SELECT r.source_kind || ' ' || r.source_id, r.kind FROM reference r
            WHERE r.target_id = :id AND +r.source_kind <> 'entity_version'
            UNION ALL
-           SELECT CASE WHEN rel.source_id = :id THEN rel.target_id ELSE rel.source_id END,
-                  'relationship ' || (SELECT rt.forward_label FROM relationship_type rt WHERE rt.id = rel.type_id)
+           SELECT rel.target_id,
+                  'relationship ' || (SELECT rt.inverse_label FROM relationship_type rt WHERE rt.id = rel.type_id)
            FROM relationship rel
            WHERE rel.source_id = :id AND rel.target_id <> :id
            UNION ALL
@@ -409,6 +415,16 @@ impl Universe {
             }
         }
 
+        self.saved_entry(timeline, id, problems)
+    }
+
+    /// The entry with what breaks its type's rules, after what saving it found.
+    pub(crate) fn saved_entry(
+        &self,
+        timeline: &str,
+        id: &str,
+        mut problems: Vec<FieldError>,
+    ) -> Result<SavedEntry, CoreError> {
         let entry = self
             .entry(timeline, id)?
             .ok_or_else(|| CoreError::NotFound(format!("entry {id}")))?;
@@ -421,8 +437,13 @@ impl Universe {
                 },
             );
         }
-        problems.extend(self.validate_attributes(&type_id, &Value::Object(stored))?);
-        Ok(SavedEntry { entry, problems })
+        let stored = json_object(&entry.attributes, "attributes")?;
+        problems.extend(self.validate_attributes(&entry.type_id, &Value::Object(stored))?);
+        Ok(SavedEntry {
+            entry,
+            problems,
+            relationships_changed: false,
+        })
     }
 
     /// Aliases belong to the entry in every timeline.

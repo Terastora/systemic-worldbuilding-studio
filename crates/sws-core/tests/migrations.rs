@@ -402,6 +402,228 @@ fn the_search_index_of_a_v4_universe_is_made_anew() {
     assert_eq!(one(indexed), format!("{expected}!"));
 }
 
+/// A version 5 universe with something in every table, and changes and deletions in its history.
+fn make_v5(dir: &Path) {
+    make_v1(dir);
+    let conn = db(dir);
+    for sql in [
+        include_str!("../migrations/0002_core_schema.sql"),
+        include_str!("../migrations/0003_referrer_indexes.sql"),
+        include_str!("../migrations/0004_pictures.sql"),
+        include_str!("../migrations/0005_search.sql"),
+    ] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.execute_batch(
+        r#"UPDATE universe_meta SET value = '5' WHERE key = 'schema_version';
+        INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 500);
+        INSERT INTO canon_status(key, label) VALUES ('rumour', 'Rumour');
+        INSERT INTO entity_type(id, key, name) VALUES ('p', 'people', 'People');
+        INSERT INTO entity(id, type_id) VALUES ('a', 'p'), ('b', 'p'), ('gone', 'p');
+        INSERT INTO entity_version(entity_id, timeline_id, name, body_md) VALUES ('a', 'canon', 'Ada', 'Text'),
+          ('b', 'canon', 'Bo', ''), ('a', 'alt', 'Ada of Alt', ''), ('gone', 'canon', 'Gone', '');
+        DELETE FROM entity WHERE id = 'gone';
+        INSERT INTO entity_alias(entity_id, alias) VALUES ('a', 'Adda');
+        INSERT INTO tag(id, name) VALUES ('t', 'coast');
+        INSERT INTO entity_tag(entity_id, tag_id) VALUES ('a', 't');
+        INSERT INTO relationship_type(id, key, forward_label, inverse_label, directed, acyclic, source_must_exist,
+            target_must_exist, allowed_source_types, allowed_target_types, metadata_schema_json) VALUES
+          ('k1', 'taught', 'taught', 'learned from', 1, 1, 1, 0, '["p"]', '["p"]',
+            '{"fields": [{"id": "f", "key": "hours", "label": "Hours", "kind": "number"}]}'),
+          ('k2', 'married', 'married to', 'married to', 0, 0, 0, 1, '[]', '[]', '{}'),
+          ('k3', 'unused', 'x', 'y', 1, 0, 0, 0, '[]', '[]', '{}');
+        DELETE FROM relationship_type WHERE id = 'k3';
+        INSERT INTO relationship(vid, lineage_id, timeline_id, type_id, source_id, target_id, valid_from_lo, valid_from_hi,
+            valid_to_lo, valid_to_hi, dates_meta, strength, canon_status, perspective_id, source_ref, metadata, tombstone)
+          VALUES (7, 'l1', 'canon', 'k1', 'a', 'b', -3, 4, 9007199254740993, 9223372036854775807,
+              '{"from": {"entered": "between"}}', 0.1, 'rumour', NULL, 'Leaf "2"', '{"hours": 1.10,  "x": [null]}', 0),
+            (9, 'l1', 'alt', 'k1', 'a', 'b', -9223372036854775808, -9223372036854775808, 5, 6, '{}', NULL, 'draft', 'b',
+              NULL, '{}', 1);
+        INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id) VALUES
+          ('l2', 'canon', 'k2', 'b', 'b'), ('l3', 'canon', 'k2', 'a', 'b');
+        UPDATE relationship SET strength = 3 WHERE lineage_id = 'l2';
+        DELETE FROM relationship WHERE lineage_id = 'l3';
+        INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value) VALUES ('s', 'canon', 'a', 'eyes', '"blue"');
+        INSERT INTO validation_issue VALUES ('f1', 'r', 'canon', 'info', '["a"]', 'open', '');
+        INSERT INTO reference VALUES ('entity_version', '1', 'b', 'body_link', '');
+        INSERT INTO asset VALUES (printf('%064d', 1), 'png', 'x.png', 1, 1, 1);
+        INSERT INTO picture VALUES ('universe', printf('%064d', 1));"#,
+    )
+    .unwrap();
+}
+
+/// Every row of every table as column = value, but for `skip`.
+fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
+    let mut all = vec![];
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'entity_fts_%' ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    for table in tables {
+        let mut query = conn
+            .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+            .unwrap();
+        let columns: Vec<String> = query.column_names().map(String::from).collect();
+        let mut rows = query.query([]).unwrap();
+        let mut count = 0;
+        while let Some(row) = rows.next().unwrap() {
+            let mut line = table.clone();
+            for (i, column) in columns.iter().enumerate() {
+                if !skip.contains(&format!("{table}.{column}").as_str()) {
+                    line += &format!(" {column}={:?}", row.get_ref(i).unwrap());
+                }
+            }
+            all.push(line);
+            count += 1;
+        }
+        assert!(count > 0, "this test needs a row in {table}");
+    }
+    all
+}
+
+const NEW_IN_6: [&str; 6] = [
+    "relationship_type.name",
+    "relationship_type.wording",
+    "relationship_type.max_sources",
+    "relationship_type.max_targets",
+    "relationship.status",
+    "relationship.notes",
+];
+
+#[test]
+fn a_full_v5_universe_keeps_every_row_and_its_whole_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v5(tmp.path());
+    let before = all_rows(&db(tmp.path()), &[]);
+    let log = |conn: &Connection| count(conn, "SELECT max(seq) FROM revision");
+    let last = log(&db(tmp.path()));
+    let u = Universe::open(tmp.path()).unwrap();
+    assert_eq!(u.info().schema_version, SCHEMA_VERSION);
+    drop(u);
+    let conn = db(tmp.path());
+    // Only the version number changed, and only that was logged.
+    let is_version = |line: &&String| {
+        line.starts_with("universe_meta")
+            && line.contains(&format!(
+                "{:?}",
+                rusqlite::types::ValueRef::Text(b"schema_version")
+            ))
+    };
+    let old: Vec<&String> = before.iter().filter(|l| !is_version(l)).collect();
+    let after = all_rows(&conn, &NEW_IN_6);
+    let new_log = |l: &&String| {
+        l.starts_with("revision")
+            && (last + 1..=last + 9).any(|n| l.contains(&format!(" seq=Integer({n}) ")))
+    };
+    let added: Vec<&String> = after.iter().filter(new_log).collect();
+    assert_eq!(added.len(), 1, "{added:#?}");
+    let now: Vec<&String> = after
+        .iter()
+        .filter(|l| !is_version(l) && !new_log(l))
+        .collect();
+    let sequence = |l: &&&String| !l.starts_with("sqlite_sequence");
+    assert_eq!(
+        now.iter().filter(sequence).collect::<Vec<_>>(),
+        old.iter().filter(sequence).collect::<Vec<_>>()
+    );
+    // What is new has its defaults.
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM relationship_type WHERE name = forward_label AND wording = '{}'
+                      AND max_sources IS NULL AND max_targets IS NULL"
+        ),
+        2
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM relationship WHERE status = '' AND notes = ''"
+        ),
+        3
+    );
+    let whole: String = conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(whole, "ok");
+    assert!(
+        conn.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .unwrap()
+            .is_none()
+    );
+
+    // The backup is the version 5 universe, whole.
+    let backup = std::fs::read_dir(tmp.path().join("backups"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(all_rows(&Connection::open(backup).unwrap(), &[]), before);
+
+    // The log goes on, with the new columns: changing, not changing, deleting.
+    let last = log(&conn);
+    conn.execute_batch(
+        "UPDATE relationship SET notes = 'n', status = 's' WHERE vid = 7;
+         UPDATE relationship SET notes = 'n' WHERE vid = 7;
+         UPDATE relationship_type SET wording = '{\"forward_past\": \"was\"}', max_sources = 2 WHERE id = 'k1';
+         DELETE FROM relationship WHERE vid = 7;",
+    )
+    .unwrap();
+    let states: Vec<String> = conn
+        .prepare("SELECT op || state FROM revision WHERE seq > ?1 ORDER BY seq")
+        .unwrap()
+        .query_map([last], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(states.len(), 3, "{states:#?}");
+    assert!(states[0].starts_with("update") && states[0].contains(r#""status":"s","notes":"n""#));
+    assert!(
+        states[1].contains(r#""wording":{"forward_past":"was"},"max_sources":2"#),
+        "{}",
+        states[1]
+    );
+    assert!(states[2].starts_with("delete") && states[2].contains("9007199254740993"));
+    // The app reads what was there before.
+    let u = Universe::open(tmp.path()).unwrap();
+    let kept = u.relationships("canon", "b").unwrap();
+    assert_eq!(kept[0].phrase, "married to");
+    assert_eq!(
+        sws_core::validate(tmp.path()).unwrap().damage.len(),
+        1,
+        "only the made-up picture has no file"
+    );
+}
+
+#[test]
+fn an_upgrade_to_6_that_fails_halfway_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v5(tmp.path());
+    // The migration's last statement fails.
+    db(tmp.path())
+        .execute_batch("CREATE INDEX rel_type_idx ON relationship(type_id)")
+        .unwrap();
+    let all = |conn: &Connection| {
+        let sql =
+            "SELECT group_concat(sql, char(10)) FROM (SELECT sql FROM sqlite_schema ORDER BY name)";
+        (
+            all_rows(conn, &[]),
+            conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap(),
+        )
+    };
+    let before = all(&db(tmp.path()));
+    assert!(Universe::open(tmp.path()).is_err());
+    assert_eq!(all(&db(tmp.path())), before);
+}
+
 #[test]
 fn an_article_with_thousands_of_links_is_saved_quickly() {
     let tmp = tempfile::tempdir().unwrap();

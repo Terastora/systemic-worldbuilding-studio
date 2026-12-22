@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::relationships::comparable;
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, EntryPatch, FieldDef, SavedEntry, Universe};
 
@@ -68,6 +69,8 @@ struct State {
     aliases: BTreeSet<String>,
     tags: BTreeSet<String>,
     archived: bool,
+    /// The relationship the last row was about, if it was about one, and how it left it.
+    relationship: Option<(String, Option<Map<String, Value>>)>,
 }
 
 impl State {
@@ -85,7 +88,8 @@ impl State {
 }
 
 /// The log rows of entity `:id` and its version `:vid`, from the index alone. Names and tags are keyed
-/// `["<entity>","<name or tag>"]`: those from `:from` to `:to`.
+/// `["<entity>","<name or tag>"]`: those from `:from` to `:to`. Of its relationships, those of timeline `:tl`
+/// itself: what a branch only inherits can't be undone there.
 pub(crate) const ROWS_SQL: &str = "
     SELECT seq, record_kind FROM revision WHERE record_kind = 'entity_version' AND record_key = :vid
     UNION ALL
@@ -96,6 +100,13 @@ pub(crate) const ROWS_SQL: &str = "
     UNION ALL
     SELECT seq, record_kind FROM revision
       WHERE record_kind = 'entity_tag' AND record_key >= :from AND record_key < :to
+    UNION ALL
+    SELECT seq, record_kind FROM revision
+      WHERE record_kind = 'relationship' AND state ->> 'source_id' = :id AND state ->> 'timeline_id' = :tl
+    UNION ALL
+    SELECT seq, record_kind FROM revision
+      WHERE record_kind = 'relationship' AND state ->> 'target_id' = :id AND state ->> 'source_id' <> :id
+        AND state ->> 'timeline_id' = :tl
     ORDER BY 1";
 
 /// Rows before number `:first` that a later one, also before it, replaces. Old field keys are read with the
@@ -119,11 +130,19 @@ impl Universe {
         let inherited = info.inherited.iter().map(|i| &i.field);
         let fields: Vec<&FieldDef> = inherited.chain(&info.fields).collect();
         let (mut saved, mut now) = (State::default(), State::default());
+        // Every relationship as it is now, and those touched since the last save as they were at it.
+        let (mut related, mut touched) = (HashMap::new(), HashMap::new());
+        let differs = |related: &HashMap<_, _>, touched: &HashMap<String, Option<_>>| {
+            touched
+                .iter()
+                .any(|(id, was)| related.get(id) != was.as_ref())
+        };
         let mut out: Vec<Revision> = Vec::new();
         // The row being looked at waits for the next one: only a pause ends a save.
         let mut waiting: Option<(i64, String, f64)> = None;
         for row in &rows {
             let before = now.clone();
+            let linked = differs(&related, &touched);
             let (at, seconds) = self.apply(&mut now, row, id)?;
             if let Some((seq, changed_at, last)) = waiting.take()
                 && (seconds - last).abs() >= ONE_SAVE
@@ -135,7 +154,7 @@ impl Universe {
                     .keys()
                     .any(|k| k.starts_with("__sws_rename"));
                 if !halfway {
-                    let changes = changes(&saved, &before, &fields, &home);
+                    let changes = changes(&saved, &before, &fields, &home, linked);
                     if !changes.is_empty() {
                         out.push(Revision {
                             seq,
@@ -144,12 +163,21 @@ impl Universe {
                         });
                     }
                     saved = before;
+                    touched.clear();
                 }
+            }
+            if let Some((id, state)) = now.relationship.take() {
+                let was = match state {
+                    Some(state) => related.insert(id.clone(), state),
+                    None => related.remove(&id),
+                };
+                touched.entry(id).or_insert(was);
             }
             waiting = Some((row.seq, at, seconds));
         }
         if let Some((seq, changed_at, _)) = waiting {
-            let changes = changes(&saved, &now, &fields, &home);
+            let linked = differs(&related, &touched);
+            let changes = changes(&saved, &now, &fields, &home, linked);
             if !changes.is_empty() {
                 out.push(Revision {
                     seq,
@@ -177,6 +205,7 @@ impl Universe {
             .map(|r| r.seq)
             .max();
         rows.retain(|r| r.kind != "entity_version" || Some(r.seq) == last);
+        rows.retain(|r| r.kind != "relationship");
         let mut state = State::default();
         for row in &rows {
             self.apply(&mut state, row, id)?;
@@ -216,7 +245,9 @@ impl Universe {
     }
 
     /// Puts back the state the save `seq` left, as a new change in this timeline. With `archiving` (undo), the
-    /// entry also goes into or out of the archive as it was then.
+    /// entry also goes into or out of the archive as it was then, and this timeline's relationships of it are
+    /// put back: both belong to more than this page. Only what differs is written, so that a timeline that
+    /// inherits the entry gets no version of its own when just a relationship changed.
     pub fn restore_revision(
         &self,
         timeline: &str,
@@ -225,19 +256,49 @@ impl Universe {
         archiving: bool,
     ) -> Result<SavedEntry, CoreError> {
         let tx = self.conn.unchecked_transaction()?;
-        let past = self.past_entry(timeline, id, seq)?;
+        let mut past = self.past_entry(timeline, id, seq)?;
+        let last = self.log_of(timeline, id)?.0.last().map_or(seq, |r| r.seq);
+        let now = self.past_entry(timeline, id, last)?;
         let known = self
             .canon_statuses()?
             .iter()
             .any(|s| s.key == past.canon_status);
+        if !known {
+            past.canon_status.clone_from(&now.canon_status);
+        }
+        let mut relationships_changed = false;
         if archiving {
             match past.archived {
                 true => self.archive_entry(id)?,
                 false => self.restore_entry(id)?,
             }
+            let logged = || -> Result<i64, CoreError> {
+                let sql = "SELECT max(seq) FROM revision";
+                Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+            };
+            let before = logged()?;
+            self.restore_relationships(timeline, id, seq)?;
+            relationships_changed = logged()? > before;
         }
-        self.write_aliases(id, &past.aliases)?;
-        self.write_tags(id, &past.tags)?;
+        if past.aliases != now.aliases {
+            self.write_aliases(id, &past.aliases)?;
+        }
+        if past.tags != now.tags {
+            self.write_tags(id, &past.tags)?;
+        }
+        let text = |e: &PastEntry| {
+            let parts = [&e.name, &e.summary, &e.body_md, &e.canon_status];
+            let json = [&e.attributes, &e.dates_meta];
+            (parts.map(String::clone), json.map(String::clone))
+        };
+        if text(&past) == text(&now) {
+            let saved = self.saved_entry(timeline, id, vec![])?;
+            tx.commit()?;
+            return Ok(SavedEntry {
+                relationships_changed,
+                ..saved
+            });
+        }
         let saved = self.write_entry(
             timeline,
             id,
@@ -246,12 +307,15 @@ impl Universe {
                 summary: Some(past.summary),
                 body_md: Some(past.body_md),
                 attributes: Some(past.attributes),
-                canon_status: known.then_some(past.canon_status),
+                canon_status: Some(past.canon_status),
                 dates_meta: Some(past.dates_meta),
             },
         )?;
         tx.commit()?;
-        Ok(saved)
+        Ok(SavedEntry {
+            relationships_changed,
+            ..saved
+        })
     }
 
     /// The log rows of the version the timeline shows, the entry's type and the timeline it was made in.
@@ -271,11 +335,56 @@ impl Universe {
         let mut stmt = self.conn.prepare(ROWS_SQL)?;
         let rows = stmt.query_map(
             named_params! {
-                ":vid": vid.to_string(), ":id": id, ":from": format!("[{key},"), ":to": format!("[{key}-"),
+                ":vid": vid.to_string(), ":id": id, ":tl": timeline, ":from": format!("[{key},"), ":to": format!("[{key}-"),
             },
             |r| Ok(Logged { seq: r.get(0)?, kind: r.get(1)? }),
         )?;
-        Ok((rows.collect::<Result<_, _>>()?, type_id, home))
+        let mut rows: Vec<Logged> = rows.collect::<Result<_, _>>()?;
+        self.add_inherited(&mut rows, vid, id)?;
+        Ok((rows, type_id, home))
+    }
+
+    /// A relationship may have changed here before the entry got this version of its own. The page showed the
+    /// version from above then, so its rows of that time stand in: the last one before, and those in between.
+    fn add_inherited(&self, rows: &mut Vec<Logged>, vid: i64, id: &str) -> Result<(), CoreError> {
+        let first = rows.iter().find(|r| r.kind == "relationship");
+        let Some(first) = first.map(|r| r.seq) else {
+            return Ok(());
+        };
+        let made: Option<i64> = self.conn.query_row(
+            "SELECT max(seq) FROM revision WHERE record_kind = 'entity_version' AND record_key = ?1
+               AND op = 'insert' AND state ->> 'entity_id' = ?2",
+            params![vid.to_string(), id],
+            |r| r.get(0),
+        )?;
+        let Some(made) = made.filter(|made| first < *made) else {
+            return Ok(());
+        };
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE up(id, depth) AS (
+               SELECT t.parent_id, 1 FROM timeline t JOIN entity_version v ON v.timeline_id = t.id WHERE v.vid = ?1
+               UNION ALL
+               SELECT t.parent_id, up.depth + 1 FROM timeline t JOIN up ON t.id = up.id WHERE up.depth < 64)
+             SELECT seq, record_kind FROM revision
+             WHERE record_kind = 'entity_version' AND state ->> 'entity_id' = ?2 AND seq < ?3
+               AND record_key = (SELECT CAST(v.vid AS TEXT) FROM entity_version v JOIN up ON v.timeline_id = up.id
+                                 WHERE v.entity_id = ?2 ORDER BY up.depth LIMIT 1)
+             ORDER BY seq",
+        )?;
+        let above: Vec<Logged> = stmt
+            .query_map(params![vid, id, made], |r| {
+                Ok(Logged {
+                    seq: r.get(0)?,
+                    kind: r.get(1)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let last = above.iter().map(|r| r.seq).filter(|seq| *seq < first).max();
+        // The number of this version may have been another's before.
+        rows.retain(|r| r.kind != "entity_version" || r.seq >= made);
+        rows.extend(above.into_iter().filter(|r| Some(r.seq) >= last));
+        rows.sort_by_key(|r| r.seq);
+        Ok(())
     }
 
     /// Adds one row to the state; returns when it was written, as text and in seconds.
@@ -306,6 +415,10 @@ impl Universe {
                         _ => set.insert(value),
                     };
                 }
+            }
+            "relationship" => {
+                let id = take("lineage_id").unwrap_or_default();
+                state.relationship = Some((id, (op != "delete").then(|| comparable(logged))));
             }
             // The number of a deleted version may have been given to another entry's since.
             _ if take("entity_id").as_deref() != Some(id) => {}
@@ -491,7 +604,13 @@ impl Universe {
 }
 
 /// What differs between two states, in words; empty if nothing the author sees does.
-fn changes(old: &State, new: &State, fields: &[&FieldDef], home: &str) -> Vec<String> {
+fn changes(
+    old: &State,
+    new: &State,
+    fields: &[&FieldDef],
+    home: &str,
+    relationships: bool,
+) -> Vec<String> {
     if new.version.is_none() {
         return vec![];
     }
@@ -528,6 +647,9 @@ fn changes(old: &State, new: &State, fields: &[&FieldDef], home: &str) -> Vec<St
     }
     if old.tags != new.tags {
         out.push("Tags".into());
+    }
+    if relationships {
+        out.push("Relationships".into());
     }
     match (old.archived, new.archived) {
         (false, true) => out.push("Archived".into()),

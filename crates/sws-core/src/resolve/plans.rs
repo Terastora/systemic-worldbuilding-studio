@@ -60,6 +60,7 @@ fn plan(conn: &Connection, sql: &str) -> Vec<String> {
         (":tag", "coast"),
         (":status", "canon"),
         (":key", "title"),
+        (":kind", "knows"),
     ] {
         if let Some(i) = stmt.parameter_index(name).unwrap() {
             stmt.raw_bind_parameter(i, value).unwrap();
@@ -156,11 +157,15 @@ fn core_queries_use_indexes_at_scale() {
     fixture(&u.conn);
     for (name, sql) in queries() {
         let lines = plan(&u.conn, &sql);
-        // Listing every link target is a whole-timeline read by design (see the shortcut in link_targets).
-        let bad = violations(
-            &lines,
-            name == "whole timeline" || name == "entry link targets",
-        );
+        // Listing every link target is a whole-timeline read by design (see the shortcut in link_targets), and
+        // here every relationship is of the one kind.
+        let whole_table = [
+            "whole timeline",
+            "entry link targets",
+            "relationships of a kind",
+            "some relationships of a kind",
+        ];
+        let bad = violations(&lines, whole_table.contains(&name));
         assert!(bad.is_empty(), "{name}: {bad:?}\nfull plan: {lines:#?}");
     }
     // The guard itself: without the covering source index, the same query must be flagged.
@@ -193,8 +198,18 @@ fn queries() -> Vec<(&'static str, String)> {
             ),
         ),
         ("relationships by source", resolved(Fact::Relationship, "x.source_id = :id")),
+        ("relationships of a visible entry", super::resolved_from("source_id", "x.source_id = :id")),
         ("relationships by target", resolved(Fact::Relationship, "x.target_id = :id")),
         ("assertions by entity and field", resolved(Fact::Assertion, "x.entity_id = :id AND x.field_key = :f")),
+        ("relationships of a kind at the ends of some", crate::relationships::of_kind_among_sql("target_id", true)),
+        ("the same, whatever the other ends", crate::relationships::of_kind_among_sql("source_id", false)),
+        ("some relationships of a kind", crate::relationships::some_of_kind_sql()),
+        ("a step along a kind", crate::relationships::step_sql("source_id", "target_id")),
+        ("a step back along a kind", crate::relationships::step_sql("target_id", "source_id")),
+        ("one relationship", resolved(Fact::Relationship, "x.lineage_id = :id")),
+        ("relationships of a kind", resolved(Fact::Relationship, "x.type_id = :kind")),
+        ("relationships taken out here", crate::relationships::REMOVED_SQL.into()),
+        ("history of an entry's relationships", crate::relationships::LOG_SQL.into()),
         ("backlinks", "SELECT source_kind, source_id FROM reference WHERE target_id = :id".into()),
         (
             "history of a record",
@@ -207,7 +222,8 @@ fn queries() -> Vec<(&'static str, String)> {
         ("entry link targets", crate::entries::link_targets_sql(false)),
         ("archived entries of a type", crate::entries::archived_sql()),
         ("live link targets", crate::browse::links_sql()),
-        ("find entries", crate::browse::find_sql()),
+        ("find entries", crate::browse::find_sql(false)),
+        ("find entries of some types", crate::browse::find_sql(true)),
         ("search by words", crate::search::candidates_sql(&[":q"])),
         (
             "search by all filters",
