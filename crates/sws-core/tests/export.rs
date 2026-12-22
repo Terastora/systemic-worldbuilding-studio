@@ -382,6 +382,19 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         r#""name": "The \"Crown\"", "parent_id": "f1""#,
     );
     refuse(&circle, "is inside itself");
+    refuse(
+        &good.replace("\"name\": \"Kings\"", "\"name\": \"\u{a0}\\t\""),
+        "a folder has no name",
+    );
+    let more = |name: &str, parent: &str| {
+        let row = format!(r#"{{"id": "f3", "name": "{name}", "parent_id": {parent}}},"#);
+        good.replace("\"folders\": [", &format!("\"folders\": [{row}"))
+    };
+    refuse(&more("KINGS", "\"f2\""), "two folders in one place");
+    refuse(
+        &more("the \\\"crown\\\"", "null"),
+        "two folders in one place",
+    );
 
     std::fs::write(Path::new(&made.path).join("universe.json"), &good).unwrap();
     let mut asset = Path::new(&made.path).join("assets");

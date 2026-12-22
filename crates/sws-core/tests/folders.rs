@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use sws_core::{
-    CoreError, Filing, Folder, Universe, auto_backup, backup, export, import, restore, validate,
+    CoreError, Filing, Folder, FolderPlace, Universe, auto_backup, backup, export, import, restore,
+    validate,
 };
 
 struct World {
@@ -157,6 +158,10 @@ fn an_archived_entry_keeps_its_folder_and_a_deleted_one_leaves_it() {
     w.u.archive_entry(&edda).unwrap();
     assert_eq!(w.tree(), (vec!["Kings (0)".into()], 0));
     assert!(w.names(Some(&folder)).is_empty());
+    let unfiled = w.entry("Hob");
+    assert_eq!(w.names(None), ["Hob"]);
+    w.u.archive_entry(&unfiled).unwrap();
+    assert!(w.names(None).is_empty());
     w.u.restore_entry(&edda).unwrap();
     assert_eq!(w.names(Some(&folder)), ["Edda"]);
     w.u.archive_entry(&edda).unwrap();
@@ -377,6 +382,51 @@ fn every_change_can_be_undone_unless_something_in_it_changed() {
 }
 
 #[test]
+fn an_undo_is_refused_if_its_folder_changed_since() {
+    let w = world();
+    let (a, b) = (w.folder("A", None), w.folder("B", None));
+    let refused = |filing: &Filing| {
+        let now = w.stored();
+        let error = w.u.undo_filing(filing).unwrap_err();
+        assert!(matches!(error, CoreError::Stale(_)), "{error:?}");
+        assert_eq!(w.stored(), now);
+    };
+    let one = w.u.rename_folder(&a, "One").unwrap();
+    w.u.rename_folder(&a, "Two").unwrap();
+    refused(&one);
+    let moved = w.move_folder(&a, Some(&b)).unwrap();
+    w.u.delete_folder(&a).unwrap();
+    refused(&moved);
+}
+
+#[test]
+fn an_undo_that_makes_no_sense_is_refused() {
+    let w = world();
+    let folder = w.folder("A", None);
+    let edda = w.entry("Edda");
+    let (renamed, put) = (
+        w.u.rename_folder(&folder, "B").unwrap(),
+        w.put(&edda, &folder),
+    );
+    let now = w.stored();
+    for name in ["", " ", "\u{a0}\t"] {
+        let mut blank = renamed.clone();
+        blank.folders[0].before = Some(FolderPlace {
+            name: name.into(),
+            parent_id: None,
+        });
+        says(w.u.undo_filing(&blank), "A folder needs a name");
+    }
+    let mut twice = renamed;
+    twice.folders.push(twice.folders[0].clone());
+    says(w.u.undo_filing(&twice), "twice");
+    let mut twice = put;
+    twice.entries.push(twice.entries[0].clone());
+    says(w.u.undo_filing(&twice), "twice");
+    assert_eq!(w.stored(), now);
+}
+
+#[test]
 fn undoing_a_deletion_after_the_folder_above_was_deleted_changes_nothing() {
     let w = world();
     let up = w.folder("Up", None);
@@ -420,6 +470,8 @@ fn damaged_folders_hide_nothing_and_are_repaired_by_the_next_change() {
     assert_eq!(shown.len(), 5, "{shown:?}");
     let found = w.u.filter_filed("canon", "o").unwrap();
     assert_eq!((found.entries.len(), found.folders.len()), (2, 1));
+    let found = w.u.filter_filed("canon", "nowhere").unwrap();
+    assert_eq!(found.entries[0].folder_id, None);
     let damage = validate(&w.dir).unwrap().damage;
     let circle: Vec<_> = damage.iter().filter(|d| d.contains("itself")).collect();
     assert_eq!(circle.len(), 1, "{damage:?}");
@@ -525,14 +577,23 @@ fn copies_have_the_folders_and_a_template_gives_none() {
 }
 
 #[test]
-fn a_move_is_worth_a_backup_but_no_line_in_the_entrys_history() {
+fn a_change_is_worth_a_backup_but_no_line_in_the_entrys_history() {
     let w = world();
     let folder = w.folder("Kings", None);
+    let other = w.folder("Queens", None);
     let edda = w.entry("Edda");
     let history = w.u.entry_history("canon", &edda).unwrap();
     assert!(auto_backup(&w.dir, 3, false).unwrap().is_some());
     assert!(auto_backup(&w.dir, 3, false).unwrap().is_none());
-    w.put(&edda, &folder);
-    assert!(auto_backup(&w.dir, 3, false).unwrap().is_some());
+    let changes: [&dyn Fn() -> Filing; 4] = [
+        &|| w.put(&edda, &folder),
+        &|| w.put(&edda, &other),
+        &|| w.u.rename_folder(&folder, "Rulers").unwrap(),
+        &|| w.move_folder(&folder, Some(&other)).unwrap(),
+    ];
+    for change in changes {
+        change();
+        assert!(auto_backup(&w.dir, 3, false).unwrap().is_some());
+    }
     assert_eq!(w.u.entry_history("canon", &edda).unwrap(), history);
 }

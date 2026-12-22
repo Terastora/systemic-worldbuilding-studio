@@ -247,8 +247,8 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
                 [],
             )?;
         }
-        if let Some(name) = crate::folders::circles(&tx)?.first() {
-            return Err(refused(format!("the folder {name} is inside itself")));
+        if let Some(why) = crate::folders::not_allowed(&tx)? {
+            return Err(refused(why));
         }
         tx.commit()
             .map_err(|_| refused("a record refers to one that isn't there"))?;

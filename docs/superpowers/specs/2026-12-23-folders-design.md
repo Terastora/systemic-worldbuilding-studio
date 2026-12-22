@@ -55,7 +55,7 @@ CREATE INDEX entity_folder_idx ON entity_folder(folder_id);   -- and three revis
 - **An undo is all or nothing:** if something it would put back has changed since (another place, a folder that is gone, a name that is taken), it is refused with the reason and nothing changes. Only entries deleted for good since are left out.
 - **Moving a folder together with something inside it** moves the folder; what is inside stays inside.
 - **Damage:** a folder that is inside itself, or in one that is gone, is shown at the top, and an entry in a folder that is gone is shown under "Not in a folder". Nothing is hidden. The next change to the folders stores them as shown.
-- **Export:** format 3, with `folders` and `entity_folders`. An older file without them is read as "no folders"; a circle of folders is refused. More than 20 levels are read; such folders can only be moved up. The published schema and the seven test worlds follow.
+- **Export:** format 3, with `folders` and `entity_folders`. An older file without them is read as "no folders"; a circle of folders, a folder without a name and two of the same name in one place are refused. More than 20 levels are read; such folders can only be moved up. The published schema and the seven test worlds follow.
 - **Backup and duplicate** copy the database, so folders come along. **A new universe from a template takes no folders:** they are content, like entries. `sws validate` reports circles.
 
 ## Part 3: folders on disk

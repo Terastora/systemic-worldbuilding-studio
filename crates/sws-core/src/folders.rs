@@ -213,21 +213,42 @@ pub(crate) fn circles(conn: &Connection) -> Result<Vec<String>, CoreError> {
     Ok(moved.iter().map(|id| stored[id].name.clone()).collect())
 }
 
+/// What only one folder may have: its name, whatever the letters' size, in the folder it is in.
+fn spot(place: &FolderPlace) -> (Option<&str>, String) {
+    (place.parent_id.as_deref(), place.name.to_lowercase())
+}
+
+/// What the app would refuse about the folders of an import, if anything.
+pub(crate) fn not_allowed(conn: &Connection) -> Result<Option<String>, CoreError> {
+    if let Some(name) = circles(conn)?.first() {
+        return Ok(Some(format!("the folder {name} is inside itself")));
+    }
+    let places = read(conn)?;
+    let mut spots = HashSet::new();
+    Ok(places.values().find_map(|p| {
+        if p.name.trim().is_empty() {
+            return Some("a folder has no name".into());
+        }
+        let twice = !spots.insert(spot(p));
+        twice.then(|| format!("two folders in one place are called {}", p.name))
+    }))
+}
+
 fn checked(name: &str) -> Result<String, CoreError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(refused("a folder needs a name"));
+        return Err(refused("A folder needs a name"));
     }
     if name.chars().count() > MAX_NAME {
         return Err(refused(format!(
-            "a folder's name can have {MAX_NAME} characters at most"
+            "A folder's name can have {MAX_NAME} characters at most"
         )));
     }
     Ok(name.into())
 }
 
 fn no_folder() -> CoreError {
-    CoreError::NotFound("that folder".into())
+    CoreError::NotFound("That folder".into())
 }
 
 impl Universe {
@@ -398,7 +419,7 @@ impl Universe {
         }
         for id in entries.iter().collect::<BTreeSet<_>>() {
             let before = self.folder_of(id)?;
-            let before = before.ok_or_else(|| CoreError::NotFound(format!("entry {id}")))?;
+            let before = before.ok_or_else(|| CoreError::NotFound("That entry".into()))?;
             if !goes_along(&before) {
                 filing.entries.push(EntryMove {
                     id: id.clone(),
@@ -470,6 +491,14 @@ impl Universe {
     /// Takes back what `filing` did. All of it or, if something in it has changed since, nothing; entries
     /// deleted since are left out. The result does it again.
     pub fn undo_filing(&self, filing: &Filing) -> Result<Filing, CoreError> {
+        let blank = |p: &FolderPlace| p.name.trim().is_empty();
+        if filing
+            .folders
+            .iter()
+            .any(|f| f.before.as_ref().is_some_and(blank))
+        {
+            return Err(refused("A folder needs a name"));
+        }
         let filing = filing.clone();
         let folders = filing.folders.into_iter().map(|f| FolderChange {
             before: f.after,
@@ -499,8 +528,16 @@ impl Universe {
     /// Makes the changes, if everything still is as each `before` says and the rules hold afterwards.
     fn file(&self, mut filing: Filing) -> Result<Filing, CoreError> {
         let stale = || {
-            CoreError::Stale("the folders have changed in the meantime, so nothing was done".into())
+            CoreError::Stale("The folders have changed in the meantime, so nothing was done".into())
         };
+        let (mut folders, mut entries) = (HashSet::new(), HashSet::new());
+        if !filing.folders.iter().all(|f| folders.insert(&f.id))
+            || !filing.entries.iter().all(|e| entries.insert(&e.id))
+        {
+            return Err(refused(
+                "A folder or an entry can't be changed twice at once",
+            ));
+        }
         let tx = self.conn.unchecked_transaction()?;
         filing.folders.retain(|f| f.before != f.after);
         let mut entries = vec![];
@@ -532,17 +569,14 @@ impl Universe {
         if goals.any(|id| !then.contains_key(id)) {
             return Err(no_folder());
         }
-        for f in &filing.folders {
-            let Some(place) = &f.after else { continue };
-            let name = place.name.to_lowercase();
-            let same = |(id, other): (&String, &FolderPlace)| {
-                *id != f.id
-                    && other.parent_id == place.parent_id
-                    && other.name.to_lowercase() == name
-            };
-            if then.iter().any(same) {
+        let mut names: HashMap<_, usize> = HashMap::new();
+        for place in then.values() {
+            *names.entry(spot(place)).or_default() += 1;
+        }
+        for place in filing.folders.iter().filter_map(|f| f.after.as_ref()) {
+            if names[&spot(place)] > 1 {
                 return Err(refused(format!(
-                    "there is already a folder named {} there",
+                    "There is already a folder called \"{}\" there",
                     place.name
                 )));
             }
@@ -558,7 +592,7 @@ impl Universe {
         let (order_then, circles) = levels(&mut then);
         if !circles.is_empty() {
             return Err(refused(
-                "a folder can't go into itself or into a folder inside it",
+                "A folder can't go into itself or into a folder inside it",
             ));
         }
         // An import may have more levels: those can still be moved up.
@@ -568,7 +602,7 @@ impl Universe {
             .any(|(id, level)| *level > MAX_LEVELS && was.get(id).is_none_or(|was| level > was))
         {
             return Err(refused(format!(
-                "folders can go {MAX_LEVELS} levels deep at most"
+                "Folders can go {MAX_LEVELS} levels deep at most"
             )));
         }
 
