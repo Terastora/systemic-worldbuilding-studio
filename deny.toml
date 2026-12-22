@@ -1,0 +1,36 @@
+# What CI demands of the Rust libraries (cargo-deny, #16). The interface's: `npm audit` and
+# tools/check_npm_licences.mjs.
+
+[graph]
+# The systems the app is built for.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+# Every known vulnerability fails, whatever its severity, and so does a library nobody maintains any more.
+unmaintained = "all"
+unsound = "all"
+
+[licenses]
+# All fit an app whose own code stays closed. MPL-2.0 asks that changes to the library itself be published;
+# we use those libraries unchanged.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Our own crates have no public licence (D10).
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Everything comes from crates.io, at the versions in Cargo.lock.
+unknown-registry = "deny"
+unknown-git = "deny"
