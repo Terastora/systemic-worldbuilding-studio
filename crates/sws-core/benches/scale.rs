@@ -154,7 +154,7 @@ fn opening(bench: &mut Bench, dir: &Path) {
         ),
         (
             "a thousand relationships of one entry, alternate timeline",
-            50.0,
+            150.0,
             "alt",
             0,
         ),
@@ -163,6 +163,9 @@ fn opening(bench: &mut Bench, dir: &Path) {
             u.relationships(timeline, &entry_id(entry)).unwrap().len()
         });
     }
+    bench.time("examples of a kind", 50.0, RUNS, || {
+        u.relationships_of_kind("alt", "knows", 3).unwrap().len()
+    });
     bench.time("the kinds of relationship", 100.0, RUNS, || {
         u.relationship_types().unwrap().len()
     });

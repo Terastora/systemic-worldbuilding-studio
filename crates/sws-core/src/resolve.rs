@@ -28,11 +28,30 @@ pub fn resolved(fact: Fact, extra: &str) -> String {
             "SELECT r.* FROM ({}) r
 WHERE EXISTS ({})
   AND EXISTS ({})",
-            visible("relationship", "lineage_id", "valid_from_lo", extra),
+            versions(extra),
             resolved(Fact::Entity, "x.entity_id = r.source_id"),
             resolved(Fact::Entity, "x.entity_id = r.target_id"),
         ),
     }
+}
+
+/// The relationships whose `end` ("source_id" or "target_id") is among entries known to be visible: `extra` must
+/// make sure of that. Only the entry at the other end is looked up, which is most of the cost.
+pub(crate) fn resolved_from(end: &str, extra: &str) -> String {
+    let other = match end {
+        "source_id" => "target_id",
+        _ => "source_id",
+    };
+    format!(
+        "SELECT r.* FROM ({}) r WHERE EXISTS ({})",
+        versions(extra),
+        resolved(Fact::Entity, &format!("x.entity_id = r.{other}")),
+    )
+}
+
+/// The relationships of a timeline by rules 1 to 6 alone: some may lead to entries that aren't in it.
+pub(crate) fn versions(extra: &str) -> String {
+    visible("relationship", "lineage_id", "valid_from_lo", extra)
 }
 
 /// Rules 1-6 for one table (`chain_*` aliases are reserved; the plan guard exempts only them). `key` is the logical id; `start` the lower bound of the earliest start.

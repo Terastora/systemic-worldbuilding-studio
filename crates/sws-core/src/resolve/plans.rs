@@ -163,6 +163,7 @@ fn core_queries_use_indexes_at_scale() {
             "whole timeline",
             "entry link targets",
             "relationships of a kind",
+            "some relationships of a kind",
         ];
         let bad = violations(&lines, whole_table.contains(&name));
         assert!(bad.is_empty(), "{name}: {bad:?}\nfull plan: {lines:#?}");
@@ -197,9 +198,12 @@ fn queries() -> Vec<(&'static str, String)> {
             ),
         ),
         ("relationships by source", resolved(Fact::Relationship, "x.source_id = :id")),
+        ("relationships of a visible entry", super::resolved_from("source_id", "x.source_id = :id")),
         ("relationships by target", resolved(Fact::Relationship, "x.target_id = :id")),
         ("assertions by entity and field", resolved(Fact::Assertion, "x.entity_id = :id AND x.field_key = :f")),
-        ("relationships of a kind at one end", crate::relationships::of_kind_sql("target_id", "")),
+        ("relationships of a kind at the ends of some", crate::relationships::of_kind_among_sql("target_id", true)),
+        ("the same, whatever the other ends", crate::relationships::of_kind_among_sql("source_id", false)),
+        ("some relationships of a kind", crate::relationships::some_of_kind_sql()),
         ("a step along a kind", crate::relationships::step_sql("source_id", "target_id")),
         ("a step back along a kind", crate::relationships::step_sql("target_id", "source_id")),
         ("one relationship", resolved(Fact::Relationship, "x.lineage_id = :id")),

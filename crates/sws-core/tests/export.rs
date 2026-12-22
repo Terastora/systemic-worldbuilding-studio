@@ -258,6 +258,18 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     );
 }
 
+/// An undo right after an import must not take away what came with it.
+#[test]
+fn an_import_without_history_is_one_save() {
+    let (tmp, dir) = universe();
+    let made = export(&dir, None, false).unwrap();
+    let info = import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
+    let conn = Connection::open(Path::new(&info.path).join("universe.sqlite")).unwrap();
+    let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert!(count("SELECT count(*) FROM revision") > 10);
+    assert_eq!(count("SELECT count(DISTINCT changed_at) FROM revision"), 1);
+}
+
 #[test]
 fn a_restored_backup_exports_exactly_like_the_original() {
     let (_tmp, dir) = universe();

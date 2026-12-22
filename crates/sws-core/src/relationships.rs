@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use crate::browse::BY_IDS;
 use crate::entries::{json_object, refused};
-use crate::resolve::{Fact, resolved};
+use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
 use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe, plain_count_ticks};
 
@@ -72,6 +72,22 @@ pub struct RelationshipType {
     /// Relationships of this kind in all timelines together. Ignored when saving.
     #[serde(default)]
     pub used: u32,
+    /// What can't be read of it, which an import can bring. Such a kind can only be deleted. Ignored when saving.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub damaged: Option<String>,
+}
+
+/// A real relationship of a kind, as it reads from each side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RelatedPair {
+    pub source: RelatedEntry,
+    pub target: RelatedEntry,
+    /// On the source's page.
+    pub forward: String,
+    /// On the target's page.
+    pub inverse: String,
 }
 
 /// The entry at the other end, or the one that claims it.
@@ -120,7 +136,8 @@ pub struct Related {
     pub own_version: bool,
     /// Taken out of this timeline, though the parent timeline has it.
     pub removed: bool,
-    /// What doesn't fit. `key`: `type`, `limit`, `from`, `to`, `dates` or `metadata.<field key>`.
+    /// What doesn't fit. `key`: `type`, `limit`, `from`, `to`, `dates` or `metadata.<field key>`; or only `kind`, if
+    /// the kind itself is damaged.
     pub problems: Vec<FieldError>,
 }
 
@@ -160,7 +177,7 @@ const OPEN_START: (i64, i64) = (i64::MIN, i64::MIN);
 const OPEN_END: (i64, i64) = (i64::MAX, i64::MAX);
 
 /// A row of `relationship`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Row {
     lineage: String,
     timeline: String,
@@ -181,32 +198,41 @@ struct Row {
 }
 
 impl Row {
+    /// From `SELECT *`. By position: finding every column by its name takes longer than the query.
     fn read(r: &rusqlite::Row) -> rusqlite::Result<Self> {
         Ok(Row {
-            lineage: r.get("lineage_id")?,
-            timeline: r.get("timeline_id")?,
-            kind: r.get("type_id")?,
-            source: r.get("source_id")?,
-            target: r.get("target_id")?,
-            from: (r.get("valid_from_lo")?, r.get("valid_from_hi")?),
-            to: (r.get("valid_to_lo")?, r.get("valid_to_hi")?),
-            dates: r.get("dates_meta")?,
-            strength: r.get("strength")?,
-            canon_status: r.get("canon_status")?,
-            perspective: r.get("perspective_id")?,
-            source_ref: r.get("source_ref")?,
-            metadata: r.get("metadata")?,
-            tombstone: r.get("tombstone")?,
-            status: r.get("status")?,
-            notes: r.get("notes")?,
+            lineage: r.get(1)?,
+            timeline: r.get(2)?,
+            kind: r.get(3)?,
+            source: r.get(4)?,
+            target: r.get(5)?,
+            from: (r.get(6)?, r.get(7)?),
+            to: (r.get(8)?, r.get(9)?),
+            dates: r.get(10)?,
+            strength: r.get(11)?,
+            canon_status: r.get(12)?,
+            perspective: r.get(13)?,
+            source_ref: r.get(14)?,
+            metadata: r.get(15)?,
+            tombstone: r.get(16)?,
+            status: r.get(17)?,
+            notes: r.get(18)?,
         })
     }
 
-    /// The time it certainly lasted: `None` for a claim, no time at all, or an end that can't be read.
+    /// The time it certainly lasted: `None` for a claim, no time at all, or dates that can't be read or make no
+    /// sense.
     fn certain(&self, days: u32) -> Option<(i64, i64)> {
         let (from, to) = (self.from.1, self.to.0);
         let fact = self.perspective.is_none() && from < to;
-        (fact && self.unread(days).is_empty()).then_some((from, to))
+        (fact && self.unread(days).is_empty() && !self.backwards(days)).then_some((from, to))
+    }
+
+    /// Whether the start, as typed, is after the end. The bounds are older then, or open.
+    fn backwards(&self, days: u32) -> bool {
+        let dates = object(&self.dates);
+        let typed = |end| span(entered(&dates, end), days);
+        matches!((typed("from"), typed("to")), (Some(from), Some(to)) if from.0 > to.1)
     }
 
     /// The ends that hold a text that can't be read, and are open because of it. (An import may have dates in
@@ -412,7 +438,50 @@ impl<'a> Look<'a> {
         Ok(())
     }
 
-    /// `rows` are all there are of their kind here, so no limit needs a question of its own.
+    /// Finds where the entries of `rows` have more than allowed, with a few questions for each kind.
+    fn read_limits(&mut self, rows: &[Row]) -> Result<(), CoreError> {
+        let mut wanted: HashMap<&str, HashSet<(End, String)>> = HashMap::new();
+        for row in rows.iter().filter(|r| !r.tombstone) {
+            let limits = self.rules[&row.kind].limits(row).into_iter();
+            let of = wanted.entry(&row.kind).or_default();
+            of.extend(limits.map(|(end, id, _)| (end, id.to_string())));
+        }
+        for (kind, mut places) in wanted {
+            // Whether the other entries are in this timeline takes most of the time, and leaving some out never
+            // makes it more than allowed: so that is asked only where it could be.
+            for visible in [false, true] {
+                let mut all: HashMap<String, Row> = HashMap::new();
+                for (column, side) in [("source_id", End::Source), ("target_id", End::Target)] {
+                    let here = places
+                        .iter()
+                        .filter(|(end, _)| *end == side || *end == End::Either);
+                    let ids: HashSet<&String> = here.map(|(_, id)| id).collect();
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let found = self.u.rows(
+                        &of_kind_among_sql(column, visible),
+                        named_params! {":tl": self.timeline, ":ids": json!(ids).to_string(), ":kind": kind},
+                    )?;
+                    all.extend(found.into_iter().map(|r| (r.lineage.clone(), r)));
+                }
+                self.crowds.retain(|(k, ..), _| k != kind);
+                let all: Vec<Row> = all.into_values().collect();
+                self.prepare_limits(&all);
+                // Of the entries at the other ends of those, not everything was read.
+                self.crowds.retain(|(k, end, id), crowds| {
+                    k != kind || (!crowds.is_empty() && places.contains(&(*end, id.clone())))
+                });
+                places.retain(|(end, id)| {
+                    self.crowds
+                        .contains_key(&(kind.to_string(), *end, id.clone()))
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The same, if `rows` are all there are of their kind here.
     fn prepare_limits(&mut self, rows: &[Row]) {
         let mut spans: HashMap<Place, (u32, Vec<(i64, i64)>)> = HashMap::new();
         for row in rows {
@@ -428,33 +497,16 @@ impl<'a> Look<'a> {
         self.crowds.extend(crowds);
     }
 
-    /// Whether `row` holds at a moment when its entry `id` has more than `limit` of them.
-    fn is_crowded(&mut self, row: &Row, end: End, id: &str, limit: u32) -> Result<bool, CoreError> {
+    /// Whether `row` holds at a moment when its entry `id` has more than allowed.
+    fn is_crowded(&self, row: &Row, end: End, id: &str) -> bool {
+        let crowds = self.crowds.get(&(row.kind.clone(), end, id.to_string()));
         let Some((from, to)) = row.certain(self.days) else {
-            return Ok(false);
+            return false;
         };
-        let key = (row.kind.clone(), end, id.to_string());
-        if !self.crowds.contains_key(&key) {
-            let mut spans = vec![];
-            for (column, also) in [("source_id", ""), ("target_id", OTHERS)] {
-                if (column == "source_id" && end == End::Target)
-                    || (column == "target_id" && end == End::Source)
-                {
-                    continue;
-                }
-                let also = if end == End::Either { also } else { "" };
-                let of_kind = self.u.rows(
-                    &of_kind_sql(column, also),
-                    named_params! {":tl": self.timeline, ":id": id, ":kind": row.kind},
-                )?;
-                spans.extend(of_kind.iter().filter_map(|r| r.certain(self.days)));
-            }
-            self.crowds.insert(key.clone(), crowded(&spans, limit));
-        }
-        Ok(self.crowds[&key].iter().any(|c| c.0 < to && from < c.1))
+        crowds.is_some_and(|c| c.iter().any(|c| c.0 < to && from < c.1))
     }
 
-    fn problems(&mut self, row: &Row) -> Result<Vec<FieldError>, CoreError> {
+    fn problems(&self, row: &Row) -> Result<Vec<FieldError>, CoreError> {
         let mut out = vec![];
         let mut add = |key: &str, message: String| {
             out.push(FieldError {
@@ -463,6 +515,10 @@ impl<'a> Look<'a> {
             })
         };
         let rules = &self.rules[&row.kind];
+        if let Some(damaged) = &rules.kind.damaged {
+            add("kind", damaged.clone());
+            return Ok(out);
+        }
         for (end, id) in [(End::Source, &row.source), (End::Target, &row.target)] {
             if let Some(life) = self.lives.get(id)
                 && !rules.kind_allows(end, &life.type_id)
@@ -479,18 +535,15 @@ impl<'a> Look<'a> {
                 "This date couldn't be read; use \"year N\", \"year N day D\" or \"between A and B\"".into(),
             );
         }
-        let dates = object(&row.dates);
-        let typed = |end| span(entered(&dates, end), self.days);
-        if let (Some(from), Some(to)) = (typed("from"), typed("to"))
-            && from.0 > to.1
-        {
+        let backwards = row.backwards(self.days);
+        if backwards {
             add("dates", "The start is after the end".into());
         }
         let must = [
             (rules.kind.source_must_exist, &row.source),
             (rules.kind.target_must_exist, &row.target),
         ];
-        for (_, id) in must.into_iter().filter(|(must, _)| *must) {
+        for (_, id) in must.into_iter().filter(|(must, _)| *must && !backwards) {
             if let Some(life) = self.lives.get(id) {
                 for message in outside(row, life) {
                     add("dates", message);
@@ -504,7 +557,7 @@ impl<'a> Look<'a> {
             }
         }
         for (end, id, limit) in rules.limits(row) {
-            if self.is_crowded(row, end, id, limit)? {
+            if self.is_crowded(row, end, id) {
                 let kind = &self.rules[&row.kind].kind;
                 let label = phrase(kind, end == End::Target, None, false);
                 let name = self.lives.get(id).map_or("", |l| named(&l.name));
@@ -582,17 +635,32 @@ fn outside(row: &Row, life: &Life) -> Vec<String> {
 /// So that one from an entry to itself comes up once.
 const OTHERS: &str = " AND x.source_id <> :id";
 
-/// The visible relationships of kind `:kind` with entry `:id` at one end.
-pub(crate) fn of_kind_sql(column: &str, also: &str) -> String {
-    let filter = format!("x.{column} = :id AND x.type_id = :kind{also}");
-    resolved(Fact::Relationship, &filter)
+/// The relationships of kind `:kind` with one of the entries `:ids`, themselves visible, at one end; with
+/// `visible`, only if the other end is too.
+pub(crate) fn of_kind_among_sql(column: &str, visible: bool) -> String {
+    // The `+` keeps SQLite, which has no statistics here, from reading the whole kind instead.
+    let filter =
+        format!("x.{column} IN (SELECT value FROM json_each(:ids)) AND +x.type_id = :kind");
+    match visible {
+        true => resolved_from(column, &filter),
+        false => versions(&filter),
+    }
+}
+
+/// Some visible relationships of kind `:kind` between two entries.
+pub(crate) fn some_of_kind_sql() -> String {
+    let filter = "x.type_id = :kind AND x.source_id <> x.target_id";
+    format!("{} LIMIT :limit", resolved(Fact::Relationship, filter))
 }
 
 /// The facts of kind `:kind` one step from entry `:id`.
 pub(crate) fn step_sql(from: &str, to: &str) -> String {
     format!(
         "SELECT DISTINCT v.{to} FROM ({}) v WHERE v.perspective_id IS NULL",
-        of_kind_sql(from, "")
+        resolved(
+            Fact::Relationship,
+            &format!("x.{from} = :id AND x.type_id = :kind")
+        )
     )
 }
 
@@ -630,6 +698,35 @@ pub(crate) fn comparable(mut state: Map<String, Value>) -> Map<String, Value> {
         state.entry(column).or_insert_with(|| "".into());
     }
     state
+}
+
+impl RelationshipType {
+    fn read_rules(
+        &mut self,
+        [sources, targets, schema]: [String; 3],
+        limits: [rusqlite::types::Value; 2],
+    ) -> Result<(), String> {
+        use rusqlite::types::Value::{Integer, Null};
+        let types = |json: &str| {
+            serde_json::from_str(json).map_err(|e| format!("its allowed types can't be read ({e})"))
+        };
+        self.allowed_source_types = types(&sources)?;
+        self.allowed_target_types = types(&targets)?;
+        for (limit, stored) in [&mut self.max_sources, &mut self.max_targets]
+            .into_iter()
+            .zip(limits)
+        {
+            *limit = match stored {
+                Null => None,
+                Integer(n) if u32::try_from(n).is_ok() => u32::try_from(n).ok(),
+                _ => return Err("a limit isn't a number this app can count to".into()),
+            };
+        }
+        self.fields = Schema::read(&schema, "it")
+            .map_err(|e| e.to_string())?
+            .fields;
+        Ok(())
+    }
 }
 
 /// Which facts a set of timelines shows: (timeline, kind, source, target).
@@ -679,22 +776,22 @@ impl Universe {
                     acyclic: r.get("acyclic")?,
                     source_must_exist: r.get("source_must_exist")?,
                     target_must_exist: r.get("target_must_exist")?,
-                    max_sources: r.get("max_sources")?,
-                    max_targets: r.get("max_targets")?,
                     ..Default::default()
                 };
-                Ok((kind, json))
+                let limits: [rusqlite::types::Value; 2] =
+                    [r.get("max_sources")?, r.get("max_targets")?];
+                Ok((kind, json, limits))
             })
             .optional()?;
-        let (mut kind, [sources, targets, schema]) =
+        let (mut kind, json, limits) =
             found.ok_or_else(|| CoreError::NotFound(format!("kind of relationship {id}")))?;
-        let name = kind.name.clone();
-        let damaged = |e: serde_json::Error| {
-            CoreError::Db(format!("the kind of relationship {name} is damaged: {e}"))
-        };
-        kind.allowed_source_types = serde_json::from_str(&sources).map_err(damaged)?;
-        kind.allowed_target_types = serde_json::from_str(&targets).map_err(damaged)?;
-        kind.fields = Schema::read(&schema, &format!("the kind of relationship {name}"))?.fields;
+        // One that an import damaged must not hide the others, nor the relationships of this kind.
+        if let Err(e) = kind.read_rules(json, limits) {
+            kind.damaged = Some(format!(
+                "The kind of relationship {} is damaged: {e}",
+                kind.name
+            ));
+        }
         Ok(kind)
     }
 
@@ -720,6 +817,11 @@ impl Universe {
             "" => None,
             id => Some(self.kind(id)?),
         };
+        // Saving would throw away what can't be read.
+        if let Some(damaged) = old.as_ref().and_then(|o| o.damaged.as_ref()) {
+            return Err(refused(format!("{damaged}. It can't be changed")));
+        }
+        k.damaged = None;
         let w = &mut k.wording;
         for text in [
             &mut k.name,
@@ -781,8 +883,15 @@ impl Universe {
                 && self.with_value(&k.id, &was.key)? > 0
             {
                 return Err(bad(format!(
-                    "{}: the key and the sort of a field can't change while relationships have values; add a new field instead",
+                    "{}: the key and the sort of a field can't change while relationships have values; add a new field with another key instead",
                     f.label
+                )));
+            }
+            // Those values were meant for a field that was taken away, or came with an import.
+            if was.is_none_or(|w| w.key != f.key) && self.with_value(&k.id, &f.key)? > 0 {
+                return Err(bad(format!(
+                    "{}: relationships already have values under the key '{}'; give this field another key",
+                    f.label, f.key
                 )));
             }
         }
@@ -889,7 +998,10 @@ impl Universe {
             };
             if with_value > 0 {
                 ops.push(ChangeOp {
-                    description: format!("Values of '{}' are kept but no longer shown", old.label),
+                    description: format!(
+                        "Values of '{}' are kept but no longer shown, and no new field can have the key '{}'",
+                        old.label, old.key
+                    ),
                     entries_affected: with_value,
                 });
             }
@@ -1041,16 +1153,42 @@ impl Universe {
 
     /// An entry's relationships as they read from its page, those taken out of this timeline included.
     pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
+        self.shown_entry(timeline, entry)?;
         let of = named_params! {":tl": timeline, ":id": entry};
-        let mut rows = self.rows(&resolved(Fact::Relationship, "x.source_id = :id"), of)?;
+        let mut rows = self.rows(&resolved_from("source_id", "x.source_id = :id"), of)?;
         let filter = format!("x.target_id = :id{OTHERS}");
-        rows.extend(self.rows(&resolved(Fact::Relationship, &filter), of)?);
+        rows.extend(self.rows(&resolved_from("target_id", &filter), of)?);
         for row in self.rows(REMOVED_SQL, of)? {
             if self.is_inherited(timeline, &row.lineage)? {
                 rows.push(row);
             }
         }
         self.seen_from(timeline, entry, rows)
+    }
+
+    /// Up to `limit` relationships of a kind, as examples of how it reads.
+    pub fn relationships_of_kind(
+        &self,
+        timeline: &str,
+        kind: &str,
+        limit: u32,
+    ) -> Result<Vec<RelatedPair>, CoreError> {
+        let rows = self.rows(
+            &some_of_kind_sql(),
+            named_params! {":tl": timeline, ":kind": kind, ":limit": limit},
+        )?;
+        let mut pairs = vec![];
+        for row in rows {
+            let from_source = self.one_seen_from(timeline, &row.source.clone(), row.clone())?;
+            let from_target = self.one_seen_from(timeline, &row.target.clone(), row)?;
+            pairs.push(RelatedPair {
+                source: from_target.other,
+                target: from_source.other,
+                forward: from_source.phrase,
+                inverse: from_target.phrase,
+            });
+        }
+        Ok(pairs)
     }
 
     /// `rows` as they read from the page of `entry`.
@@ -1064,6 +1202,7 @@ impl Universe {
         let fields = self.effective_fields(&page.type_id)?;
         let mut look = Look::new(self, timeline)?;
         look.prepare(&rows)?;
+        look.read_limits(&rows)?;
         let mut out = vec![];
         for row in rows {
             let inverse = row.source != entry;
@@ -1151,6 +1290,9 @@ impl Universe {
     ) -> Result<Related, CoreError> {
         let tx = self.conn.unchecked_transaction()?;
         let rules = self.rules(self.kind(kind)?)?;
+        if let Some(damaged) = &rules.kind.damaged {
+            return Err(refused(damaged));
+        }
         let (page, with) = (
             self.shown_entry(timeline, entry)?,
             self.shown_entry(timeline, other)?,
@@ -1212,10 +1354,10 @@ impl Universe {
     ) -> Result<Related, CoreError> {
         let tx = self.conn.unchecked_transaction()?;
         let shown = self.shown_row(timeline, id)?;
-        let mut row = shown
+        let shown = shown
             .filter(|r| r.source == entry || r.target == entry)
             .ok_or_else(|| gone(id))?;
-        row.timeline = timeline.into();
+        let mut row = shown.clone();
         if let Some(strength) = patch.strength {
             if strength.is_some_and(|s| !s.is_finite()) {
                 return Err(refused("the strength must be a number"));
@@ -1238,9 +1380,17 @@ impl Universe {
                 part.clone_from(new);
             }
         }
-        if patch.from.is_some() || patch.to.is_some() {
-            self.set_dates(&mut row, patch)?;
+        if let Some(status) = &patch.canon_status
+            && !self.canon_statuses()?.iter().any(|s| s.key == *status)
+        {
+            return Err(refused(format!("there is no canon status '{status}'")));
         }
+        self.set_dates(&mut row, patch)?;
+        // Nothing new: a branch gets no version of its own for that.
+        if row == shown {
+            return self.one_seen_from(timeline, entry, row);
+        }
+        row.timeline = timeline.into();
         let timelines = self.with_branches(timeline)?;
         let before = self.facts(&timelines, &[id])?;
         self.write_row(&row)?;
@@ -1255,6 +1405,13 @@ impl Universe {
     fn set_dates(&self, row: &mut Row, patch: &RelationshipPatch) -> Result<(), CoreError> {
         let days = self.calendar_year_days()?;
         let mut dates = object(&row.dates);
+        // The same words again change nothing: an import may have bounds for words this app can't read.
+        let new =
+            |end: &str, text: &Option<String>| text.clone().filter(|t| t != entered(&dates, end));
+        let (new_from, new_to) = (new("from", &patch.from), new("to", &patch.to));
+        if new_from.is_none() && new_to.is_none() {
+            return Ok(());
+        }
         let mut read = |end: &str, new: &Option<String>, stored, open| {
             match new.as_deref() {
                 Some(text) if text.trim().is_empty() => _ = dates.remove(end),
@@ -1268,8 +1425,8 @@ impl Universe {
                 None => stored,
             }
         };
-        let from = read("from", &patch.from, row.from, OPEN_START);
-        let to = read("to", &patch.to, row.to, OPEN_END);
+        let from = read("from", &new_from, row.from, OPEN_START);
+        let to = read("to", &new_to, row.to, OPEN_END);
         row.dates = Value::Object(dates).to_string();
         if from.0 <= to.1 {
             // It can't have started after the latest end.
@@ -1305,16 +1462,19 @@ impl Universe {
     /// Drops this timeline's own version, or its word that there is none, so that the parent timeline's shows.
     pub fn inherit_relationship(&self, timeline: &str, id: &str) -> Result<(), CoreError> {
         let tx = self.conn.unchecked_transaction()?;
-        let own = self.own_row(timeline, id)?.ok_or_else(|| {
+        self.own_row(timeline, id)?.ok_or_else(|| {
             CoreError::NotFound("this timeline's own version of the relationship".into())
         })?;
         let timelines = self.with_branches(timeline)?;
         let before = self.facts(&timelines, &[id])?;
         self.delete_row(timeline, id)?;
-        if !own.tombstone && self.shown_row(timeline, id)?.is_none() {
-            return Err(refused(
-                "the parent timeline has no version of this relationship to go back to",
-            ));
+        if self.shown_row(timeline, id)?.is_none() {
+            return Err(refused(match self.is_inherited(timeline, id)? {
+                true => {
+                    "the parent timeline's version isn't part of this timeline: it starts after this one branches off, or one of its entries isn't here"
+                }
+                false => "the parent timeline has no version of this relationship to go back to",
+            }));
         }
         self.drop_leftovers(id)?;
         self.refuse_circles(timeline, &[id], &before)?;
@@ -1631,13 +1791,11 @@ impl Universe {
             .collect::<Result<_, _>>()?;
         let timelines = self.timelines()?;
         for id in ids {
-            let rules = match self.kind(&id).and_then(|kind| self.rules(kind)) {
-                Ok(rules) => rules,
-                Err(e) => {
-                    damage.push(e.to_string());
-                    continue;
-                }
-            };
+            let rules = self.rules(self.kind(&id)?)?;
+            if let Some(damaged) = rules.kind.damaged {
+                damage.push(damaged);
+                continue;
+            }
             let mut circles = HashSet::new();
             for t in timelines.iter().filter(|_| rules.kind.acyclic) {
                 // One that a branch only inherits is the same circle.

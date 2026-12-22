@@ -29,4 +29,8 @@ max_sources: number | null, max_targets: number | null, fields: Array<FieldDef>,
 /**
  * Relationships of this kind in all timelines together. Ignored when saving.
  */
-used: number, };
+used: number, 
+/**
+ * What can't be read of it, which an import can bring. Such a kind can only be deleted. Ignored when saving.
+ */
+damaged?: string, };

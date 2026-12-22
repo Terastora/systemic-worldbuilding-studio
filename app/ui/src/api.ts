@@ -21,6 +21,7 @@ import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
 import type { PastEntry } from "./bindings/PastEntry";
 import type { Related } from "./bindings/Related";
+import type { RelatedPair } from "./bindings/RelatedPair";
 import type { RelationshipPatch } from "./bindings/RelationshipPatch";
 import type { RelationshipType } from "./bindings/RelationshipType";
 import type { Revision } from "./bindings/Revision";
@@ -34,7 +35,7 @@ import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -100,6 +101,8 @@ export const previewRelationshipType = (kind: RelationshipType) => invoke<Change
 export const deleteRelationshipType = (id: string) => invoke<void>("delete_relationship_type", { id });
 // Relationships as they read from one entry's page. Changes go to one timeline.
 export const relationships = (timeline: string, entry: string) => invoke<Related[]>("relationships", { timeline, entry });
+/** Up to `limit` real pairs of a kind, as examples of how it reads. */
+export const relationshipsOfKind = (timeline: string, kind: string, limit: number) => invoke<RelatedPair[]>("relationships_of_kind", { timeline, kind, limit });
 /** `inverse`: the other entry is the source ("ruled by"). */
 export const addRelationship = (timeline: string, entry: string, kind: string, inverse: boolean, other: string) =>
   invoke<Related>("add_relationship", { timeline, entry, kind, inverse, other });

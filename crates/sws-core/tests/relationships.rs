@@ -302,7 +302,8 @@ fn the_fields_of_a_kind_keep_the_values_they_have() {
         ops.map(|o| (o.description, o.entries_affected)).collect()
     };
     let gone = (
-        "Values of 'Hours' are kept but no longer shown".to_string(),
+        "Values of 'Hours' are kept but no longer shown, and no new field can have the key 'hours'"
+            .to_string(),
         1,
     );
     assert_eq!(said(&with(json!([]))), [gone]);
@@ -311,6 +312,15 @@ fn the_fields_of_a_kind_keep_the_values_they_have() {
         [("Values that don't fit their field".to_string(), 1)]
     );
     w.u.save_relationship_type(&with(json!([]))).unwrap();
+    // A new field must not show them as its own.
+    let again = json!([{"id": "f2", "key": "hours", "label": "Opening", "kind": "text"}]);
+    let said = refusal(w.u.save_relationship_type(&with(again)));
+    assert!(
+        said.contains("Opening") && said.contains("another key"),
+        "{said}"
+    );
+    let other = json!([{"id": "f2", "key": "opening", "label": "Opening", "kind": "text"}]);
+    w.u.save_relationship_type(&with(other)).unwrap();
     assert!(
         w.u.relationships("canon", &a).unwrap()[0]
             .metadata
@@ -918,7 +928,7 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 24, ..ProptestConfig::default() })]
     #[test]
     fn circles_are_refused_exactly_when_a_simple_check_finds_one(
-        steps in prop::collection::vec((0usize..5, 0usize..3, 0usize..6, 0usize..6), 1..40)
+        steps in prop::collection::vec((0usize..6, 0usize..3, 0usize..6, 0usize..6), 1..40)
     ) {
         let w = world();
         let id = w.parentage();
@@ -952,10 +962,20 @@ proptest! {
                     let done = w.u.remove_relationship(names[t], &ids[n]);
                     prop_assert_eq!(done.is_ok(), shown);
                     Ok(())
-                } else if held.get(&t) == Some(&false) {
+                } else if what == 4 && shown {
+                    // A version of its own stays when the one above goes.
+                    held.insert(t, true);
+                    let patch = json!({"notes": format!("{} {t}", w.log())});
+                    let patch: RelationshipPatch = serde_json::from_value(patch).unwrap();
+                    let entry = &who[model[n].0];
+                    w.u.update_relationship(names[t], entry, &ids[n], &patch).map(|_| ())
+                } else if what == 5 && held.contains_key(&t) && above == Some(true) {
                     held.remove(&t);
                     w.u.inherit_relationship(names[t], &ids[n])
                 } else {
+                    if what == 5 {
+                        prop_assert!(w.u.inherit_relationship(names[t], &ids[n]).is_err());
+                    }
                     Ok(())
                 }
             };
@@ -1355,4 +1375,298 @@ fn every_world_reads_from_both_sides() {
     }
     let expected = "Untitled (do not use yet): dates: This starts after Anna (to year 340)";
     assert_eq!(said.into_iter().collect::<Vec<_>>(), [expected]);
+}
+
+// Found in review.
+
+#[test]
+fn a_damaged_kind_is_marked_and_hides_nothing() {
+    for (column, value) in [
+        (
+            "metadata_schema_json",
+            r#"'{"fields": [{"id": "f", "key": "Office-Hours", "label": "x", "kind": "text"}]}'"#,
+        ),
+        ("allowed_target_types", "'{}'"),
+        ("max_sources", "5000000000"),
+        ("max_targets", "'many'"),
+    ] {
+        let w = world();
+        let good = w.kind(|k| k.name = "Good".into());
+        let bad = w.kind(|k| k.name = "Bad".into());
+        let [a, b] = w.nobles(["Ada", "Bo"]);
+        w.add("canon", &a, &good, &b).unwrap();
+        let r = w.add("canon", &a, &bad, &b).unwrap();
+        w.sql(&format!(
+            "UPDATE relationship_type SET {column} = {value} WHERE id = '{bad}'"
+        ));
+        let kinds = w.u.relationship_types().unwrap();
+        let marked = kinds.iter().map(|k| (k.name.as_str(), k.damaged.is_some()));
+        assert_eq!(
+            marked.collect::<Vec<_>>(),
+            [("Bad", true), ("Good", false)],
+            "{column}"
+        );
+        assert_eq!(w.page("canon", &a), ["parent of Bo"; 2]);
+        let problems = w.problems("canon", &a);
+        assert_eq!(
+            problems,
+            [format!("kind: {}", kinds[0].damaged.as_ref().unwrap())]
+        );
+        assert!(
+            problems[0].contains("The kind of relationship Bad is damaged"),
+            "{problems:?}"
+        );
+        assert_eq!(
+            w.u.relationships_of_kind("canon", &bad, 3).unwrap().len(),
+            1
+        );
+        // Saving it, or adding to it, would go by rules nobody can read.
+        let before = w.log();
+        refusal(w.u.save_relationship_type(&kinds[0]));
+        refusal(w.u.preview_relationship_type(&kinds[0]));
+        refusal(w.add("canon", &b, &bad, &a));
+        refusal(w.u.delete_relationship_type(&bad));
+        assert_eq!(w.log(), before);
+        assert_eq!(
+            validate(w.dir()).unwrap().damage,
+            [kinds[0].damaged.clone().unwrap()]
+        );
+        w.u.remove_relationship("canon", &r.id).unwrap();
+        w.u.delete_relationship_type(&bad).unwrap();
+        assert_eq!(w.u.relationship_types().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn dates_the_wrong_way_round_count_for_nothing() {
+    let w = world();
+    let id = w.kind(|k| (k.max_sources, k.source_must_exist) = (Some(1), true));
+    let ([a, b], vael) = (w.nobles(["Ada", "Bo"]), w.entry(&w.place, "Vael"));
+    let r = w.add("canon", &a, &id, &vael).unwrap();
+    w.patch(
+        "canon",
+        &a,
+        &r.id,
+        json!({"from": "year 5", "to": "year 6"}),
+    );
+    let r = w.add("canon", &b, &id, &vael).unwrap();
+    // First without older dates, when open bounds would last for ever, then with some.
+    for _ in 0..2 {
+        w.patch(
+            "canon",
+            &b,
+            &r.id,
+            json!({"from": "year 9", "to": "year 3"}),
+        );
+        assert_eq!(
+            w.problems("canon", &vael),
+            ["dates: The start is after the end"]
+        );
+        w.patch(
+            "canon",
+            &b,
+            &r.id,
+            json!({"from": "year 5", "to": "year 6"}),
+        );
+        assert_eq!(w.problems("canon", &vael).len(), 2);
+    }
+}
+
+#[test]
+fn a_patch_that_changes_nothing_writes_nothing() {
+    let w = world();
+    let id = w.kind(|_| {});
+    let [a, b] = w.nobles(["Ada", "Bo"]);
+    let r = w.add("canon", &a, &id, &b).unwrap().id;
+    w.patch(
+        "canon",
+        &a,
+        &r,
+        json!({"from": "soon", "notes": "n", "strength": 2}),
+    );
+    let before = (w.rows(), w.log());
+    for same in [
+        json!({}),
+        json!({"from": "soon", "to": "", "notes": "n", "strength": 2, "source": "", "metadata": "{}"}),
+    ] {
+        let seen = w.patch("alt", &a, &r, same);
+        assert!(!seen.own_version && seen.notes == "n");
+    }
+    assert_eq!((w.rows(), w.log()), before);
+    assert!(
+        w.patch("alt", &a, &r, json!({"strength": null}))
+            .own_version
+    );
+}
+
+#[test]
+fn an_unknown_canon_status_is_refused_in_words() {
+    let w = world();
+    let id = w.kind(|_| {});
+    let [a, b] = w.nobles(["Ada", "Bo"]);
+    let r = w.add("canon", &a, &id, &b).unwrap().id;
+    let patch = RelationshipPatch {
+        canon_status: Some("maybe".into()),
+        ..Default::default()
+    };
+    let said = refusal(w.u.update_relationship("canon", &a, &r, &patch));
+    assert_eq!(said, "there is no canon status 'maybe'");
+}
+
+#[test]
+fn a_version_from_above_that_is_not_shown_here_cannot_be_gone_back_to() {
+    let w = world();
+    let id = w.kind(|_| {});
+    let [a, b] = w.nobles(["Ada", "Bo"]);
+    let changed = w.add("canon", &a, &id, &b).unwrap().id;
+    let removed = w.add("canon", &b, &id, &a).unwrap().id;
+    w.patch("alt", &a, &changed, json!({"notes": "own"}));
+    w.u.remove_relationship("alt", &removed).unwrap();
+    // Alt leaves canon in year 100.
+    w.patch("canon", &a, &changed, json!({"from": "year 150"}));
+    w.patch("canon", &a, &removed, json!({"from": "year 150"}));
+    let before = (w.rows(), w.log(), w.page("alt", &a));
+    for id in [&changed, &removed] {
+        let said = refusal(w.u.inherit_relationship("alt", id));
+        assert!(said.contains("isn't part of this timeline"), "{said}");
+    }
+    assert_eq!((w.rows(), w.log(), w.page("alt", &a)), before);
+}
+
+#[test]
+fn a_kind_shows_real_pairs_with_the_words_of_each_side() {
+    let w = world();
+    let id = w.kind(|k| k.wording.forward_past = "was parent of".into());
+    let [a, b, c] = w.nobles(["Ada", "Bo", "Cy"]);
+    w.add("canon", &a, &id, &a).unwrap(); // no example of two sides
+    let r = w.add("canon", &a, &id, &b).unwrap().id;
+    w.patch("canon", &a, &r, json!({"to": "year 9"}));
+    w.add("alt", &b, &id, &c).unwrap();
+    let pairs = |timeline: &str, limit: u32| -> Vec<String> {
+        let all =
+            w.u.relationships_of_kind(timeline, &id, limit)
+                .unwrap()
+                .into_iter();
+        all.map(|p| {
+            format!(
+                "{} {} {}, {}",
+                p.source.name, p.forward, p.target.name, p.inverse
+            )
+        })
+        .collect()
+    };
+    assert_eq!(pairs("canon", 5), ["Ada was parent of Bo, child of"]);
+    assert_eq!((pairs("alt", 5).len(), pairs("alt", 1).len()), (2, 1));
+    assert!(
+        w.u.relationships_of_kind("canon", "no-kind", 5)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// The entry gets its own version in the branch after one of its relationships changed there.
+#[test]
+fn a_change_in_a_branch_stays_listed_when_the_entry_gets_its_own_version_there() {
+    let w = world();
+    let id = w.kind(|_| {});
+    let [a, b] = w.nobles(["Ada", "Bo"]);
+    w.pass();
+    let rename = |timeline: &str, name: &str| {
+        let patch = EntryPatch {
+            name: Some(name.into()),
+            ..Default::default()
+        };
+        w.u.update_entry(timeline, &a, &patch).unwrap();
+        w.pass();
+    };
+    rename("canon", "Ada I");
+    w.add("alt", &a, &id, &b).unwrap();
+    w.pass();
+    rename("alt", "Ada II");
+    rename("canon", "Elsewhere");
+    let steps = w.saves("alt", &a);
+    let words: Vec<_> = steps.iter().map(|s| s.1.as_str()).collect();
+    assert_eq!(words, ["Name", "Relationships", "Oldest version kept"]);
+    for (step, name, linked) in [(1, "Ada I", 1), (2, "Ada I", 0), (0, "Ada II", 1)] {
+        w.u.restore_revision("alt", &a, steps[step].0, true)
+            .unwrap();
+        w.pass();
+        assert_eq!(w.u.entry("alt", &a).unwrap().unwrap().name, name);
+        assert_eq!(w.page("alt", &a).len(), linked);
+    }
+}
+
+#[test]
+fn an_undo_says_whether_it_changed_relationships() {
+    let w = world();
+    let id = w.kind(|_| {});
+    let [a, b] = w.nobles(["Ada", "Bo"]);
+    w.pass();
+    w.add("canon", &a, &id, &b).unwrap();
+    w.pass();
+    let steps = w.saves("canon", &a);
+    let entry = w.u.entry("canon", &a).unwrap().unwrap();
+    let to = |step: usize, undo: bool| {
+        let saved =
+            w.u.restore_revision("canon", &a, steps[step].0, undo)
+                .unwrap();
+        assert_eq!(saved.entry, entry);
+        saved.relationships_changed
+    };
+    assert!(!to(1, false), "restoring a version leaves them alone");
+    assert!(!to(0, true), "nothing to change");
+    assert!(to(1, true));
+    assert!(to(0, true));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
+    /// Every step back and forward shows what the page showed then.
+    #[test]
+    fn undo_and_redo_go_through_the_same_pages(
+        branch in any::<bool>(), steps in prop::collection::vec((0usize..6, 0usize..3), 1..12)
+    ) {
+        let w = world();
+        let id = w.kind(|_| {});
+        let [a, b] = w.nobles(["A", "B"]);
+        let t = if branch { "alt" } else { "canon" };
+        let mut ids: Vec<String> =
+            (0..2).map(|_| w.add("canon", &a, &id, &b).unwrap().id).collect();
+        w.pass();
+        let page = || {
+            let all = w.u.relationships(t, &a).unwrap().into_iter();
+            let all = all.map(|r| (r.id, r.notes, r.to_lo, r.own_version, r.removed));
+            (w.u.entry(t, &a).unwrap().unwrap().name, all.collect::<BTreeSet<_>>())
+        };
+        let mut then = BTreeMap::from([(w.saves(t, &a)[0].0, page())]);
+        for (n, (what, which)) in steps.into_iter().enumerate() {
+            let r = ids[which % ids.len()].clone();
+            let patch = |json| {
+                let patch: RelationshipPatch = serde_json::from_value(json).unwrap();
+                w.u.update_relationship(t, &a, &r, &patch).map(|_| ())
+            };
+            // Some of these are refused, as they would be on the page.
+            let _ = match what {
+                0 => w.add(t, &b, &id, &a).map(|r| ids.push(r.id)),
+                1 => w.u.remove_relationship(t, &r),
+                2 => w.u.inherit_relationship(t, &r),
+                3 => patch(json!({"notes": n.to_string()})),
+                4 => patch(json!({"to": format!("year {}", n + 1)})),
+                _ => {
+                    let name = Some(format!("A{n}"));
+                    let patch = EntryPatch { name, ..Default::default() };
+                    w.u.update_entry(t, &a, &patch).map(|_| ())
+                }
+            };
+            w.pass();
+            then.insert(w.saves(t, &a)[0].0, page());
+        }
+        let saves: Vec<i64> = w.saves(t, &a).into_iter().map(|s| s.0).collect();
+        let known: Vec<i64> = saves.into_iter().filter(|s| then.contains_key(s)).collect();
+        for seq in known.iter().chain(known.iter().rev()) {
+            w.u.restore_revision(t, &a, *seq, true).unwrap();
+            w.pass();
+            prop_assert_eq!(&page(), &then[seq], "{:?}", w.saves(t, &a));
+        }
+    }
 }

@@ -64,8 +64,8 @@ pub fn generate(dir: &Path, size: Size) -> Universe {
     tx.execute_batch(
         "UPDATE universe_meta SET value = '01900000-0000-7000-8000-000000000000' WHERE key = 'id';
          UPDATE universe_meta SET value = '2026-01-01T00:00:00Z' WHERE key = 'created_at';
-         INSERT INTO relationship_type(id, key, forward_label, inverse_label)
-           VALUES ('knows', 'knows', 'knows', 'known by');
+         INSERT INTO relationship_type(id, key, forward_label, inverse_label, max_sources, max_targets)
+           VALUES ('knows', 'knows', 'knows', 'known by', 3, 3);
          INSERT INTO tag(id, name) VALUES ('t', 'coast');",
     )
     .unwrap();

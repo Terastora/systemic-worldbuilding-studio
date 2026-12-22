@@ -12,8 +12,9 @@ use std::time::Duration;
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
     EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, HistoryInfo, LinkTarget, PastEntry,
-    Picture, Related, RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery,
-    SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
+    Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry,
+    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
+    UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -280,6 +281,17 @@ fn relationships(
     entry: String,
 ) -> Result<Vec<Related>, CoreError> {
     session(&state).with_current(|u| u.relationships(&timeline, &entry))
+}
+
+/// A few examples of how a kind reads, for its editor.
+#[tauri::command(async)]
+fn relationships_of_kind(
+    state: State<'_, AppState>,
+    timeline: String,
+    kind: String,
+    limit: u32,
+) -> Result<Vec<RelatedPair>, CoreError> {
+    session(&state).with_current(|u| u.relationships_of_kind(&timeline, &kind, limit))
 }
 
 #[tauri::command(async)]
@@ -643,6 +655,7 @@ fn main() {
             preview_relationship_type,
             delete_relationship_type,
             relationships,
+            relationships_of_kind,
             add_relationship,
             update_relationship,
             remove_relationship,

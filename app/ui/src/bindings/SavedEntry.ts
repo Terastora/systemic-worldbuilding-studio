@@ -5,4 +5,8 @@ import type { FieldError } from "./FieldError";
 /**
  * An entry as saved, with what breaks its type's rules (saved anyway: nothing typed is lost).
  */
-export type SavedEntry = { entry: Entry, problems: Array<FieldError>, };
+export type SavedEntry = { entry: Entry, problems: Array<FieldError>, 
+/**
+ * Whether an undo put relationships back. They aren't part of `entry`, which may be the same as before.
+ */
+relationships_changed: boolean, };

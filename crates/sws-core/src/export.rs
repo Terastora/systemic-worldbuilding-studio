@@ -236,6 +236,14 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             }
             insert(&tx, table, rows.get(), version)?;
         }
+        if lists.iter().all(|(table, _)| *table != "revision") {
+            // One moment, however long it took: otherwise a page's history could start with several saves, and
+            // undo would take away what came with the import.
+            tx.execute(
+                "UPDATE revision SET changed_at = (SELECT max(changed_at) FROM revision)",
+                [],
+            )?;
+        }
         tx.commit()
             .map_err(|_| refused("a record refers to one that isn't there"))?;
         crate::types::sync_indexes(&universe.conn)?;

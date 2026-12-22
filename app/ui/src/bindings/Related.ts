@@ -39,6 +39,7 @@ own_version: boolean,
  */
 removed: boolean, 
 /**
- * What doesn't fit. `key`: `type`, `limit`, `from`, `to`, `dates` or `metadata.<field key>`.
+ * What doesn't fit. `key`: `type`, `limit`, `from`, `to`, `dates` or `metadata.<field key>`; or only `kind`, if
+ * the kind itself is damaged.
  */
 problems: Array<FieldError>, };

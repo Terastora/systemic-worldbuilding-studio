@@ -41,6 +41,9 @@ pub struct EntryPatch {
 pub struct SavedEntry {
     pub entry: Entry,
     pub problems: Vec<FieldError>,
+    /// Whether an undo put relationships back. They aren't part of `entry`, which may be the same as before.
+    #[serde(default)]
+    pub relationships_changed: bool,
 }
 
 /// Something that still points at an entry, so it can't be deleted.
@@ -436,7 +439,11 @@ impl Universe {
         }
         let stored = json_object(&entry.attributes, "attributes")?;
         problems.extend(self.validate_attributes(&entry.type_id, &Value::Object(stored))?);
-        Ok(SavedEntry { entry, problems })
+        Ok(SavedEntry {
+            entry,
+            problems,
+            relationships_changed: false,
+        })
     }
 
     /// Aliases belong to the entry in every timeline.

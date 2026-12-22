@@ -266,12 +266,19 @@ impl Universe {
         if !known {
             past.canon_status.clone_from(&now.canon_status);
         }
+        let mut relationships_changed = false;
         if archiving {
             match past.archived {
                 true => self.archive_entry(id)?,
                 false => self.restore_entry(id)?,
             }
+            let logged = || -> Result<i64, CoreError> {
+                let sql = "SELECT max(seq) FROM revision";
+                Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+            };
+            let before = logged()?;
             self.restore_relationships(timeline, id, seq)?;
+            relationships_changed = logged()? > before;
         }
         if past.aliases != now.aliases {
             self.write_aliases(id, &past.aliases)?;
@@ -287,7 +294,10 @@ impl Universe {
         if text(&past) == text(&now) {
             let saved = self.saved_entry(timeline, id, vec![])?;
             tx.commit()?;
-            return Ok(saved);
+            return Ok(SavedEntry {
+                relationships_changed,
+                ..saved
+            });
         }
         let saved = self.write_entry(
             timeline,
@@ -302,7 +312,10 @@ impl Universe {
             },
         )?;
         tx.commit()?;
-        Ok(saved)
+        Ok(SavedEntry {
+            relationships_changed,
+            ..saved
+        })
     }
 
     /// The log rows of the version the timeline shows, the entry's type and the timeline it was made in.
@@ -326,7 +339,52 @@ impl Universe {
             },
             |r| Ok(Logged { seq: r.get(0)?, kind: r.get(1)? }),
         )?;
-        Ok((rows.collect::<Result<_, _>>()?, type_id, home))
+        let mut rows: Vec<Logged> = rows.collect::<Result<_, _>>()?;
+        self.add_inherited(&mut rows, vid, id)?;
+        Ok((rows, type_id, home))
+    }
+
+    /// A relationship may have changed here before the entry got this version of its own. The page showed the
+    /// version from above then, so its rows of that time stand in: the last one before, and those in between.
+    fn add_inherited(&self, rows: &mut Vec<Logged>, vid: i64, id: &str) -> Result<(), CoreError> {
+        let first = rows.iter().find(|r| r.kind == "relationship");
+        let Some(first) = first.map(|r| r.seq) else {
+            return Ok(());
+        };
+        let made: Option<i64> = self.conn.query_row(
+            "SELECT max(seq) FROM revision WHERE record_kind = 'entity_version' AND record_key = ?1
+               AND op = 'insert' AND state ->> 'entity_id' = ?2",
+            params![vid.to_string(), id],
+            |r| r.get(0),
+        )?;
+        let Some(made) = made.filter(|made| first < *made) else {
+            return Ok(());
+        };
+        let mut stmt = self.conn.prepare(
+            "WITH RECURSIVE up(id, depth) AS (
+               SELECT t.parent_id, 1 FROM timeline t JOIN entity_version v ON v.timeline_id = t.id WHERE v.vid = ?1
+               UNION ALL
+               SELECT t.parent_id, up.depth + 1 FROM timeline t JOIN up ON t.id = up.id WHERE up.depth < 64)
+             SELECT seq, record_kind FROM revision
+             WHERE record_kind = 'entity_version' AND state ->> 'entity_id' = ?2 AND seq < ?3
+               AND record_key = (SELECT CAST(v.vid AS TEXT) FROM entity_version v JOIN up ON v.timeline_id = up.id
+                                 WHERE v.entity_id = ?2 ORDER BY up.depth LIMIT 1)
+             ORDER BY seq",
+        )?;
+        let above: Vec<Logged> = stmt
+            .query_map(params![vid, id, made], |r| {
+                Ok(Logged {
+                    seq: r.get(0)?,
+                    kind: r.get(1)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let last = above.iter().map(|r| r.seq).filter(|seq| *seq < first).max();
+        // The number of this version may have been another's before.
+        rows.retain(|r| r.kind != "entity_version" || r.seq >= made);
+        rows.extend(above.into_iter().filter(|r| Some(r.seq) >= last));
+        rows.sort_by_key(|r| r.seq);
+        Ok(())
     }
 
     /// Adds one row to the state; returns when it was written, as text and in seconds.

@@ -50,7 +50,9 @@ pub fn inherit_relationship(&self, timeline: &str, id: &str) -> Result<()>   // 
 ```
 - `id` is the `lineage_id`. `Related` is seen from `entry`: `id`, `kind`, `inverse`, `phrase`, the other entry (id, name, type, archived), `from` and `to` as typed, their bounds (null = open), strength, status, canon status, source, notes, metadata, who claims it, `own_version`, `removed`, and `problems`.
 - `RelationshipPatch`: optional `from`, `to` (text; the core alone turns it into days), strength, status, canon status, source, notes, metadata. Kind and entries don't change: remove and add instead.
-- `problems` have a key each: `type`, `limit`, `from`, `to`, `dates` (start after end, or outside a life) or `metadata.<field key>`.
+- `problems` have a key each: `type`, `limit`, `from`, `to`, `dates` (start after end, or outside a life) or `metadata.<field key>`; or only `kind`, if the kind is damaged.
+- `relationships_of_kind(timeline, kind, limit)` gives a few real pairs with the words of each side, for the kind editor.
+- `SavedEntry.relationships_changed` tells the screen that an undo put relationships back although the entry is the same.
 - `find_entries` gets an optional list of types, child types included, for choosing who.
 
 ## Rules
@@ -59,12 +61,13 @@ pub fn inherit_relationship(&self, timeline: &str, id: &str) -> Result<()>   // 
 - **Pointed out, but saved:** more than allowed at one moment (compared over the time each certainly lasted, so a reign that starts on the day another ends is fine; claims left out); outside the life of an entry that must exist (an open end isn't compared, KI-010); a date that can't be read; a start after the end; a kind's own field with a wrong value; a type no longer allowed. These are worked out on reading, so nothing goes stale, and shown in reading too.
 - **Direction:** `directed = 0` means the same from both sides: one wording, one list of types, never together with "no circles". What is saved for the source side counts for both, and "how many sources" counts from either side. One from an entry to itself is listed once.
 - **Wording:** the word for the entry's field value; else the past form if it has an end; else the plain label. A missing field or word falls back, it is never an error. Nothing about sex or grammar is built in.
-- **A kind's own fields:** no links; the key and the sort can't change once a relationship has a value for them. Taking a field away keeps its values, unseen (the preview says so).
+- **A kind's own fields:** no links; the key and the sort can't change once a relationship has a value for them. Taking a field away keeps its values, unseen (the preview says so), and no new field can have a key that has values: it would show them as its own.
+- **A damaged kind** (an import can bring one) is listed with `damaged` saying why, and its relationships with that as their only problem. It can't be changed or added to, only deleted once nothing uses it.
 - **Dates:** "year N", "year N day D", or "between A and B". Stored through `plain_count_ticks` only, so KI-033 (days or seconds) is decided in one place; if it becomes seconds, that migration must include this table. Text that can't be read is kept and that end stays open; a start after the end keeps the last good dates (as `entries.rs:330-351`). An uncertain start that could be later than the end is cut off at the latest end.
 - **Canon status** starts as that of the open entry and is shown only where it differs from it. **Status** is a short text ("secret", "in name only"), offered again once used. **Strength** is any number.
 
 ## On screen
-- Under the article: one group per phrase, each line with name, type, dates and notes. A group with three or more dated lines also gets a strip of reigns to scale. Entries in the archive stay listed, dimmed, because they still block deletion.
+- Under the article (version A, "one line each, with its own bar", chosen by the owner on 2026-12-23): a group with three or more dated lines is a block of its own, headed by the phrase and a count ("5 nobles"), with one row per line: small picture, name, a bar on one shared scale, years. Uncertain ends are striped, claimed and disputed bars striped in the accent colour, open ends fade out. All other groups share one list under "Relationships": phrase (once per group), picture, name, marks, years. Only years are written; the full dates show on pointing and on focus and are read aloud. A type is written only where it tells something. Notes, source and problems stand under the line. Where a bar would be too short to read, there are no bars. Entries in the archive stay listed, dimmed, because they still block deletion.
 - While editing the entry: a line opens as a sentence with blanks and saves as you type. **Add** offers only phrases that fit the entry, then who. "New kind…" is always there.
 - Right-click on a line: open, edit or archive the other entry; edit, add another like it, add any, remove, back to the parent timeline's version (if it has its own); edit the kind; picture. On a kind in the sidebar: open, new, delete.
 - Kinds have their own list in the sidebar and an editor drawn as the link itself.
@@ -72,10 +75,11 @@ pub fn inherit_relationship(&self, timeline: &str, id: &str) -> Result<()>   // 
 ## Timelines
 - The first change in a branch copies the row under the same `lineage_id`; Canon stays as it is.
 - Removing one that is only inherited writes a tombstone; it is listed as "not in this timeline" with **Bring back**. Removing one that is the timeline's own and inherits nothing deletes the row.
+- A change that changes nothing makes no version. Going back to the parent timeline's version is refused if that one isn't shown here (it starts after the branching, or an entry isn't here): the relationship would vanish.
 - A tombstone goes when no timeline above it has a version left that isn't one itself. Otherwise they would block deleting the entry for good, with no screen to remove them.
 
 ## History, undo, search, deletion
-- **History:** both entries' pages list "Relationships" among what a save touched. A timeline's page lists only that timeline's own changes, because only those can be undone there. **Restore this version** leaves relationships as they are and says so: they belong to two pages (as archiving does today).
+- **History:** both entries' pages list "Relationships" among what a save touched. A timeline's page lists only that timeline's own changes, because only those can be undone there. They stay listed when the entry gets its own version in a branch later: the version it had until then is the first step. **Restore this version** leaves relationships as they are and says so: they belong to two pages (as archiving does today).
 - **Undo** (`restore_revision` with `archiving`, `history.rs:220`) does put them back, by `lineage_id`, because row numbers are reused. Bringing back one that was removed also brings back the "not in this timeline" of the branches below that went with it. It is refused if it would close a circle, or if the kind or an entry has been deleted for good. One whose beginning is no longer in the shortened history is left as it is. It must then write only what differs: today it always calls `write_entry`, which would give a branch its own copy of the entry. The "not here" guard (`Workspace.tsx:180`) needs the same care. Removing asks nothing and shows **Undo**.
 - **Search** doesn't look into relationships yet. **Duplicating** a universe and templates work once the new columns are copied.
 - **Deleting** an entry keeps its refusal; the list uses the plain label from the other entry's side. `delete_type` is refused while a kind names the type: dropping the id could turn "only Laws" into "anything".
