@@ -22,7 +22,7 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 | Export | none | 10 s | 1 s |
 | Export with the history | none | 20 s | 1.8 s |
 
-The limits themselves are in `crates/sws-core/benches/scale.rs`. A **target** is what the author should get on their own computer. A **limit** only finds regressions: it is well above what was measured, because CI machines are slower and the same code varies by half from run to run. That is why the limit for search is above its target. The slowest search is at its target already (KI-032).
+The limits themselves are in `crates/sws-core/benches/scale.rs`. A **target** is what the author should get on their own computer. A **limit** only finds regressions: it is well above what was measured, because CI machines differ and the same code varies by half from run to run. That is why the limit for search is above its target. The slowest search is at its target already (KI-032).
 
 **When the check fails:** run it again. If it fails again, compare with the last run on `main` and find what got slower. Raise a limit only for a reason that is written here.
 

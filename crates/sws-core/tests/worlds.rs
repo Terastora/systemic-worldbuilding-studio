@@ -138,13 +138,25 @@ fn every_world_can_be_worked_on() {
                     .create_entry(&category.type_id, &timeline.id, "New")
                     .unwrap();
                 for old in u.entries(&timeline.id, &category.type_id).unwrap() {
+                    if old.id == new.id {
+                        continue; // renaming it would, rightly, change the links to it
+                    }
+                    let before = u.entry(&timeline.id, &old.id).unwrap().unwrap();
                     let patch = EntryPatch {
                         name: Some(format!("{} II", old.name)),
                         body_md: Some(format!("See [New](swu://entity/{}).", new.id)),
+                        // Written again as they are: these are where the worlds differ.
+                        attributes: Some(before.attributes.clone()),
+                        dates_meta: Some(before.dates_meta.clone()),
                         ..Default::default()
                     };
-                    let saved = u.update_entry(&timeline.id, &old.id, &patch).unwrap();
-                    assert_eq!(saved.entry.name, format!("{} II", old.name).trim());
+                    u.update_entry(&timeline.id, &old.id, &patch).unwrap();
+                    let after = u.entry(&timeline.id, &old.id).unwrap().unwrap();
+                    assert_eq!(Some(&after.body_md), patch.body_md.as_ref());
+                    let json = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+                    assert_eq!(json(&after.attributes), json(&before.attributes));
+                    assert_eq!(json(&after.dates_meta), json(&before.dates_meta));
+                    assert_eq!(after.name, format!("{} II", old.name).trim());
                 }
             }
         }
@@ -184,6 +196,37 @@ fn only_the_contradictory_world_has_problems_and_all_of_them_are_found() {
         };
         assert_eq!(found, expected, "{world}");
     }
+}
+
+#[test]
+fn each_branch_of_the_alternate_history_shows_its_own_entries() {
+    let (_tmp, u) = load("alternate-history");
+    let listed = listed(&u);
+    let shown = |timeline: &str| -> BTreeSet<&str> {
+        let here = listed.iter().filter(|(t, ..)| t == timeline);
+        here.map(|(_, _, name)| name.as_str()).collect()
+    };
+    let both = [
+        "The canal vote",
+        "Puerto Almirante",
+        "Santa Rita del Monte",
+        "Inés Ferrer",
+        "J. W. Cole",
+        "El Faro",
+    ];
+    let mut canon = BTreeSet::from(both);
+    canon.extend([
+        "The route survey",
+        "The canal opens",
+        "Dockers' strike",
+        "The Canal Gazette",
+    ]);
+    assert_eq!(shown("canon"), canon);
+    // The survey is from before the branch: only its removal there hides it.
+    assert_eq!(shown("no-canal"), both.into());
+    let mut war = BTreeSet::from(both);
+    war.extend(["The long strike", "General Ortuño"]);
+    assert_eq!(shown("no-canal-war"), war);
 }
 
 /// What makes each world different, so that a later change can't make them alike.
@@ -229,8 +272,29 @@ fn each_world_keeps_what_makes_it_different() {
         None
     }
 
-    // Five generations, and never two undisputed kings at once.
+    // Five generations, and undisputed reigns that follow each other to the day.
     assert!(longest(&related("medieval-realm", "parent")).unwrap() >= 4);
+    let mut reigns: Vec<(i64, i64)> = rows("medieval-realm", "relationships")
+        .iter()
+        .filter(|r| r["valid_from_lo"] != i64::MIN && r["canon_status"] == "canon")
+        .filter(|r| {
+            related("medieval-realm", "holds")
+                .iter()
+                .any(|h| r["source_id"] == h.0 && r["target_id"] == h.1)
+        })
+        .map(|r| {
+            (
+                r["valid_from_hi"].as_i64().unwrap(),
+                r["valid_to_lo"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    reigns.sort();
+    assert_eq!(reigns.len(), 4);
+    assert!(
+        reigns.windows(2).all(|two| two[0].1 == two[1].0),
+        "{reigns:?}"
+    );
     // Billions of years back, and years of another length.
     let oldest = rows("interstellar-polity", "entity_versions");
     let oldest = oldest.iter().map(|v| v["exists_from_lo"].as_i64().unwrap());
@@ -256,25 +320,44 @@ fn each_world_keeps_what_makes_it_different() {
     assert!(grazed.iter().any(|g| again(g) >= 4));
     assert_eq!(longest(&related("nomadic-peoples", "follows")), None);
     assert_eq!(years("nomadic-peoples"), "364");
-    // A status of the author's own that counts as fact.
+    // Shares that add up, and a status of the author's own that counts as fact.
+    let shares = rows("corporate-state", "relationships");
+    let total: f64 = shares
+        .iter()
+        .filter(|r| {
+            r["strength"]
+                .as_f64()
+                .is_some_and(|s| s == 0.51 || s == 0.49)
+        })
+        .map(|r| r["strength"].as_f64().unwrap())
+        .sum();
+    assert_eq!(total, 1.0);
     let own = rows("corporate-state", "canon_statuses");
     assert!(
         own.iter()
             .any(|s| s["builtin"] == false && s["counts_as_fact"] == true)
     );
-    // No time at all, and no place.
-    let dream = rows("dream-without-worlds", "entity_versions");
-    assert!(
-        dream
-            .iter()
-            .all(|v| v["exists_from_lo"] == i64::MIN && v["exists_to_hi"] == i64::MAX)
-    );
+    // No time at all.
+    for (list, from, to) in [
+        ("entity_versions", "exists_from_lo", "exists_to_hi"),
+        ("relationships", "valid_from_lo", "valid_to_hi"),
+        ("assertions", "valid_from_lo", "valid_to_hi"),
+    ] {
+        let dream = rows("dream-without-worlds", list);
+        assert!(
+            !dream.is_empty()
+                && dream
+                    .iter()
+                    .all(|r| r[from] == i64::MIN && r[to] == i64::MAX)
+        );
+    }
+    assert!(!text("dream-without-worlds").contains("\"date\""));
     // A circle of parents, and two rulers of one place at once.
     assert_eq!(longest(&related("contradictory-drafts", "parent")), None);
     let rules = related("contradictory-drafts", "rules");
     assert!(rules[0].1 == rules[1].1 && rules[0].2 < rules[1].3 && rules[1].2 < rules[0].3);
 
-    // No type of entry that most of them have.
+    // No two of them share a type of entry.
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for world in WORLDS {
         for kind in rows(world, "types") {
@@ -292,17 +375,18 @@ fn no_world_is_part_of_the_app() {
     let mut marks: Vec<String> = WORLDS.map(String::from).into();
     marks.extend(WORLDS.map(|w| data(w)["universe"]["name"].as_str().unwrap().to_string()));
     marks.push("fixtures/worlds".into());
+    // What the build reads: the crates, the app and the published format.
+    let mut parts: Vec<PathBuf> = ["app", "app/ui", "app/src-tauri", "docs/formats"]
+        .map(|p| root().join(p))
+        .into();
+    parts.extend(
+        std::fs::read_dir(root().join("crates"))
+            .unwrap()
+            .map(|c| c.unwrap().path()),
+    );
     let mut left = vec![];
-    for part in [
-        "crates/sws-core",
-        "crates/sws-cli",
-        "app",
-        "app/ui",
-        "app/src-tauri",
-    ] {
-        for file in std::fs::read_dir(root().join(part)).unwrap() {
-            left.push(file.unwrap().path());
-        }
+    for part in parts {
+        left.extend(std::fs::read_dir(part).unwrap().map(|f| f.unwrap().path()));
     }
     let mut read = 0;
     while let Some(path) = left.pop() {
@@ -323,15 +407,22 @@ fn no_world_is_part_of_the_app() {
         }
         if path.is_dir() {
             left.extend(std::fs::read_dir(&path).unwrap().map(|f| f.unwrap().path()));
-        } else if let Ok(content) = std::fs::read_to_string(&path) {
-            read += 1;
-            for mark in &marks {
-                assert!(
-                    !content.contains(mark),
-                    "{} mentions {mark}",
-                    path.display()
-                );
-            }
+            continue;
+        }
+        read += 1;
+        let packed = ["sqlite", "db", "zip", "swsarchive"];
+        let ending = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        assert!(
+            !packed.contains(&ending),
+            "{} may hold a universe",
+            path.display()
+        );
+        let content = std::fs::read(&path).unwrap();
+        for mark in &marks {
+            let found = content
+                .windows(mark.len())
+                .any(|part| part == mark.as_bytes());
+            assert!(!found, "{} mentions {mark}", path.display());
         }
     }
     assert!(read > 80, "only {read} files were looked at");

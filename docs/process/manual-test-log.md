@@ -389,3 +389,17 @@ cargo-deny 0.22.3 and npm, run by hand with the rules CI uses.
 | 6 | The temporary folder after a pass and a failure | Empty. Before the review a failure left 324 MB |
 
 Not run here: Linux (CI does), and the app itself with a universe of this size.
+
+## 2026-12-22: seven test worlds (issue #18), Windows 11 Pro 10.0.26300
+
+The worlds were loaded into folders with `sws_core::import` by a throwaway test, because nothing in the app or the tool imports yet. App: a release build with its own identifier (`app.sws.studio.searchtest`) and profile, with the entry page of pull request 63, driven with real mouse and key events.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | `sws validate` on each world | Pass: no damage in any; 11 problems in the contradictory one, none in the others |
+| 2 | Open each world in the app, and every entry in every timeline | Pass: 91 pages, each with its own title, no error on any |
+| 3 | Edit the entry with the most contradictions | Opens; the unreadable date and the wrong values are pointed out |
+| 4 | Look for the worlds' names in the built app | None; a text that is in the app was found the same way |
+| 5 | Fill in a date field ("Born: year 1040") | **Fails: refused, and stored dates show as raw data (KI-034).** Not caused by this change |
+
+Not run: Linux by hand (CI runs the tests there); relationships and dated facts have no screens to try.
