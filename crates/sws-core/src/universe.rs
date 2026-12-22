@@ -24,7 +24,7 @@ fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
 }
 
 /// A folder name that is valid on Windows, macOS and Linux, derived from a universe name.
-fn folder_name(name: &str) -> Result<String, CoreError> {
+pub(crate) fn folder_name(name: &str) -> Result<String, CoreError> {
     let kept: String = name
         .chars()
         .filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c))
@@ -41,7 +41,7 @@ fn folder_name(name: &str) -> Result<String, CoreError> {
     }
     Ok(folder)
 }
-const DB_FILE: &str = "universe.sqlite";
+pub(crate) const DB_FILE: &str = "universe.sqlite";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
