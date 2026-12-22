@@ -3,8 +3,12 @@
 /**
  * What an export wrote.
  */
-export type ExportInfo = { path: string, entries: number, pictures: number, 
+export type ExportInfo = { path: string, entries: number, 
 /**
- * Pictures whose file is gone or damaged, so they could not be exported.
+ * Pictures and attached files.
+ */
+pictures: number, 
+/**
+ * Those whose file is gone or damaged, so they could not be exported.
  */
 missing: number, };

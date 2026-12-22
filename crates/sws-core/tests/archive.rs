@@ -7,18 +7,22 @@ use std::path::{Path, PathBuf};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags};
 use sws_core::{
-    CoreError, NoopSink, Picture, Session, Universe, auto_backup, backup, backups, restore,
+    CoreError, NoopSink, Picture, Session, Universe, Upload, auto_backup, backup, backups, restore,
 };
 
-fn picture(shade: u8) -> Picture {
+fn png(shade: u8) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     image::RgbImage::from_pixel(8, 6, image::Rgb([shade, 90, 40]))
         .write_to(&mut out, image::ImageFormat::Png)
         .unwrap();
-    Picture::read("saltmarch.png", out.get_ref()).unwrap()
+    out.into_inner()
 }
 
-/// A universe with a type, an entry and a picture, in `<tmp>/Vael`.
+fn picture(shade: u8) -> Picture {
+    Picture::read("saltmarch.png", &png(shade)).unwrap()
+}
+
+/// A universe with a type, an entry, its picture and two attached files, in `<tmp>/Vael`.
 fn universe() -> (tempfile::TempDir, Universe, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let u = Universe::create_in(tmp.path(), "Vael").unwrap();
@@ -26,6 +30,10 @@ fn universe() -> (tempfile::TempDir, Universe, PathBuf) {
     let salt = u.create_entry(&place, "canon", "Saltmarch").unwrap().id;
     u.set_picture(&format!("entry:{salt}"), &picture(1))
         .unwrap();
+    let plan = Upload::read("plan.png", &png(2)).unwrap();
+    u.attach(&salt, &plan).unwrap();
+    let ledger = Upload::read("ledger.pdf", b"%PDF-1.7 the ledger").unwrap();
+    u.attach(&salt, &ledger).unwrap();
     let dir = PathBuf::from(u.info().path);
     (tmp, u, dir)
 }
@@ -177,7 +185,8 @@ fn a_damaged_or_tampered_backup_is_refused_and_leaves_nothing() {
     });
     refused(&no_list, "list of contents is missing");
 
-    // Listed and correct, but it would land outside the new folder.
+    // Listed and correct, but one file would land outside the new folder.
+    let first = std::cell::OnceCell::new();
     for bad in [
         "../evil.png",
         "assets/../../evil.png",
@@ -185,16 +194,19 @@ fn a_damaged_or_tampered_backup_is_refused_and_leaves_nothing() {
         "assets\\\\evil.png",
     ] {
         let archive = rewrite(&good, |name, bytes| {
+            if name.starts_with("assets/") {
+                first.get_or_init(|| name.to_string());
+            }
             if name == "manifest.json" {
                 let text = String::from_utf8(bytes).unwrap();
-                let at = text.find("assets/").unwrap();
+                let at = text.find(first.get().unwrap()).unwrap();
                 let end = at + text[at..].find('"').unwrap();
                 let text = format!("{}{bad}{}", &text[..at], &text[end..]);
                 return Some((name.into(), text.into_bytes()));
             }
             let bad = bad.replace("\\\\", "\\");
             Some((
-                if name.starts_with("assets/") {
+                if first.get().is_some_and(|f| f == name) {
                     bad
                 } else {
                     name.into()
@@ -202,7 +214,7 @@ fn a_damaged_or_tampered_backup_is_refused_and_leaves_nothing() {
                 bytes,
             ))
         });
-        refused(&archive, "");
+        refused(&archive, "unexpected file");
     }
     assert!(!tmp.path().join("evil.png").exists());
 }

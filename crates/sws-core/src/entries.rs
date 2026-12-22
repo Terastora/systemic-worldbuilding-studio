@@ -44,6 +44,9 @@ pub struct SavedEntry {
     /// Whether an undo put relationships back. They aren't part of `entry`, which may be the same as before.
     #[serde(default)]
     pub relationships_changed: bool,
+    /// The names of files a restore had to leave out, because they were deleted since.
+    #[serde(default)]
+    pub files_gone: Vec<String>,
 }
 
 /// Something that still points at an entry, so it can't be deleted.
@@ -443,6 +446,7 @@ impl Universe {
             entry,
             problems,
             relationships_changed: false,
+            files_gone: vec![],
         })
     }
 
@@ -611,7 +615,7 @@ impl Universe {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn require_entity(&self, id: &str) -> Result<(), CoreError> {
+    pub(crate) fn require_entity(&self, id: &str) -> Result<(), CoreError> {
         let exists: bool = self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM entity WHERE id = ?1)",
             [id],

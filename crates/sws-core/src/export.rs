@@ -22,7 +22,7 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
@@ -46,6 +46,7 @@ const LISTS: &[(&str, &str, &str)] = &[
     ),
     ("validation_issues", "validation_issue", "fingerprint"),
     ("assets", "asset", "sha256"),
+    ("attachments", "attachment", "entity_id, sha256"),
     ("pictures", "picture", "owner"),
     (HISTORY, "revision", "seq"),
 ];
@@ -54,7 +55,10 @@ const HISTORY: &str = "revisions";
 /// Without the history, what the author took away stays out too: these rows outlive their last use.
 const IN_USE: &[(&str, &str)] = &[
     ("tag", "WHERE id IN (SELECT tag_id FROM entity_tag)"),
-    ("asset", "WHERE sha256 IN (SELECT sha256 FROM picture)"),
+    (
+        "asset",
+        "WHERE sha256 IN (SELECT sha256 FROM picture UNION SELECT sha256 FROM attachment)",
+    ),
 ];
 
 fn rows_to_export(table: &str, history: bool) -> &'static str {
@@ -97,8 +101,9 @@ const YES_NO: &[&str] = &[
 pub struct ExportInfo {
     pub path: String,
     pub entries: u32,
+    /// Pictures and attached files.
     pub pictures: u32,
-    /// Pictures whose file is gone or damaged, so they could not be exported.
+    /// Those whose file is gone or damaged, so they could not be exported.
     pub missing: u32,
 }
 
@@ -206,6 +211,7 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             Some(rows) => lists.push((*table, rows)),
             None if *list == HISTORY => {}
             None if version < 3 && matches!(*list, "folders" | "entity_folders") => {}
+            None if version < 4 && *list == "attachments" => {}
             None => return Err(missing(list)),
         }
     }
@@ -250,6 +256,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
         if let Some(why) = crate::folders::not_allowed(&tx)? {
             return Err(refused(why));
         }
+        if let Some(why) = crate::attachments::not_allowed(&tx)? {
+            return Err(refused(why));
+        }
         tx.commit()
             .map_err(|_| refused("a record refers to one that isn't there"))?;
         crate::types::sync_indexes(&universe.conn)?;
@@ -262,10 +271,15 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             let target = partial.join(&path);
             std::fs::create_dir_all(target.parent().expect("inside the new folder"))?;
             let mut out = File::create(target)?;
-            let (_, sha) = copy_hashed(File::open(from)?, &mut out, CoreError::from)?;
+            let (size, sha) = copy_hashed(File::open(from)?, &mut out, CoreError::from)?;
             out.sync_all()?;
             if !path.contains(&format!("/{sha}.")) {
                 return Err(refused(format!("{path} doesn't match its checksum")));
+            }
+            let sql = "SELECT bytes FROM asset WHERE sha256 = ?1";
+            let listed: i64 = universe.conn.query_row(sql, [sha], |r| r.get(0))?;
+            if listed != size as i64 {
+                return Err(refused(format!("{path} isn't as large as the list says")));
             }
         }
         universe.close(&crate::NoopSink);
@@ -302,7 +316,7 @@ fn in_new_folder<T>(
     made
 }
 
-/// Every stored picture's path inside the universe or export. The names become file paths, and the data may
+/// Every stored picture's and attached file's path inside the universe or export. The names become file paths, and the data may
 /// come from someone else, so anything but our own shape is an error, each on its own.
 pub(crate) fn asset_paths(
     conn: &Connection,

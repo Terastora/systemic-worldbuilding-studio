@@ -10,34 +10,35 @@ use image::{
     metadata::Orientation,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use ts_rs::TS;
 
 use crate::{CoreError, Session, Universe};
 
-const MAX_FILE: usize = 40 * 1024 * 1024;
+pub(crate) const MAX_FILE: usize = 40 * 1024 * 1024;
 /// The most pixels one side may have, and the most memory decoding may take.
-const MAX_SIDE: u32 = 16_000;
+pub(crate) const MAX_SIDE: u32 = 16_000;
 const MAX_DECODED: u64 = 512 * 1024 * 1024;
 /// Larger pictures are stored shrunk to this: enough for a full-width page, and kind to the author's disk.
 const KEPT_SIDE: u32 = 2560;
 
 /// A checked picture, ready to store. Making one can take a second, so it needs no universe (and no lock).
 pub struct Picture {
-    bytes: Vec<u8>,
-    ext: &'static str,
-    filename: String,
-    width: u32,
-    height: u32,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) ext: &'static str,
+    pub(crate) filename: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
-/// Files in `assets/` that nothing shows any more. They are never deleted automatically.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct UnusedFiles {
-    pub count: u32,
-    pub bytes: f64,
+/// Which of the four kinds of picture the content is, whatever its name says.
+pub(crate) fn picture_ext(bytes: &[u8]) -> Option<&'static str> {
+    Some(match image::guess_format(bytes).ok()? {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::WebP => "webp",
+        ImageFormat::Gif => "gif",
+        _ => return None,
+    })
 }
 
 fn refused(why: impl Into<String>) -> CoreError {
@@ -49,25 +50,19 @@ impl Picture {
     /// short still opens, with its end missing, and is accepted.)
     pub fn read(filename: &str, bytes: &[u8]) -> Result<Self, CoreError> {
         if bytes.len() > MAX_FILE {
-            return Err(refused("the picture is larger than 40 MB"));
+            return Err(refused("The picture is larger than 40 MB"));
         }
         let unreadable =
-            |_| refused("this isn't a picture the app can read; use a PNG, JPEG, WebP or GIF file");
+            |_| refused("This isn't a picture the app can read; use a PNG, JPEG, WebP or GIF file");
+        let ext = picture_ext(bytes).ok_or_else(|| unreadable(()))?;
         let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-        let ext = match reader.format() {
-            Some(ImageFormat::Png) => "png",
-            Some(ImageFormat::Jpeg) => "jpg",
-            Some(ImageFormat::WebP) => "webp",
-            Some(ImageFormat::Gif) => "gif",
-            _ => return Err(unreadable(())),
-        };
         let mut limits = Limits::default();
         limits.max_image_width = Some(MAX_SIDE);
         limits.max_image_height = Some(MAX_SIDE);
         limits.max_alloc = Some(MAX_DECODED);
         reader.limits(limits);
         let explain = |e: image::ImageError| match e {
-            image::ImageError::Limits(_) => refused("the picture has too many pixels to open"),
+            image::ImageError::Limits(_) => refused("The picture has too many pixels to open"),
             _ => unreadable(()),
         };
         let mut decoder = reader.into_decoder().map_err(explain)?;
@@ -77,7 +72,7 @@ impl Picture {
         let profile = decoder.icc_profile().ok().flatten();
         let profile = profile.filter(|p| p.get(16..20) == Some(b"RGB "));
         if decoder.total_bytes() > MAX_DECODED {
-            return Err(refused("the picture has too many pixels to open"));
+            return Err(refused("The picture has too many pixels to open"));
         }
         let mut image = DynamicImage::from_decoder(decoder).map_err(explain)?;
         let (mut kept, mut ext) = (bytes.to_vec(), ext);
@@ -119,20 +114,30 @@ impl Picture {
         hash.iter().map(|b| format!("{b:02x}")).collect()
     }
 
-    /// Written under a temporary name, flushed and renamed: a file with the final name is complete.
+    /// Written under a temporary name, flushed and renamed: a file with the final name is complete. One that
+    /// is there but was changed or damaged is replaced.
     fn write(&self, path: &Path) -> Result<(), CoreError> {
-        if std::fs::metadata(path).is_ok_and(|m| m.len() == self.bytes.len() as u64) {
+        let size = self.bytes.len() as u64;
+        if std::fs::metadata(path).is_ok_and(|m| m.len() == size)
+            && std::fs::read(path).is_ok_and(|there| there == self.bytes)
+        {
             return Ok(());
         }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("tmp");
-        let mut file = std::fs::File::create(&tmp)?;
-        file.write_all(&self.bytes)?;
-        file.sync_all()?;
-        drop(file);
-        Ok(std::fs::rename(&tmp, path)?)
+        let written = (|| {
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(&self.bytes)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, path)
+        })();
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp); // a full disk gets its space back
+        }
+        Ok(written?)
     }
 }
 
@@ -164,7 +169,7 @@ fn picture_of(conn: &Connection, owner: &str) -> Result<Option<(String, String)>
 }
 
 impl Universe {
-    fn folder(&self) -> PathBuf {
+    pub(crate) fn folder(&self) -> PathBuf {
         PathBuf::from(self.info().path)
     }
 
@@ -177,6 +182,7 @@ impl Universe {
 
     /// `owner` is `universe`, `type:<id>` or `entry:<id>`.
     pub fn set_picture(&self, owner: &str, picture: &Picture) -> Result<(), CoreError> {
+        let tx = self.writing()?;
         let exists = match owner.split_once(':') {
             None => owner == "universe",
             Some(("type", id)) => self.has("SELECT 1 FROM entity_type WHERE id = ?1", id)?,
@@ -186,12 +192,21 @@ impl Universe {
         if !exists {
             return Err(CoreError::NotFound(owner.to_owned()));
         }
+        let sha = self.store(picture)?;
+        self.choose_picture(owner, &sha)?;
+        Ok(tx.commit()?)
+    }
+
+    /// Stores the file and its record, inside the caller's `writing`; returns its SHA-256. The record of a file
+    /// that is there already keeps its name.
+    pub(crate) fn store(&self, picture: &Picture) -> Result<String, CoreError> {
         let sha = picture.sha256();
         picture.write(&asset_path(&self.folder(), &sha, picture.ext))?;
-        let tx = self.conn.unchecked_transaction()?;
-        tx.execute(
+        self.conn.execute(
             "INSERT INTO asset(sha256, ext, filename, bytes, width, height)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(sha256) DO NOTHING",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(sha256) DO UPDATE SET ext = excluded.ext, bytes = excluded.bytes,
+               width = excluded.width, height = excluded.height",
             (
                 &sha,
                 picture.ext,
@@ -201,12 +216,16 @@ impl Universe {
                 picture.height,
             ),
         )?;
-        tx.execute(
+        Ok(sha)
+    }
+
+    pub(crate) fn choose_picture(&self, owner: &str, sha: &str) -> Result<(), CoreError> {
+        self.conn.execute(
             "INSERT INTO picture(owner, sha256) VALUES (?1, ?2)
              ON CONFLICT(owner) DO UPDATE SET sha256 = excluded.sha256",
-            (owner, &sha),
+            [owner, sha],
         )?;
-        Ok(tx.commit()?)
+        Ok(())
     }
 
     fn has(&self, sql: &str, id: &str) -> Result<bool, CoreError> {
@@ -235,34 +254,6 @@ impl Universe {
         let db = dir.join("universe.sqlite");
         let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
         picture_of(&conn, "universe").ok()?
-    }
-
-    pub fn unused_files(&self) -> Result<UnusedFiles, CoreError> {
-        let used: Vec<String> = self.pictures()?.into_values().collect();
-        let mut unused = UnusedFiles {
-            count: 0,
-            bytes: 0.0,
-        };
-        let mut folders = vec![self.folder().join("assets")];
-        while let Some(dir) = folders.pop() {
-            for file in std::fs::read_dir(dir)? {
-                let file = file?;
-                if file.file_type()?.is_dir() {
-                    folders.push(file.path());
-                    continue;
-                }
-                let path = file.path();
-                let kept = path
-                    .file_stem()
-                    .is_some_and(|s| used.iter().any(|u| s == u.as_str()));
-                // A .tmp is what a crash left of a picture being stored.
-                if !kept || path.extension().is_some_and(|e| e == "tmp") {
-                    unused.count += 1;
-                    unused.bytes += file.metadata()?.len() as f64;
-                }
-            }
-        }
-        Ok(unused)
     }
 }
 

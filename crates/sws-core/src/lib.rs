@@ -1,6 +1,7 @@
 //! Systemic Worldbuilding Studio core: storage, model and services. No UI or network dependencies.
 
 mod archive;
+mod attachments;
 mod browse;
 mod entries;
 mod error;
@@ -21,6 +22,10 @@ mod universe;
 mod validate;
 
 pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
+pub use attachments::{
+    Attachment, AttachmentEdit, PastAttachment, StoredCopy, UnusedFile, UnusedFiles, Upload,
+    read_picture,
+};
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
@@ -31,7 +36,7 @@ pub use folders::{
 };
 pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
-pub use pictures::{Picture, UnusedFiles};
+pub use pictures::Picture;
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use relationships::{
     Related, RelatedEntry, RelatedPair, RelationshipPatch, RelationshipType, Wording, Words,

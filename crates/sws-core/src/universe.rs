@@ -31,11 +31,11 @@ pub(crate) fn folder_name(name: &str) -> Result<String, CoreError> {
         .collect();
     let folder = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let folder = folder.trim_end_matches(['.', ' ']).to_string();
-    let stem = folder.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let stem = folder.split('.').next().unwrap_or("").trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let port = stem.strip_prefix("COM").or(stem.strip_prefix("LPT"));
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit());
+        || port.is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n));
     if folder.is_empty() || reserved {
         return Err(CoreError::InvalidName(name.to_string()));
     }
