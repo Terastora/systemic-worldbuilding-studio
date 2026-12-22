@@ -1851,3 +1851,72 @@ button.primary.danger {
     grid-template: auto 13rem minmax(0, 1fr) auto / minmax(0, 1fr);
   }
 }
+
+/* All commands and their shortcuts (#14); the list shares the search dialog's look. */
+.palette .search-hits li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.palette .search-hits svg {
+  flex: none;
+  color: var(--muted);
+}
+.palette .grow,
+.shortcuts .grow {
+  flex: 1;
+}
+.palette kbd,
+.shortcuts kbd {
+  font: 600 12px var(--display);
+  color: var(--muted);
+}
+.dialog.shortcuts {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 3rem);
+}
+.shortcuts:focus-visible {
+  outline: none;
+}
+.shortcuts ul {
+  flex: 1;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.shortcuts li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.25rem 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+.shortcuts li button {
+  min-width: 8.5rem;
+  padding: 0.25rem 0.7rem;
+  font-size: 13px;
+}
+.shortcuts li button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.shortcut-message {
+  min-height: 1.5em;
+  margin: 0.7rem 0 0;
+}
+.toast {
+  position: fixed;
+  z-index: 9;
+  bottom: 1.4rem;
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.55rem 1.2rem;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  color: var(--strong);
+}

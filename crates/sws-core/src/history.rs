@@ -39,6 +39,7 @@ pub struct PastEntry {
     pub dates_meta: String,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -208,17 +209,20 @@ impl Universe {
             canon_status: status,
             attributes: Value::Object(attributes).to_string(),
             dates_meta: Value::Object(state.object("dates_meta")).to_string(),
+            archived: state.archived,
             aliases: state.aliases.into_iter().collect(),
             tags,
         })
     }
 
-    /// Puts back the state the save `seq` left, as a new change in this timeline.
+    /// Puts back the state the save `seq` left, as a new change in this timeline. With `archiving` (undo), the
+    /// entry also goes into or out of the archive as it was then.
     pub fn restore_revision(
         &self,
         timeline: &str,
         id: &str,
         seq: i64,
+        archiving: bool,
     ) -> Result<SavedEntry, CoreError> {
         let tx = self.conn.unchecked_transaction()?;
         let past = self.past_entry(timeline, id, seq)?;
@@ -226,6 +230,12 @@ impl Universe {
             .canon_statuses()?
             .iter()
             .any(|s| s.key == past.canon_status);
+        if archiving {
+            match past.archived {
+                true => self.archive_entry(id)?,
+                false => self.restore_entry(id)?,
+            }
+        }
         self.write_aliases(id, &past.aliases)?;
         self.write_tags(id, &past.tags)?;
         let saved = self.write_entry(

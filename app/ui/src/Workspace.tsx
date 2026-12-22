@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, RotateCcw, Search, SunMoon, X } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, Keyboard, History, LogOut, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   archiveEntry,
@@ -21,15 +21,18 @@ import {
   unusedFiles,
 } from "./api";
 import Backups from "./Backups";
+import { type Command, Palette, ShortcutsDialog } from "./Commands";
 import Export from "./Export";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
 import SearchDialog from "./Search";
+import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
 import Terrain from "./Terrain";
 import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
+import { useUndo } from "./undo";
 
 type Tab = { id: string; name: string };
 const OVERVIEW = "overview";
@@ -50,6 +53,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
   const [filter, setFilter] = useState("");
   const [searching, setSearching] = useState(false);
+  const [dialog, setDialog] = useState<"palette" | "shortcuts" | null>(null);
+  const shortcuts = useShortcuts();
+  /** What was just undone or redone, for a few seconds. */
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [tabs, setTabs] = useState<Tab[]>([]);
   // Browser-style history of pages visited; the current page is history[pos].
   const [history, setHistory] = useState<Tab[]>([{ id: OVERVIEW, name: "Overview" }]);
@@ -152,6 +164,34 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     getEntry(timeline, active).then(setEntry).catch(fail);
   };
 
+  const step = useUndo();
+  /** Undoes (1) or redoes (-1) the last saved change to the open entry. */
+  const undo = async (by: 1 | -1) => {
+    if (!entry) return;
+    const id = entry.id;
+    const word = by > 0 ? "undo" : "redo";
+    try {
+      await ed.flush();
+      if (ed.unsaved()) return setError(`Your last change isn't saved yet, so there is nothing to ${word}. Try again in a few seconds.`);
+      const now = await getEntry(timeline, id);
+      if (!now) return;
+      if (!now.own_version) return setNotice(`This timeline shows the entry of the timeline it comes from: ${word} it there.`);
+      const done = await step(timeline, now, by);
+      if (!done) return setNotice(`Nothing to ${word}`);
+      renamePages(id, done.saved.entry.name);
+      setNotice(`${by > 0 ? "Undone" : "Done again"}: ${done.changes.join(", ")}`);
+      setEntries({});
+      setRevision((r) => r + 1);
+      if (shownNow.current !== `${timeline}|${id}`) return; // the author went on to another page
+      ed.setProblems(done.saved.problems);
+      setEntry(done.saved.entry);
+    } catch (err) {
+      fail(err);
+    }
+  };
+  const shownNow = useRef("");
+  shownNow.current = `${timeline}|${active}`;
+
   const toggle = (typeId: string) =>
     setExpanded((x) => (x.includes(typeId) ? x.filter((t) => t !== typeId) : [...x, typeId]));
   const open = (e: { id: string; name: string }) => {
@@ -219,17 +259,23 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const goRef = useRef(go);
   goRef.current = go;
+  /** What the keys do right now; read by the handler, which is set up once. */
+  const press = useRef<(id: CommandId) => void>(() => {});
+  const keys = useRef(shortcuts);
+  keys.current = shortcuts;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        // Not on top of a question that waits for an answer.
-        if (!document.querySelector("[aria-modal]")) setSearching(true);
-        return;
-      }
-      if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      const pressed = !e.defaultPrevented && keysOf(e);
+      if (!pressed) return;
+      let id = (Object.keys(keys.current) as CommandId[]).find((c) => keys.current[c] === pressed);
+      if (!id && pressed === "Ctrl+Shift+Z") id = "redo";
+      if (!id) return;
+      // Text boxes undo by themselves.
+      const inText = (e.target as Element | null)?.closest?.("input:not([type=checkbox]), textarea, [contenteditable=true], .body-source");
+      if (inText && (pressed === "Ctrl+Z" || pressed === "Ctrl+Y" || pressed === "Ctrl+Shift+Z")) return;
       e.preventDefault();
-      goRef.current(e.key === "ArrowLeft" ? -1 : 1);
+      // Not on top of a question that waits for an answer.
+      if (!document.querySelector("[aria-modal]")) press.current(id);
     };
     // Mouse side buttons: 3 is back, 4 is forward.
     const onMouse = (e: MouseEvent) => {
@@ -258,6 +304,50 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [theme, toggleTheme] = useTheme();
   const leave = () => void ed.flush().finally(onClose);
 
+  const typeHere = active.startsWith(TYPE) ? active.slice(TYPE.length) : active.startsWith(EDIT) ? active.slice(EDIT.length) : entry?.type_id;
+  const icon = { size: 15, "aria-hidden": true } as const;
+  /** Everything that can be done where the author is: the list of commands, and what the shortcuts run. */
+  const commands = (): Command[] => {
+    const here = !!entry && entry.id === active;
+    const reload = (change: Promise<unknown>) => void change.then(reloadEntry).catch(fail);
+    const types = [...(categories ?? [])].sort((a, b) => Number(b.type_id === typeHere) - Number(a.type_id === typeHere));
+    return [
+      ...(here
+        ? ([
+            { id: "undo", label: "Undo", icon: <Undo2 {...icon} />, run: () => void undo(1) },
+            { id: "redo", label: "Redo", icon: <Redo2 {...icon} />, run: () => void undo(-1) },
+            ...(ed.editing
+              ? [{ id: "edit", label: "Done editing", icon: <Check {...icon} />, run: ed.done }]
+              : entry.archived
+                ? [{ label: "Restore from the archive", icon: <RotateCcw {...icon} />, run: () => reload(restoreEntry(entry.id)) }]
+                : [
+                    { id: "edit", label: `Edit ${entry.name}`, icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
+                    { label: `Archive ${entry.name} (can be restored)`, icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
+                  ]),
+            { id: "history", label: `History of ${entry.name}`, icon: <FileClock {...icon} />, run: openHistory },
+          ] as Command[])
+        : []),
+      { id: "search", label: "Search", icon: <Search {...icon} />, run: () => setSearching(true) },
+      ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: `New entry in ${t.name}`, icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
+      { label: "New type", icon: <Plus {...icon} />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
+      ...types.map((t): Command => ({ label: `Open ${t.name}`, icon: <BookOpen {...icon} />, run: () => openCategory(t) })),
+      ...types.map((t): Command => ({ label: `Edit type ${t.name}`, icon: <Pencil {...icon} />, run: () => editType(t.type_id, t.name) })),
+      ...(active !== OVERVIEW
+        ? ([
+            { id: "overview", label: "Overview", icon: <BookOpen {...icon} />, run: () => open({ id: OVERVIEW, name: "Overview" }) },
+            { id: "closePage", label: "Close page", icon: <X {...icon} />, run: () => closeTab(active) },
+            { id: "details", label: showDetails ? "Hide details" : "Show details", icon: showDetails ? <PanelRightClose {...icon} /> : <PanelRightOpen {...icon} />, run: toggleDetails },
+          ] as Command[])
+        : []),
+      ...(pos > 0 ? ([{ id: "back", label: "Back", icon: <ArrowLeft {...icon} />, run: () => go(-1) }] as Command[]) : []),
+      ...(pos < history.length - 1 ? ([{ id: "forward", label: "Forward", icon: <ArrowRight {...icon} />, run: () => go(1) }] as Command[]) : []),
+      { id: "theme", label: theme === "dark" ? "Light mode" : "Dark mode", icon: <SunMoon {...icon} />, run: toggleTheme },
+      { label: "Keyboard shortcuts", icon: <Keyboard {...icon} />, run: () => setDialog("shortcuts") },
+      { label: "Close universe", icon: <LogOut {...icon} />, run: leave },
+    ];
+  };
+  press.current = (id) => (id === "palette" ? setDialog("palette") : commands().find((c) => c.id === id)?.run());
+
   /** The right-click menu: what can be done with a card or sidebar line, or with the page itself. */
   const menu = (at: Target, isCard: boolean): MenuItem[][] => {
     const id = at.owner.replace(/^(type|entry):/, "");
@@ -284,7 +374,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             open({ id, name: at.name });
           },
         });
-      if (here) own.push({ label: "History", icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
+      if (here) own.push({ label: "History", keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
       if (archived) own.push({ label: "Restore", icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id)) });
       else if (!(here && ed.editing)) own.push({ label: "Archive (can be restored)", icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id)) });
     }
@@ -292,9 +382,16 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     return [
       own,
       [
-        ...(pos > 0 ? [{ label: "Back", keys: "Alt+Left", icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
-        ...(pos < history.length - 1 ? [{ label: "Forward", keys: "Alt+Right", icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
-        { label: "Search", keys: "Ctrl+Shift+F", icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
+        ...(pos > 0 ? [{ label: "Back", keys: shortcuts.back, icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
+        ...(pos < history.length - 1 ? [{ label: "Forward", keys: shortcuts.forward, icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
+        ...(entry && entry.id === active
+          ? [
+              { label: "Undo", keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) },
+              { label: "Redo", keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) },
+            ]
+          : []),
+        { label: "All commands", keys: shortcuts.palette, icon: <SquareChevronRight size={15} aria-hidden="true" />, run: () => setDialog("palette") },
+        { label: "Search", keys: shortcuts.search, icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
         { label: "New type", icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
       ],
       [
@@ -311,25 +408,28 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         <Terrain owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") ? 170 : 250} />
       </div>
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={open} onClose={() => setSearching(false)} />}
+      {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
+      {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
+      <p aria-live="polite" className={notice ? "toast" : "sr-only"}>{notice}</p>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
-          <button type="button" className="ghost icon" aria-label="Back" title="Back (Alt+Left)" aria-disabled={pos === 0} onClick={() => go(-1)}>
+          <button type="button" className="ghost icon" aria-label="Back" title={shortcuts.back ? `Back (${shortcuts.back})` : "Back"} aria-disabled={pos === 0} onClick={() => go(-1)}>
             <ArrowLeft size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="ghost icon"
             aria-label="Forward"
-            title="Forward (Alt+Right)"
+            title={shortcuts.forward ? `Forward (${shortcuts.forward})` : "Forward"}
             aria-disabled={pos === history.length - 1}
             onClick={() => go(1)}
           >
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </span>
-        <button type="button" className="search" title="Search (Ctrl+Shift+F)" onClick={() => setSearching(true)}>
-          <Search size={15} aria-hidden="true" /> Search everything <kbd aria-hidden="true">Ctrl+Shift+F</kbd>
+        <button type="button" className="search" title="Search" onClick={() => setSearching(true)}>
+          <Search size={15} aria-hidden="true" /> Search everything {shortcuts.search && <kbd aria-hidden="true">{shortcuts.search}</kbd>}
         </button>
         <span className="spacer" />
         <label className="timeline">

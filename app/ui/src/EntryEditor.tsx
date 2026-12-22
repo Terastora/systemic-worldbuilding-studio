@@ -248,7 +248,9 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   /** Shows a change saved some other way (aliases, tags) without queueing a save. */
   const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
-  return { draft, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+  /** Whether a change still waits to be saved (after a failed save, say). */
+  const unsaved = () => queue.current.length > 0;
+  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
