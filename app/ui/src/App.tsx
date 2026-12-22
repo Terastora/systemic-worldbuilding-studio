@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, BookOpen, Copy, FolderOpen, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, FolderOpen, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
   closeUniverse,
@@ -14,6 +14,7 @@ import {
   type UniverseInfo,
   type UniverseSummary,
 } from "./api";
+import Terrain from "./Terrain";
 import ThemeButton from "./ThemeButton";
 import Workspace from "./Workspace";
 
@@ -74,8 +75,10 @@ export default function App() {
   return (
     <div className="start">
       {status}
+      <div className="backdrop">
+        <Terrain seed="Systemic" zoom={330} />
+      </div>
       <header className="start-header">
-        <BookOpen size={22} aria-hidden="true" />
         <h1>Systemic Worldbuilding Studio</h1>
         <span className="spacer" />
         <ThemeButton />
@@ -83,7 +86,7 @@ export default function App() {
       {error && <p role="alert" className="banner">{error}</p>}
 
       <div className="start-grid">
-        <section className="panel">
+        <section>
           <div className="panel-head">
             <h2>Your universes</h2>
             <label className="check">
@@ -104,6 +107,7 @@ export default function App() {
                 className={`universe-card${u.info ? " openable" : " unavailable"}`}
                 onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
               >
+                <Terrain seed={u.info?.id ?? u.path} zoom={160} />
                 <div className="universe-main">
                   <span className="universe-name">{u.info?.name ?? u.path}</span>
                   {u.info?.archived && <span className="tag">Archived</span>}

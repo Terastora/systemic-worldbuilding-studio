@@ -17,7 +17,7 @@
         "width": 1100,
         "height": 720,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-domain-reliability --disable-client-side-phishing-detection --disable-sync --no-pings",
-        "backgroundColor": "#17191e"
+        "backgroundColor": "#0b1a24"
       }
     ],
     "security": {
