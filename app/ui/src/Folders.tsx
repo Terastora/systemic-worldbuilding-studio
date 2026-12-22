@@ -25,7 +25,7 @@ const icon = { size: 15, "aria-hidden": true } as const;
 
 /** What is being moved: entries, or one folder. */
 type Move = { entries: string[]; folder?: string; name: string };
-type Drag = { what: Move; x: number; y: number; over: string | null };
+type Drag = { what: Move; over: string | null };
 /** Where a drop takes a folder out of every folder; "" is "Not in a folder", for entries. */
 const TOP = "top";
 /** A name being typed: a folder's (`id`), or a new one's, which may then take something in. */
@@ -46,6 +46,10 @@ type Props = {
   /** A write that was refused or changed nothing: the offer to undo from before it still holds. */
   onUnchanged: (at: number) => void;
   onError: (message: string | null) => void;
+  /** Said in the toast, which outlasts a change of page. */
+  onNotice: (message: string) => void;
+  /** The sidebar is out of sight: a narrow window with the drawer shut. */
+  away: boolean;
   onOpen: (e: { id: string; name: string }) => void;
   onNewEntry: (type: string, folder: string) => void;
   onShowByType: (entry: string) => void;
@@ -146,13 +150,14 @@ export default function FolderTree(p: Props) {
   if (show(UNFILED) && isOpen(UNFILED)) see(UNFILED);
 
   /** The entries picked, and the row a range starts from; gone with the timeline they were picked in. */
-  const [picking, setPicking] = useState<{ scope: string; ids: string[]; from?: string }>({ scope, ids: [] });
+  const [picking, setPicking] = useState<{ scope: string; ids: string[]; from?: string; opened?: boolean }>({ scope, ids: [] });
   const from = picking.scope === scope ? picking.from : undefined;
   const picked = picking.scope === scope ? picking.ids.filter((id) => visible.has(id)) : [];
-  const pick = (ids: string[], start = from) => setPicking({ scope, ids, from: start });
+  /** `opened`: `start` was plainly clicked open, and goes along with the first Ctrl+click. */
+  const pick = (ids: string[], start = from, opened = false) => setPicking({ scope, ids, from: start, opened });
   const toggleEntry = (id: string) => {
     // The first one picked takes along the row last used, as a file manager does.
-    const first = !picked.length && from?.startsWith("e:") && visible.has(from.slice(2)) && from !== `e:${id}` ? [from.slice(2)] : picked;
+    const first = !picked.length && picking.opened && from?.startsWith("e:") && visible.has(from.slice(2)) && from !== `e:${id}` ? [from.slice(2)] : picked;
     pick(first.includes(id) ? first.filter((x) => x !== id) : [...first, id], `e:${id}`);
   };
   const rowsNow = () => [...(tree.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
@@ -167,6 +172,9 @@ export default function FolderTree(p: Props) {
   };
 
   const [drag, setDrag] = useState<Drag | null>(null);
+  // The name follows the pointer without the tree being drawn again.
+  const chip = useRef<HTMLDivElement>(null);
+  const pointer = useRef({ x: 0, y: 0 });
   /** The latest of what a drag under way asks about. */
   const live = useRef({ goes: (_: Move, __: string | null) => false as boolean, opens: (_: Move, __: string) => false as boolean, drop: (_: Move, __: string) => {}, reveal });
   live.current = {
@@ -179,12 +187,12 @@ export default function FolderTree(p: Props) {
     drop: (what, to) => move(needing(what, to === TOP ? null : to || null), to === TOP ? null : to || null),
     reveal,
   };
-  /** The folder a drop here would go to: the row's own, or for the empty part of the tree the top. */
+  /** The folder a drop here would go to: the one the pointer is on or inside, else the top. */
   const targetAt = (el: Element | null) => {
     if (!el || !tree.current?.contains(el)) return null;
     const line = el.closest<HTMLElement>("[data-drop]");
     if (line) return line.dataset.drop!;
-    return el.closest("[data-row], .line, .naming, .tree .tree") ? null : TOP;
+    return el.closest(".naming") ? null : TOP;
   };
   const stopDrag = useRef<() => void>(undefined);
   useEffect(() => () => stopDrag.current?.(), [scope, p.visible]);
@@ -198,7 +206,9 @@ export default function FolderTree(p: Props) {
     const together = key.startsWith("e:") && picked.includes(id);
     const what: Move = key.startsWith("f:") ? { entries: [], folder: id, name: byId.get(id)!.name } : several(together ? picked : [id]);
     const start = { x: e.clientX, y: e.clientY };
-    const at = { ...start };
+    const at = pointer.current;
+    Object.assign(at, start);
+    let drawn: string | null | undefined;
     let dragging = false;
     let hovered: string | null = null;
     let opening: ReturnType<typeof setTimeout> | undefined;
@@ -212,7 +222,11 @@ export default function FolderTree(p: Props) {
         clearTimeout(opening);
         if (to && live.current.opens(what, to)) opening = setTimeout(() => live.current.reveal([to]), 600);
       }
-      setDrag({ what, ...at, over: live.current.goes(what, to) ? to : null });
+      if (chip.current) Object.assign(chip.current.style, { left: `${at.x + 14}px`, top: `${at.y + 10}px` });
+      const over = live.current.goes(what, to) ? to : null;
+      if (over === drawn) return;
+      drawn = over;
+      setDrag({ what, over });
     };
     /** The click that follows letting go is not one. */
     const eatClick = () => {
@@ -227,7 +241,8 @@ export default function FolderTree(p: Props) {
         if (Math.hypot(at.x - start.x, at.y - start.y) < 5) return;
         dragging = true;
         document.documentElement.classList.add("dragging");
-        if (!together) pick([], key);
+        if (together) setPicking((s) => ({ ...s, opened: false }));
+        else pick([], key);
         const list = tree.current?.closest<HTMLElement>(".sidebar");
         scrolling = setInterval(() => {
           if (!speed || !list) return;
@@ -247,18 +262,31 @@ export default function FolderTree(p: Props) {
       const to = targetAt(u.target as Element);
       if (live.current.goes(what, to)) live.current.drop(what, to!);
     };
+    /** Gives the drag up while the button is still down: letting go is no click then. */
+    const cancel = () => {
+      stop();
+      if (!dragging) return;
+      const over = () => {
+        window.removeEventListener("pointerup", released, true);
+        window.removeEventListener("pointerdown", over, true);
+      };
+      const released = () => (over(), eatClick());
+      window.addEventListener("pointerup", released, true);
+      // Let go where no pointerup is heard: the next press ends the waiting.
+      window.addEventListener("pointerdown", over, true);
+    };
     const escape = (k: KeyboardEvent) => {
       if (k.key !== "Escape" || !dragging) return;
       k.preventDefault();
       k.stopPropagation();
-      stop();
-      window.addEventListener("pointerup", eatClick, { once: true, capture: true });
+      cancel();
     };
     const stop = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", stop);
       window.removeEventListener("blur", stop);
+      window.removeEventListener("contextmenu", cancel, true);
       window.removeEventListener("keydown", escape, true);
       clearTimeout(opening);
       clearInterval(scrolling);
@@ -271,6 +299,7 @@ export default function FolderTree(p: Props) {
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", stop);
     window.addEventListener("blur", stop);
+    window.addEventListener("contextmenu", cancel, true);
     window.addEventListener("keydown", escape, true);
   };
 
@@ -337,7 +366,9 @@ export default function FolderTree(p: Props) {
   const several = (ids: string[]): Move => ({ entries: ids, name: ids.length > 1 ? T.common.count(ids.length) : (visible.get(ids[0])?.name ?? "") });
 
   const freeName = (parent: string | null) => {
-    const taken = new Set(under(parent).map((f) => f.name.toLowerCase()));
+    // The name in the open box counts: it is about to be made.
+    const typed = naming?.parent === parent ? [naming.text.trim()] : [];
+    const taken = new Set([...under(parent).map((f) => f.name), ...typed].map((name) => name.toLowerCase()));
     let name: string = T.folders.newFolder;
     for (let n = 2; taken.has(name.toLowerCase()); n++) name = T.folders.newFolderNumbered(n);
     return name;
@@ -367,6 +398,9 @@ export default function FolderTree(p: Props) {
     if (f) setNaming({ key: ++boxes.current, id, parent: f.parent_id, text: f.name });
   };
   const committing = useRef(new Set<number>());
+  /** As of the last render, for answers that come later. */
+  const now = useRef(p);
+  now.current = p;
   const shut = (key: number) => setNaming((n) => (n?.key === key ? null : n));
   /** Keeps the name typed. `left`: the box lost the focus, which stays where it went. */
   const commit = (left: boolean) => {
@@ -408,8 +442,9 @@ export default function FolderTree(p: Props) {
       })
       .catch((err) => {
         p.onUnchanged(at);
-        // The box keeps the name and says why, unless another has taken its place.
-        if (openBox.current !== key) return p.onError(errorMessage(err));
+        // The box keeps the name and says why. Where it isn't in sight, the toast says it.
+        if (openBox.current !== key) return now.current.onError(errorMessage(err));
+        if (now.current.away || !tree.current?.querySelector(".naming")) now.current.onNotice(errorMessage(err));
         setNaming((n) => (n?.key === key ? { ...n, problem: errorMessage(err) } : n));
       })
       .finally(() => committing.current.delete(key));
@@ -541,7 +576,7 @@ export default function FolderTree(p: Props) {
                 onClick={(click) => {
                   if (click.ctrlKey || click.metaKey) return toggleEntry(e.id);
                   if (click.shiftKey) return range(from ?? `e:${e.id}`, `e:${e.id}`);
-                  pick([], `e:${e.id}`);
+                  pick([], `e:${e.id}`, true);
                   p.onOpen(e);
                 }}
                 // A menu on a row that isn't picked is about that row alone.
@@ -601,11 +636,11 @@ export default function FolderTree(p: Props) {
     under(parent)
       .filter((f) => show(f.id))
       .map((f) => (
-        <li key={f.id}>
+        <li key={f.id} data-drop={f.id}>
           {naming?.id === f.id ? (
             box()
           ) : (
-            <div className={`line${drag?.over === f.id ? " drop" : ""}`} data-drop={f.id}>
+            <div className={`line${drag?.over === f.id ? " drop" : ""}`}>
               <button
                 type="button"
                 data-row={`f:${f.id}`}
@@ -698,8 +733,8 @@ export default function FolderTree(p: Props) {
         {folderRows(null, 0)}
         {naming && !naming.id && naming.parent === null && <li>{box()}</li>}
         {show(UNFILED) && (
-          <li className="unfiled">
-            <div className={`line${drag?.over === UNFILED ? " drop" : ""}`} data-drop={UNFILED}>
+          <li className="unfiled" data-drop={UNFILED}>
+            <div className={`line${drag?.over === UNFILED ? " drop" : ""}`}>
               <button type="button" data-row="u:" aria-expanded={isOpen(UNFILED)} data-forced={forced(UNFILED) || undefined} className="tree-item folder" onClick={() => toggle(UNFILED)}>
                 <Inbox size={15} aria-hidden="true" />
                 <span className="grow">{T.folders.unfiled}</span> <span className="count">{needle ? hitCount.get(UNFILED) : unfiled}</span>
@@ -722,7 +757,7 @@ export default function FolderTree(p: Props) {
       </span>
       {drag &&
         createPortal(
-          <div className="drag-chip popup" aria-hidden="true" style={{ left: drag.x + 14, top: drag.y + 10 }}>
+          <div className="drag-chip popup" aria-hidden="true" ref={chip} style={{ left: pointer.current.x + 14, top: pointer.current.y + 10 }}>
             {drag.what.folder ? <FolderIcon {...icon} /> : <FileText {...icon} />}
             {named(drag.what.name)}
           </div>,

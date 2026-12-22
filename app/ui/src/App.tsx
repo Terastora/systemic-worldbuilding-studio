@@ -40,13 +40,18 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [theme, toggleTheme] = useTheme();
-  // A file dropped on the window would otherwise be opened in place of the app. Text drags are left alone.
+  // A dropped file or web link would otherwise be opened in place of the app. Where text is written, a link is
+  // text and goes in; other text drags are left alone.
   useEffect(() => {
     const refuse = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
+      const types = e.dataTransfer?.types;
+      if (!types) return;
+      const at = e.target instanceof Element ? e.target : (e.target as Node).parentElement;
+      const writing = at?.closest("textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit])");
+      if (!types.includes("Files") && !(types.includes("text/uri-list") && !writing)) return;
       e.preventDefault();
       e.stopPropagation();
-      e.dataTransfer.dropEffect = "none";
+      e.dataTransfer!.dropEffect = "none";
     };
     const events = ["dragenter", "dragover", "drop"] as const;
     events.forEach((name) => window.addEventListener(name, refuse, true));

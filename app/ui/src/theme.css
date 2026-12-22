@@ -712,7 +712,7 @@ button.search {
   background: var(--selected);
   color: var(--strong);
 }
-.folders .line[data-drop] {
+.folders li[data-drop] > .line {
   border-radius: 9px;
 }
 .folders .line.drop,

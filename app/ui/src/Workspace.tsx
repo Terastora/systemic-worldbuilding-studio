@@ -266,7 +266,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     stale();
     setEntries({});
     setRevision((r) => r + 1);
-    getEntry(timeline, active).then(setEntry).catch(fail);
+    // The answer can come when another page is open, also to a caller that still holds the old one.
+    getEntry(timeline, active)
+      .then((e) => shownNow.current === `${timeline}|${active}` && setEntry(e))
+      .catch(fail);
   };
 
   const step = useUndo();
@@ -398,13 +401,21 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         open(e);
       })
       .catch(fail);
-  /** One after another; what was archived before a failure stays archived, and is shown so. */
+  /** One after another; what fails is said and stays picked, and the rest goes on. */
   const archiveAll = async (ids: string[]) => {
-    try {
-      for (const id of ids) await archiveEntry(id);
-    } catch (err) {
-      say(errorMessage(err));
+    // What is being written in one of them is finished and saved first.
+    if (ids.includes(active) && ed.editing) {
+      ed.setEditing(false);
+      await ed.flush();
     }
+    let archived = 0;
+    let failure = "";
+    for (const id of ids)
+      await archiveEntry(id).then(
+        () => archived++,
+        (err) => (failure ||= errorMessage(err)),
+      );
+    if (failure) say(T.folders.archivedSome(archived, ids.length, failure));
     if (ids.includes(active)) return reloadEntry();
     setEntries({});
     setRevision((r) => r + 1);
@@ -808,6 +819,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           onUnchanged={onUnchanged}
           onArchive={(ids) => void archiveAll(ids)}
           onError={setError}
+          onNotice={say}
+          away={slim && !drawer}
           onOpen={open}
           onNewEntry={(type, folder) => void newEntry(type, folder)}
           onShowByType={(id) => void showByType(id)}

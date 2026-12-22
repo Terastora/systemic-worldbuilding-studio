@@ -170,6 +170,7 @@ export const T = {
     topLevel: "Top level",
     isSelected: "Selected",
     selected: (n: number) => `${entries(n)} selected`,
+    archivedSome: (done: number, all: number, why: string) => `${done} of ${all} archived: ${why}`,
     takeOutMany: "Take out of their folders",
     takenOutMany: (what: string) => `Took ${what} out of their folders`,
     theTop: "the top level",

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
 import type { Filing } from "./bindings/Filing";
@@ -124,6 +125,8 @@ beforeEach(() => {
   invoke.mockImplementation((cmd: string, args: unknown) => {
     const result = answer(cmd, args);
     if (cmd !== hold) return Promise.resolve(result);
+    // A refusal that is held back is nobody's yet.
+    (result as Promise<unknown> | undefined)?.catch?.(() => {});
     return new Promise((done) => (held[cmd] ??= []).push(() => done(result)));
   });
 });
@@ -866,4 +869,205 @@ test("the selection goes with the timeline and leaves out what is no longer list
   fireEvent.change(screen.getByLabelText("Timeline"), { target: { value: "alt" } });
   await settle();
   expect(selected()).toBeUndefined();
+});
+
+const editable = () => {
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((c: string, a: any) => (c === "update_entry" ? Promise.resolve({ entry: answer("get_entry", a), problems: [] }) : plain(c, a)));
+};
+const atWidth = (width: number) => {
+  window.matchMedia = ((query: string) => ({ matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+};
+const pickTwo = async () => {
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+};
+
+test("archiving several while going to another page doesn't bring the old one back", async () => {
+  await start();
+  await openAll();
+  await click(row(/^The river country/));
+  await click(row("House Orren"));
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  hold = "archive_entry";
+  await pick(row("Hob Miller"), "Archive");
+  hold = null;
+  await click(row("Vailford"));
+  await release("archive_entry");
+  await release("archive_entry");
+  expect(screen.getByRole("region", { name: "Vailford" })).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Vailford");
+});
+
+test("an entry taken out of the selection doesn't come back into it", async () => {
+  await start();
+  await openAll();
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  expect(picked()).toEqual(["Hob Miller"]);
+  // After Esc.
+  await click(row("Robin Vail"));
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  await key("Escape", row("Hob Miller"));
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  expect(picked()).toEqual(["House Orren"]);
+  // After a drag given up.
+  await click(row("Robin Vail"));
+  press(row("Robin Vail"));
+  over(row(/^The river country/));
+  fireEvent.keyDown(window, { key: "Escape" });
+  await drop(row("Robin Vail"));
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  expect(picked()).toEqual(["Hob Miller"]);
+});
+
+test("a dropped web link is refused, except where text is written", async () => {
+  render(<App />);
+  await settle();
+  const link = { types: ["text/uri-list", "text/plain"], dropEffect: "copy" };
+  expect(fireEvent.dragOver(document.body, { dataTransfer: link })).toBe(false);
+  expect(fireEvent.drop(document.body, { dataTransfer: link })).toBe(false);
+  for (const html of ['<input type="text">', "<textarea></textarea>", '<div contenteditable="true"><p></p></div>']) {
+    const holder = document.body.appendChild(document.createElement("div"));
+    holder.innerHTML = html;
+    const inner = holder.querySelector("p") ?? holder.firstElementChild!;
+    expect(fireEvent.drop(inner, { dataTransfer: link })).toBe(true);
+    expect(fireEvent.drop(inner, { dataTransfer: { types: ["Files"] } })).toBe(false);
+    holder.remove();
+  }
+});
+
+test("a refused name is told in the toast when its box can't be seen", async () => {
+  folders.push({ id: "heirs", name: "Heirs", parent_id: "crown" });
+  await start();
+  const refused = async (away: () => Promise<void>) => {
+    row(/^Claimants/).focus();
+    await key("F2");
+    hold = "rename_folder";
+    await type("Heirs");
+    hold = null;
+    await away();
+    await release("rename_folder");
+    expect(toast()!.textContent).toBe("there is already a folder named Heirs there");
+  };
+  await click(row(/^The Crown/));
+  await refused(() => click(row(/^The Crown/)));
+  await click(row(/^The Crown/));
+  await key("Escape", nameBox());
+  await refused(() => click(row("Types")));
+});
+
+test("a refused name is told when the drawer has been shut", async () => {
+  atWidth(500);
+  await start();
+  await click(screen.getByRole("button", { name: "Sidebar" }));
+  await click(row(/^Not in a folder/));
+  await click(row("New folder"));
+  hold = "create_folder";
+  await type("The Crown");
+  hold = null;
+  await click(row("Hob Miller"));
+  await release("create_folder");
+  expect(toast()!.textContent).toBe("there is already a folder named The Crown there");
+});
+
+test("New folder twice doesn't propose the same name", async () => {
+  await start();
+  await click(row("New folder"));
+  hold = "create_folder";
+  await click(row("New folder"));
+  hold = null;
+  expect(nameBox().value).toBe("New folder (2)");
+});
+
+test("after a drag given up with Esc the next click still counts", async () => {
+  await start();
+  await openAll();
+  press(row("House Orren"));
+  over(row(/^The river country/));
+  fireEvent.keyDown(window, { key: "Escape" });
+  // Let go outside the window: no pointerup comes.
+  press(row("Hob Miller"));
+  fireEvent.pointerUp(row("Hob Miller"), at);
+  await click(row("Hob Miller"));
+  expect(screen.getByRole("region", { name: "Hob Miller" })).toBeTruthy();
+});
+
+test("a right-click during a drag ends it", async () => {
+  await start();
+  await openAll();
+  press(row("House Orren"));
+  over(row(/^The river country/));
+  fireEvent.contextMenu(row(/^The river country/));
+  expect(chip()).toBeNull();
+  await drop(row(/^The river country/));
+  expect(calls("move_to_folder")).toBe(0);
+});
+
+test("what fails to be archived is counted, stays picked, and the rest goes on", async () => {
+  await start();
+  await openAll();
+  await pickTwo();
+  fireEvent.click(row("Robin Vail"), { ctrlKey: true });
+  refuseOnce("archive_entry", "it is in use");
+  await pick(row("Robin Vail"), "Archive");
+  expect(calls("archive_entry")).toBe(3);
+  expect(toast()!.textContent).toBe("2 of 3 archived: it is in use");
+  expect(picked()).toEqual(["House Orren"]);
+});
+
+test("archiving several finishes the editing of one of them first", async () => {
+  editable();
+  await start();
+  await openAll();
+  await click(row("House Orren"));
+  await click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "House Orr" } });
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  await pick(row("Hob Miller"), "Archive");
+  const order = invoke.mock.calls.map((c) => c[0]).filter((c) => c === "update_entry" || c === "archive_entry");
+  expect(order[0]).toBe("update_entry");
+});
+
+test("a drag over the same place moves the name without drawing the tree again", async () => {
+  let drawn = 0;
+  render(
+    <Profiler id="w" onRender={() => drawn++}>
+      <Workspace universe={vael} onClose={() => {}} />
+    </Profiler>,
+  );
+  await settle();
+  await click(row(/^Not in a folder/));
+  press(row("Hob Miller"));
+  over(row(/^The Crown/));
+  const before = drawn;
+  for (const x of [91, 95, 120]) over(row(/^The Crown/), { clientX: x });
+  expect(drawn).toBe(before);
+  expect((chip() as HTMLElement).style.left).toBe("134px");
+  fireEvent.keyDown(window, { key: "Escape" });
+});
+
+test("a drop on an entry row or inside an open folder goes into that folder", async () => {
+  await start();
+  await openAll();
+  press(row("Hob Miller"));
+  over(row("Robin Vail"));
+  expect(lit()).toEqual(["Claimants 1"]);
+  await drop(row("Robin Vail"));
+  expect(filed.hob).toBe("claim");
+  await drag(row("Hob Miller"), row("House Orren").closest("ul")!);
+  expect(filed.hob).toBe("crown");
+});
+
+test("rows under Not in a folder take entries, not folders", async () => {
+  await start();
+  await openAll();
+  press(row(/^Claimants/));
+  over(row("Hob Miller"));
+  expect(lit()).toEqual([]);
+  await drop(row("Hob Miller"));
+  expect(calls("move_to_folder")).toBe(0);
+  await drag(row("House Orren"), row("Hob Miller"));
+  expect(filed.orren).toBeNull();
 });
