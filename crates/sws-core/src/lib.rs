@@ -16,6 +16,7 @@ mod search;
 mod session;
 mod types;
 mod universe;
+mod validate;
 
 pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
@@ -34,3 +35,4 @@ pub use types::{
     check_year_days, plain_count_ticks,
 };
 pub use universe::{Universe, UniverseInfo};
+pub use validate::{EntryProblem, MigrationTrial, Validation, try_migration, validate};

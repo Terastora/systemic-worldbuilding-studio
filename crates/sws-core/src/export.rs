@@ -128,6 +128,7 @@ pub fn export(dir: &Path, to: Option<&Path>, history: bool) -> Result<ExportInfo
 
         let (mut pictures, mut missing) = (0, 0);
         for path in asset_paths(&tx, history)? {
+            let path = path?;
             let from = dir.join(&path);
             if !from.is_file() {
                 missing += 1;
@@ -238,6 +239,7 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             .map_err(|_| refused("a record refers to one that isn't there"))?;
         crate::types::sync_indexes(&universe.conn)?;
         for path in asset_paths(&universe.conn, true)? {
+            let path = path?;
             let from = folder.join(&path);
             if !from.is_file() {
                 continue; // the export said so when it was made
@@ -286,23 +288,28 @@ fn in_new_folder<T>(
 }
 
 /// Every stored picture's path inside the universe or export. The names become file paths, and the data may
-/// come from someone else, so anything but our own shape is an error.
-fn asset_paths(conn: &Connection, history: bool) -> Result<Vec<String>, CoreError> {
+/// come from someone else, so anything but our own shape is an error, each on its own.
+pub(crate) fn asset_paths(
+    conn: &Connection,
+    history: bool,
+) -> Result<Vec<Result<String, CoreError>>, CoreError> {
     let mut query = conn.prepare(&format!(
         "SELECT sha256, ext FROM asset {} ORDER BY sha256",
         rows_to_export("asset", history)
     ))?;
     let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-    rows.map(|row| {
+    let paths = rows.map(|row| {
         let (sha, ext) = row?;
         let start: String = sha.chars().take(2).collect();
         let path = format!("assets/{start}/{sha}.{ext}");
         match is_asset(&path) {
             true => Ok(path),
-            false => Err(CoreError::Db("a picture's record is damaged".into())),
+            false => Err(CoreError::Db(format!(
+                "a picture's record is damaged ({path:?})"
+            ))),
         }
-    })
-    .collect()
+    });
+    Ok(paths.collect())
 }
 
 /// One record per line, so that two exports can be compared line by line.

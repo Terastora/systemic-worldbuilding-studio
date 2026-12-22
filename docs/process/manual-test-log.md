@@ -345,3 +345,20 @@ Not run: macOS, Linux, a screen reader, a keyboard layout that isn't Latin (auto
 | 7 | AK | Forced colours, emulated | Seen: usable, the current page and entry outlined; the map was still behind small icons. Hidden in AL and not looked at again |
 
 Not run: macOS, Linux, a real screen reader, Windows' own high-contrast setting, contrast over the author's own pictures.
+
+## 2026-12-22: command-line tool (issue #15), Windows 11 Pro 10.0.26300
+
+**Build AM** = debug build of `sws` with the review fixes (before the last wording change to picture messages; step 7 has it). Scratch universes only: a copy of a version 3 test universe, a generated one with 10,000 entries, and a new one.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | AM | `info`, `validate`, `migrate --dry-run`, `info` on the version 3 universe | Pass: validate refuses it and names `sws migrate`; the trial finds no damage; it is still version 3 |
+| 2 | AM | `migrate`, then `validate` | Pass: version 5, no damage. A first run also showed the backup beside the older ones |
+| 3 | AM | `export --to`, `backup --to` | Pass: both written where asked |
+| 4 | AM | `restore` of that backup without and with `--to` | Pass: refused with the reason, then restored |
+| 5 | AM | `export --to --history` | Pass: the usage text; no folder with that name |
+| 6 | AM | `validate` with broken text in a name and an entry of no known type | Pass: both named, the rest still checked, exit code 1 |
+| 7 | final | `init`; `validate` with one changed and one missing picture | Pass: both named, exit code 1 |
+| 8 | before the review fixes | `validate` and `migrate --dry-run` on 10,000 entries (116 MB) | 9 s and 13 s, unoptimised build |
+
+Not run: Linux (CI runs the automated tests there), an optimised build, the app open on the same universe (the reviewer ran `validate` and `--dry-run` against another program writing to the database: no failures).

@@ -3310,6 +3310,8 @@ name = "sws-cli"
 version = "0.1.0"
 dependencies = [
  "assert_cmd",
+ "rusqlite",
+ "serde",
  "serde_json",
  "sws-core",
  "tempfile",
