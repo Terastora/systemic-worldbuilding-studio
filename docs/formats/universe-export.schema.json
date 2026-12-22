@@ -1,0 +1,789 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Systemic Worldbuilding Studio universe export",
+  "description": "One universe: universe.json in an export folder. Pictures are files in assets/ beside it.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "sws-universe"
+    },
+    "format_version": {
+      "const": 1
+    },
+    "universe": {
+      "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "created_at"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "canon_statuses": {
+      "description": "The statuses an entry or fact can have, such as draft or canon.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "counts_as_fact": {
+            "type": "boolean"
+          },
+          "builtin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "counts_as_fact",
+          "builtin"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "timelines": {
+      "description": "The main timeline (canon) and the alternate ones that branch off it.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "canon",
+              "alternate"
+            ]
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diverges_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When it branches off, in seconds on the timeline."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "parent_id",
+          "diverges_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "types": {
+      "description": "Kinds of entries, with the fields each defines.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_type_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema_json": {
+            "type": "object",
+            "description": "The fields this type defines."
+          },
+          "schema_version": {
+            "type": "integer"
+          },
+          "builtin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "parent_type_id",
+          "schema_json",
+          "schema_version",
+          "builtin"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "relationship_types": {
+      "description": "Kinds of relationships between entries.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "forward_label": {
+            "type": "string"
+          },
+          "inverse_label": {
+            "type": "string"
+          },
+          "directed": {
+            "type": "boolean"
+          },
+          "acyclic": {
+            "type": "boolean"
+          },
+          "source_must_exist": {
+            "type": "boolean"
+          },
+          "target_must_exist": {
+            "type": "boolean"
+          },
+          "allowed_source_types": {
+            "type": "array"
+          },
+          "allowed_target_types": {
+            "type": "array"
+          },
+          "metadata_schema_json": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "forward_label",
+          "inverse_label",
+          "directed",
+          "acyclic",
+          "source_must_exist",
+          "target_must_exist",
+          "allowed_source_types",
+          "allowed_target_types",
+          "metadata_schema_json"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "entities": {
+      "description": "Entries: the lasting identity that everything refers to. Their text is in entity_versions.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type_id": {
+            "type": "string"
+          },
+          "home_timeline_id": {
+            "type": "string",
+            "description": "The timeline the entry was created in."
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was archived, or null."
+          },
+          "superseded_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The entry that replaces it, or null."
+          }
+        },
+        "required": [
+          "id",
+          "type_id",
+          "home_timeline_id",
+          "archived_at",
+          "superseded_by"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "entity_versions": {
+      "description": "What an entry says in one timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "vid": {
+            "type": "integer",
+            "description": "Number of this record; references and revisions use it."
+          },
+          "entity_id": {
+            "type": "string"
+          },
+          "timeline_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "body_md": {
+            "type": "string",
+            "description": "The article, in Markdown. Links to entries are swu://entity/<id>."
+          },
+          "attributes": {
+            "type": "object",
+            "description": "The entry's own fields, by field key."
+          },
+          "schema_version": {
+            "type": "integer"
+          },
+          "canon_status": {
+            "type": "string"
+          },
+          "exists_from_lo": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "exists_from_hi": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "exists_to_lo": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "exists_to_hi": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "dates_meta": {
+            "type": "object",
+            "description": "The dates as the author typed them."
+          },
+          "perspective_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a fact; otherwise the entry whose claim it is."
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tombstone": {
+            "type": "boolean",
+            "description": "True: the record does not exist in this timeline."
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "vid",
+          "entity_id",
+          "timeline_id",
+          "name",
+          "summary",
+          "body_md",
+          "attributes",
+          "schema_version",
+          "canon_status",
+          "exists_from_lo",
+          "exists_from_hi",
+          "exists_to_lo",
+          "exists_to_hi",
+          "dates_meta",
+          "perspective_id",
+          "source_ref",
+          "tombstone",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "entity_aliases": {
+      "description": "Other names an entry goes by.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "alias"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tags": {
+      "description": "Tags.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "entity_tags": {
+      "description": "Which entries have which tags.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "tag_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "tag_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "relationships": {
+      "description": "Relationships between entries, per timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "vid": {
+            "type": "integer",
+            "description": "Number of this record; references and revisions use it."
+          },
+          "lineage_id": {
+            "type": "string",
+            "description": "The same record in different timelines has the same lineage_id."
+          },
+          "timeline_id": {
+            "type": "string"
+          },
+          "type_id": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "valid_from_lo": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "valid_from_hi": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "valid_to_lo": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "valid_to_hi": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "dates_meta": {
+            "type": "object",
+            "description": "The dates as the author typed them."
+          },
+          "strength": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "canon_status": {
+            "type": "string"
+          },
+          "perspective_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a fact; otherwise the entry whose claim it is."
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "tombstone": {
+            "type": "boolean",
+            "description": "True: the record does not exist in this timeline."
+          }
+        },
+        "required": [
+          "vid",
+          "lineage_id",
+          "timeline_id",
+          "type_id",
+          "source_id",
+          "target_id",
+          "valid_from_lo",
+          "valid_from_hi",
+          "valid_to_lo",
+          "valid_to_hi",
+          "dates_meta",
+          "strength",
+          "canon_status",
+          "perspective_id",
+          "source_ref",
+          "metadata",
+          "tombstone"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "assertions": {
+      "description": "Values of a field that hold during a stretch of time, per timeline.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "vid": {
+            "type": "integer",
+            "description": "Number of this record; references and revisions use it."
+          },
+          "lineage_id": {
+            "type": "string",
+            "description": "The same record in different timelines has the same lineage_id."
+          },
+          "timeline_id": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "string"
+          },
+          "field_key": {
+            "type": "string"
+          },
+          "value": {},
+          "valid_from_lo": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "valid_from_hi": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "valid_to_lo": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "valid_to_hi": {
+            "type": "integer",
+            "description": "Seconds on the timeline. -9223372036854775808 is no start, 9223372036854775807 is no end. lo and hi are the earliest and latest it can be."
+          },
+          "dates_meta": {
+            "type": "object",
+            "description": "The dates as the author typed them."
+          },
+          "canon_status": {
+            "type": "string"
+          },
+          "perspective_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a fact; otherwise the entry whose claim it is."
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tombstone": {
+            "type": "boolean",
+            "description": "True: the record does not exist in this timeline."
+          }
+        },
+        "required": [
+          "vid",
+          "lineage_id",
+          "timeline_id",
+          "entity_id",
+          "field_key",
+          "value",
+          "valid_from_lo",
+          "valid_from_hi",
+          "valid_to_lo",
+          "valid_to_hi",
+          "dates_meta",
+          "canon_status",
+          "perspective_id",
+          "source_ref",
+          "tombstone"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "references": {
+      "description": "Which records mention which entries. Derived from the texts and fields.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source_kind": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "body_link",
+              "field",
+              "geometry",
+              "mention"
+            ]
+          },
+          "field_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_kind",
+          "source_id",
+          "target_id",
+          "kind",
+          "field_key"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "validation_issues": {
+      "description": "Problems found in the universe and what the author decided about them.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "rule_key": {
+            "type": "string"
+          },
+          "timeline_id": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "info"
+            ]
+          },
+          "subject_ids": {},
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "acknowledged",
+              "overridden",
+              "resolved"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "rule_key",
+          "timeline_id",
+          "severity",
+          "subject_ids",
+          "status",
+          "note"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "assets": {
+      "description": "Picture files, stored as assets/<first two characters of sha256>/<sha256>.<ext>.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the file, in hexadecimal."
+          },
+          "ext": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "ext",
+          "filename",
+          "bytes",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pictures": {
+      "description": "Which picture a page shows. owner is universe, type:<id> or entry:<id>.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the file, in hexadecimal."
+          }
+        },
+        "required": [
+          "owner",
+          "sha256"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "revisions": {
+      "description": "The change history, oldest first. Only there if it was asked for.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "record_kind": {
+            "type": "string"
+          },
+          "record_key": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "insert",
+              "update",
+              "delete"
+            ]
+          },
+          "state": {
+            "type": "object",
+            "description": "The whole record after the change, or before it was deleted."
+          },
+          "changed_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "record_kind",
+          "record_key",
+          "op",
+          "state",
+          "changed_at"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "format",
+    "format_version",
+    "universe",
+    "canon_statuses",
+    "timelines",
+    "types",
+    "relationship_types",
+    "entities",
+    "entity_versions",
+    "entity_aliases",
+    "tags",
+    "entity_tags",
+    "relationships",
+    "assertions",
+    "references",
+    "validation_issues",
+    "assets",
+    "pictures"
+  ],
+  "additionalProperties": false
+}

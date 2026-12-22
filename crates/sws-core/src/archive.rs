@@ -154,28 +154,38 @@ pub fn restore(archive: &Path, parent: Option<&Path>) -> Result<UniverseInfo, Co
         }
         prepare(&partial, &manifest)?;
         let folder = folder_name(&manifest.name).unwrap_or_else(|_| "Restored universe".into());
-        let target = (1..)
-            .map(|n| match n {
-                1 => parent.join(&folder),
-                2 => parent.join(format!("{folder} (restored)")),
-                n => parent.join(format!("{folder} (restored {})", n - 1)),
-            })
-            .find(|p| !p.exists())
-            .expect("an unused name exists");
-        // A virus scanner may still be reading the new files, and Windows then refuses to rename.
-        for _ in 0..10 {
-            if std::fs::rename(&partial, &target).is_ok() {
-                return Universe::peek(&target);
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        std::fs::rename(&partial, &target)?;
+        let target = unused_folder(parent, &folder, "restored");
+        move_folder(&partial, &target)?;
         Universe::peek(&target)
     })();
     if restored.is_err() {
         let _ = std::fs::remove_dir_all(&partial); // this call created it
     }
     restored
+}
+
+/// `<parent>/<name>`, or `<name> (<label>)`, `<name> (<label> 2)`... if that is taken.
+pub(crate) fn unused_folder(parent: &Path, name: &str, label: &str) -> PathBuf {
+    (1..)
+        .map(|n| match n {
+            1 => parent.join(name),
+            2 => parent.join(format!("{name} ({label})")),
+            n => parent.join(format!("{name} ({label} {})", n - 1)),
+        })
+        .find(|p| !p.exists())
+        .expect("an unused name exists")
+}
+
+/// Gives a finished folder its name.
+pub(crate) fn move_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    // A virus scanner may still be reading the new files, and Windows then refuses to rename.
+    for _ in 0..10 {
+        if std::fs::rename(from, to).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::fs::rename(from, to)
 }
 
 /// Checks the unpacked database against the manifest and upgrades it if it is older.
@@ -251,7 +261,7 @@ fn open_archive(path: &Path) -> Result<(ZipArchive<File>, Manifest), CoreError> 
 }
 
 /// `assets/<first two hex digits>/<sha256>.<ext>`
-fn is_asset(path: &str) -> bool {
+pub(crate) fn is_asset(path: &str) -> bool {
     let hex = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     let parts: Vec<&str> = path.split('/').collect();
     let ["assets", start, file] = parts[..] else {
@@ -285,7 +295,7 @@ fn copy_checked(
 
 /// Copies and returns the size and SHA-256. `unreadable` says what a failed read means; a failed write is
 /// always the disk's.
-fn copy_hashed(
+pub(crate) fn copy_hashed(
     mut from: impl Read,
     to: &mut impl Write,
     unreadable: impl Fn(std::io::Error) -> CoreError,

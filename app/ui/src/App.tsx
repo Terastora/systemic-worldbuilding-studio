@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Copy, DatabaseBackup, Eye, FolderOpen, Plus, SunMoon, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, DatabaseBackup, Eye, FileJson, FolderOpen, Plus, SunMoon, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   backUp,
@@ -6,6 +6,8 @@ import {
   createUniverse,
   duplicateUniverse,
   errorMessage,
+  exportedText,
+  exportUniverse,
   forgetUniverse,
   listUniverses,
   onCloseRequest,
@@ -85,6 +87,7 @@ export default function App() {
             icon: <DatabaseBackup size={15} aria-hidden="true" />,
             run: () => run(() => backUp(u.path).then((b) => setNotice(`Backed up to ${b.path}`))),
           },
+          { label: "Export", icon: <FileJson size={15} aria-hidden="true" />, run: () => run(() => exportUniverse(u.path).then((e) => setNotice(exportedText(e)))) },
           { label: "Duplicate", icon: <Copy size={15} aria-hidden="true" />, run: () => run(() => duplicateUniverse(u.path)) },
           u.info?.archived
             ? { label: "Unarchive", icon: <ArchiveRestore size={15} aria-hidden="true" />, run: () => run(() => setArchived(u.path, false)) }

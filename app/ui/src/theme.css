@@ -428,6 +428,9 @@ small,
   align-items: center;
   gap: 0.6rem;
 }
+.backups .check input {
+  margin: 0 0.4rem 0 0;
+}
 .backups .keep input {
   width: 5rem;
 }
