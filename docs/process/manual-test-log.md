@@ -329,3 +329,19 @@ Not run: macOS, Linux, a screen reader, an alternate timeline in the app (automa
 A first run of step 9 failed because the script sent a lowercase "e" with Shift, as Caps Lock does: the article then takes Ctrl+Shift+E as its own Ctrl+E (KI-028).
 
 Not run: macOS, Linux, a screen reader, a keyboard layout that isn't Latin (automated test only).
+
+## 2026-12-22: keyboard, screen readers, contrast and texts (issue #14, second part), Windows 11 Pro 10.0.26300
+
+**Build AJ** = release build of commit 7b0dea6, **AK** = c8b2eef, **AL** = 6a0bc9c (review fixes), each with its own app identifier; AK and AL started with a new scratch universe. Driven over WebView2's debugging port. Focus stops were reached with real Tab and Enter presses; in steps 1 and 2 a script opened the screens.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | AL | axe-core on 18 views in each theme: start page, overview, new type form, type page, type editor and review, entry, right-click menu, editing, a table, table size, Markdown, history, search, commands, shortcuts, archived entry, the question before deleting | Pass: nothing found. AJ and AK had article links marked by colour only, and buttons read out with other words than they show |
+| 2 | AL | The same views: each line of text against the pixels drawn behind it (1,296 lines) | Pass: 4.5:1 (3:1 for large text) over at least 90% of each |
+| 3 | AL | Tab through the start page, overview, an entry, and the entry while editing (47 stops) | Pass: every stop is in view and marked, and none holds the focus |
+| 4 | AL | Without a mouse: open the universe, a type, an entry; edit; end editing; follow a link in the text; close the page | Pass: the focus is on the page or in the name box each time |
+| 5 | AL | Entry to entry through Linked from; remove an alias; archive | Pass: the focus isn't lost (found by the review) |
+| 6 | AL | Click a web link and type; open its popup, go to the name box, scroll | Pass: typing goes on in the text; the cursor stays in the name box, and the name is unchanged (both found by the review) |
+| 7 | AK | Forced colours, emulated | Seen: usable, the current page and entry outlined; the map was still behind small icons. Hidden in AL and not looked at again |
+
+Not run: macOS, Linux, a real screen reader, Windows' own high-contrast setting, contrast over the author's own pictures.
