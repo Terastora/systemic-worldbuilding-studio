@@ -17,8 +17,9 @@ import {
   setHistoryDays,
 } from "./api";
 import { keepFocus, useDialogFocus } from "./dialog";
-import { type Editor, parse, show } from "./EntryEditor";
+import { type Editor, parse } from "./EntryEditor";
 import { converter, extensions } from "./markdown";
+import { named, show } from "./shown";
 import { T } from "./texts";
 
 /** Saves closer together than this are shown as one line. */
@@ -185,9 +186,9 @@ export default function EntryHistory({
         keepFocus(e);
       }}
     >
-      <div ref={box} className="history-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.history.of(now.name)}>
+      <div ref={box} className="history-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.history.of(named(now.name))}>
         <div className="past-head">
-          <h2>{T.history.of(now.name)}</h2>
+          <h2>{T.history.of(named(now.name))}</h2>
           {timelineName && <span className="muted">{timelineName}</span>}
           <span className="spacer" />
           <button type="button" className="ghost icon" aria-label={T.common.close} title={T.history.closeHow} onClick={onClose}>
@@ -294,13 +295,14 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor): [string, string
       if (v === undefined || v === null) return "";
       if (Array.isArray(v)) return v.map(words).join(", ");
       if (typeof v === "boolean") return v ? T.common.yes : T.common.no;
-      return f?.options.find((o) => o.key === v)?.label ?? ed.targets[key]?.find((t) => t.id === v)?.name ?? show(v);
+      const target = ed.targets[key]?.find((t) => t.id === v);
+      return f?.options.find((o) => o.key === v)?.label ?? (target ? named(target.name) : show(v));
     };
     return [f?.label ?? key, words(is[key]), words(was[key])];
   });
   const list = (names: string[]) => [...names].sort().join(", ");
   const all: [string, string, string][] = [
-    [T.common.name, now.name, then.name],
+    [T.common.name, named(now.name), named(then.name)],
     [T.common.summary, now.summary, then.summary],
     [T.common.canonStatus, now.canon_label, then.canon_label],
     [T.common.from, dates(now, "from"), dates(then, "from")],

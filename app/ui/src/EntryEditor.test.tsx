@@ -361,3 +361,118 @@ test("undo_leaves_an_inherited_entry_alone", async () => {
   await screen.findByText(/the timeline it comes from/);
   expect(invoke.mock.calls.some((c) => c[0] === "restore_revision")).toBe(false);
 });
+
+const born = (value: unknown) => {
+  personType.fields = [f("born", { kind: "date" })];
+  ilse.attributes = JSON.stringify(value === undefined ? {} : { born: value });
+};
+const bornSaved = () => JSON.parse(lastPatch().attributes as string);
+const dateBox = (name: string) => within(details()).findByLabelText<HTMLInputElement>(name);
+
+test("a_date_field_has_a_start_and_an_end_and_emptying_both_removes_it", async () => {
+  born(undefined);
+  await edit();
+  const [from, to] = [await dateBox("Born From"), await dateBox("Born To")];
+  expect(within(details()).getByRole("group", { name: "Born" }).contains(from)).toBe(true);
+  fireEvent.change(from, { target: { value: "year 961" } });
+  await vi.waitFor(() => expect(bornSaved()).toEqual({ born: { from: { entered: "year 961", ticks: 350765 } } }), { timeout: 2000 });
+  fireEvent.change(to, { target: { value: "sometime" } });
+  expect(to.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(to.getAttribute("aria-describedby")!)!.textContent).toMatch(/Use "year N"/);
+  expect(from.getAttribute("aria-invalid")).toBeNull();
+  await vi.waitFor(() => expect(bornSaved().born.to).toEqual({ entered: "sometime", ticks: null }), { timeout: 2000 });
+  fireEvent.change(from, { target: { value: "" } });
+  fireEvent.change(to, { target: { value: "" } });
+  await vi.waitFor(() => expect(bornSaved()).toEqual({}), { timeout: 2000 });
+});
+
+test("what_the_core_says_about_a_date_field_is_tied_to_both_boxes", async () => {
+  born(undefined);
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: unknown) =>
+    cmd === "update_entry" ? Promise.resolve({ entry: ilse, problems: [{ key: "born", message: "Born: the start is after the end" }] }) : plain(cmd, args),
+  );
+  await edit();
+  fireEvent.change(await dateBox("Born From"), { target: { value: "year 5" } });
+  await within(details()).findByText("Born: the start is after the end", {}, { timeout: 2000 });
+  for (const name of ["Born From", "Born To"]) {
+    const box = await dateBox(name);
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe("Born: the start is after the end");
+  }
+});
+
+test("a_date_field_kept_as_text_shows_as_the_start_and_becomes_a_date", async () => {
+  born("year 1040");
+  await edit();
+  expect((await dateBox("Born From")).value).toBe("year 1040");
+  fireEvent.change(await dateBox("Born To"), { target: { value: "year 1041" } });
+  await vi.waitFor(
+    () => expect(bornSaved()).toEqual({ born: { from: { entered: "year 1040", ticks: 379600 }, to: { entered: "year 1041", ticks: 379965 } } }),
+    { timeout: 2000 },
+  );
+});
+
+test("undo_while_editing_puts_a_date_fields_box_back_too", async () => {
+  born(undefined);
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Born"] })));
+    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, attributes: '{"born":{"from":{"entered":"year 389","ticks":141985}}}' }), problems: [] });
+    return plain(cmd, args);
+  });
+  await edit();
+  const from = await dateBox("Born From");
+  fireEvent.change(from, { target: { value: "year 500 " } });
+  expect(from.value).toBe("year 500 ");
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByText("Undone: Born");
+  expect(from.value).toBe("year 389");
+});
+
+test.each([
+  [{ from: { entered: "year 961", ticks: 350765 } }, "year 961"],
+  [{ to: { entered: "year 970", ticks: 354050 } }, "until year 970"],
+  [{ from: null, to: null }, "—"],
+  [{ from: { entered: "year 961", ticks: 350765 }, to: { entered: "year 970", ticks: 354050 } }, "year 961 – year 970"],
+  [{ from: { ticks: 5 } }, "—"],
+  [{}, "—"],
+  ["year 1040", "year 1040"],
+])("a_date_field_reads_as_words_%j", async (value, words) => {
+  born(value);
+  await openIlse();
+  expect((await within(details()).findByText("Born")).nextElementSibling!.textContent).toBe(words);
+});
+
+test("an_entry_without_a_name_shows_a_stand_in_that_is_never_saved", async () => {
+  personType.fields = [f("house", { kind: "reference" }), f("friends", { kind: "reference_list" })];
+  const nameless = { id: "varn", name: "", summary: "", aliases: [] };
+  ilse = { ...ilse, name: "", attributes: '{"house":"varn","friends":["varn"]}', linked_from: [nameless] };
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: unknown) => (["list_link_targets", "list_archived"].includes(cmd) ? Promise.resolve([nameless]) : plain(cmd, args)));
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "1 Characters" }));
+  await screen.findByRole("button", { name: /^\(no name\)\s*No summary yet/ });
+  fireEvent.click(screen.getByRole("button", { name: "Archived (1)" }));
+  expect(screen.getByRole("button", { name: "Restore (no name)" })).toBeTruthy();
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "(no name)" }));
+  await screen.findByRole("heading", { name: "(no name)" });
+  expect(within(openPages()).getByRole("button", { name: "(no name)", current: "page" })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Close (no name)" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "(no name)" })).toBeTruthy();
+  // The link field, the list of links and Linked from.
+  await vi.waitFor(() => expect(within(details()).getAllByRole("button", { name: "(no name)" })).toHaveLength(3));
+  fireEvent.contextMenu(within(sidebar()).getByRole("button", { name: "(no name)" }));
+  expect(screen.getByRole("menu", { name: "(no name)" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const name = screen.getByLabelText<HTMLInputElement>("Name");
+  expect(name.value).toBe("");
+  expect(await within(details()).findByRole("option", { name: "(no name)" })).toBeTruthy();
+  expect(within(details()).getByRole("button", { name: "Remove (no name)" })).toBeTruthy();
+  fireEvent.blur(name);
+  fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Someone" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await vi.waitFor(() => expect(saved).toEqual([{ summary: "Someone" }]));
+  expect(JSON.stringify(invoke.mock.calls)).not.toContain("(no name)");
+});

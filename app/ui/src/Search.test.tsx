@@ -66,6 +66,19 @@ test("arrows_and_enter_open_a_result_and_escape_closes", async () => {
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
+test("an_entry_without_a_name_can_be_seen_and_opened", async () => {
+  answer = { hits: [hit("n", "")], more: false };
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (c: string) => (c === "list_link_targets" ? [{ id: "n", name: "", summary: "", aliases: [] }] : plain(c)));
+  fireEvent.change(await show(), { target: { value: "x" } });
+  await settle();
+  fireEvent.click(screen.getByRole("option", { name: /^\(no name\)/ }));
+  expect(onOpen).toHaveBeenCalledWith({ id: "n", name: "" });
+  await choose("Type", "p");
+  await choose("Field", "home");
+  expect([...screen.getByLabelText<HTMLSelectElement>("home").options].map((o) => o.text)).toEqual(["Any value", "(no name)"]);
+});
+
 test("filters_work_without_words_and_fields_follow_the_type", async () => {
   await show();
   expect(screen.queryByLabelText("Field")).toBeNull();

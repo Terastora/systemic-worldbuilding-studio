@@ -15,6 +15,7 @@ import {
   type SearchResults,
 } from "./api";
 import { keepFocus } from "./dialog";
+import { named } from "./shown";
 import { T } from "./texts";
 
 /** The core puts matched words between U+FDD0 and U+FDD1. */
@@ -153,7 +154,7 @@ export default function Search({
       : field.kind === "boolean"
         ? [["true", T.common.yes], ["false", T.common.no]]
         : links
-          ? targets.map((t) => [t.id, t.name])
+          ? targets.map((t) => [t.id, named(t.name)])
           : null;
 
   return (
@@ -245,7 +246,7 @@ export default function Search({
           {hits.map((h, i) => (
             <li key={h.id} id={`hit-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => pick(h)}>
               <div className="hit-top">
-                <span className="entry-name"><Marked text={h.name} /></span>
+                <span className="entry-name"><Marked text={named(h.name)} /></span>
                 {h.alias && <small>{T.search.also(h.alias)}</small>}
                 <small className="hit-type">{h.type_name} · {h.canon_label}</small>
               </div>

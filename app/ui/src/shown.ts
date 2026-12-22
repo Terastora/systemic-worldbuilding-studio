@@ -1,0 +1,14 @@
+import { T } from "./texts";
+
+/** An entry's name for display only. One brought in by an import can be empty; the stand-in is never saved. */
+export const named = (name: string) => (name.trim() ? name : T.common.noName);
+
+/** A field's value for display: a date as the author typed it, anything unknown as its JSON. */
+export function show(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return JSON.stringify(v);
+  const { from, to } = v as { from?: { entered?: string }; to?: { entered?: string } };
+  if (!from && !to) return Object.keys(v).some((k) => k !== "from" && k !== "to") ? JSON.stringify(v) : T.common.none;
+  const [start, end] = [from, to].map((d) => d?.entered || T.common.none);
+  return !to ? start : !from ? T.common.until(end) : T.common.span(start, end);
+}

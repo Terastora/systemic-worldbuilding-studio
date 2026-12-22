@@ -35,6 +35,10 @@ export const T = {
     escKey: "Esc",
     /** What a new entry is called until its author names it. */
     untitled: "Untitled entry",
+    /** Shown in place of an entry's empty name, never saved. */
+    noName: "(no name)",
+    until: (end: string) => `until ${end}`,
+    span: (start: string, end: string) => `${start} – ${end}`,
     count: entries,
     utc: (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`,
     size: (bytes: number) => (bytes < 1e5 ? `${Math.ceil(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(1)} MB`),
@@ -218,7 +222,7 @@ export const T = {
     editTypeNamed: (type: string) => `Edit type ${type}`,
     edit: "Edit",
     editType: "Edit type",
-    notHere: (entry: string | undefined) => `${entry} isn't part of this timeline.`,
+    notHere: (entry: string) => `${entry} isn't part of this timeline.`,
     type: "Type",
     countHere: (n: number) => `${entries(n)} in this timeline`,
     noKinds: "No entity types yet",

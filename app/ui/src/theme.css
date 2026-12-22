@@ -1075,6 +1075,9 @@ textarea.edit:focus,
   margin-top: 0.15rem;
   font-size: 14.5px;
 }
+.infobox dl {
+  margin: 0 0 0 0.8rem;
+}
 .infobox button.link {
   display: block;
   padding: 0;
