@@ -14,7 +14,7 @@ const onOpen = vi.fn(), onClose = vi.fn(), save = vi.fn(async () => {});
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
-  answer = { hits: [hit("a", "Ilse \u0002Vörn\u0003", { alias: "Owl", excerpt: "keeps \u0002lamps\u0003" }), hit("b", "Bram")], more: false };
+  answer = { hits: [hit("a", "Ilse \uFDD0Vörn\uFDD1", { alias: "Owl", excerpt: "keeps \uFDD0lamps\uFDD1" }), hit("b", "Bram")], more: false };
   invoke.mockImplementation(async (c: string) => {
     if (c === "search") return answer;
     if (c === "list_tags") return ["coast"];
@@ -101,4 +101,51 @@ test("no_results_more_results_and_errors_are_told", async () => {
   fireEvent.change(input, { target: { value: "y" } });
   await settle();
   expect(screen.getByRole("alert").textContent).toBe("broken");
+});
+
+test("enter_before_the_answer_opens_what_was_asked_not_what_is_shown", async () => {
+  const input = await show();
+  fireEvent.change(input, { target: { value: "salt" } });
+  await settle();
+  answer = { hits: [hit("w", "Salt Water")], more: false };
+  fireEvent.change(input, { target: { value: "salt water" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onOpen).not.toHaveBeenCalled();
+  await settle();
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith({ id: "w", name: "Salt Water" });
+});
+
+test("searches_typed_over_while_one_runs_are_skipped", async () => {
+  const input = await show();
+  const plain = invoke.getMockImplementation()!;
+  let finish = () => {};
+  invoke.mockImplementation(async (c: string) => {
+    if (c === "search" && searches().length === 1) await new Promise<void>((r) => (finish = r));
+    return plain(c);
+  });
+  for (const value of ["a", "ab", "abc"]) {
+    fireEvent.change(input, { target: { value } });
+    await settle();
+  }
+  expect(searches()).toHaveLength(1);
+  finish();
+  await settle();
+  expect(searches().map((s) => s.query.text)).toEqual(["a", "abc"]);
+  expect(screen.getByRole("status").textContent).toContain("2 results");
+});
+
+test("an_error_takes_the_old_results_away_and_goes_when_nothing_is_asked", async () => {
+  const input = await show();
+  fireEvent.change(input, { target: { value: "a" } });
+  await settle();
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockRejectedValue({ kind: "Db", message: "broken" });
+  fireEvent.change(input, { target: { value: "ab" } });
+  await settle();
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(document.querySelector(".search-hits li")).toBeNull();
+  invoke.mockImplementation(plain);
+  fireEvent.change(input, { target: { value: "" } });
+  await settle();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -1532,6 +1532,9 @@ button.primary.danger {
   box-shadow: 0 0 0 1px var(--ring), var(--shadow);
   overflow: hidden;
 }
+.search-dialog:focus-visible {
+  outline: none;
+}
 .search-line {
   display: flex;
   align-items: center;

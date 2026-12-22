@@ -362,41 +362,59 @@ fn backup_is_finished_before_upgrading_and_failure_blocks_upgrade() {
 }
 
 #[test]
-fn the_search_index_of_a_v4_universe_loses_the_link_addresses() {
+fn the_search_index_of_a_v4_universe_is_made_anew() {
     let tmp = tempfile::tempdir().unwrap();
-    let u = Universe::create(tmp.path(), "Old").unwrap();
-    let pages = u.create_type("Pages", None).unwrap().id;
-    let id = u.create_entry(&pages, "canon", "Ilse").unwrap().id;
-    drop(u);
+    make_v1(tmp.path());
     let conn = db(tmp.path());
-    let body = "near [the marsh](swu://entity/x)";
-    conn.execute("UPDATE entity_version SET body_md = ?1", [body])
-        .unwrap();
-    conn.execute("UPDATE entity_fts SET body_md = ?1", [body])
-        .unwrap();
-    conn.execute(
-        "UPDATE universe_meta SET value = '4' WHERE key = 'schema_version'",
-        [],
+    for sql in [
+        include_str!("../migrations/0002_core_schema.sql"),
+        include_str!("../migrations/0003_referrer_indexes.sql"),
+        include_str!("../migrations/0004_pictures.sql"),
+    ] {
+        conn.execute_batch(sql).unwrap();
+    }
+    let body = "a \"b\" \\ [the marsh](swu://entity/x-1) near\n[c](swu://entity/y \"t\"), end";
+    conn.execute_batch(
+        "UPDATE universe_meta SET value = '4' WHERE key = 'schema_version';
+         INSERT INTO timeline(id, name, kind) SELECT 'canon', 'Canon', 'canon'
+           WHERE NOT EXISTS (SELECT 1 FROM timeline);
+         INSERT INTO entity_type(id, key, name) VALUES ('t', 'pages', 'Pages');
+         INSERT INTO entity(id, type_id) VALUES ('i', 't');
+         INSERT INTO entity_version(entity_id, timeline_id, name) VALUES ('i', 'canon', 'Ilse');
+         INSERT INTO entity_alias VALUES ('i', 'Red Owl');",
     )
     .unwrap();
-    let changes = || -> i64 {
-        conn.query_row(
-            "SELECT count(*) FROM revision WHERE record_kind = 'entity_version'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap()
-    };
-    let before = changes();
+    conn.execute("UPDATE entity_version SET body_md = ?1", [body])
+        .unwrap();
+    let one = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    let changes = "SELECT CAST(count(*) AS TEXT) FROM revision WHERE record_kind LIKE 'entity%'";
+    let before = one(changes);
     let u = Universe::open(tmp.path()).unwrap();
-    let found = |text: &str| {
-        let query = sws_core::SearchQuery {
-            text: text.into(),
-            ..Default::default()
-        };
-        u.search("canon", &query).unwrap().hits.len()
-    };
-    assert_eq!((found("entity"), found("marsh")), (0, 1));
-    assert_eq!(u.entry("canon", &id).unwrap().unwrap().body_md, body);
-    assert_eq!(changes(), before);
+    let indexed = "SELECT body_md FROM entity_fts";
+    let expected = "a \"b\" \\ [the marsh]() near\n[c]( \"t\"), end";
+    assert_eq!(one(indexed), expected);
+    assert_eq!(one("SELECT aliases FROM entity_fts"), "Red Owl");
+    assert_eq!(one(changes), before);
+    assert_eq!(u.entry("canon", "i").unwrap().unwrap().body_md, body);
+    // The new triggers do the same.
+    conn.execute("UPDATE entity_version SET body_md = body_md || '!'", [])
+        .unwrap();
+    assert_eq!(one(indexed), format!("{expected}!"));
+}
+
+#[test]
+fn an_article_with_thousands_of_links_is_saved_quickly() {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = Universe::create(tmp.path(), "T").unwrap();
+    let pages = u.create_type("Pages", None).unwrap().id;
+    u.create_entry(&pages, "canon", "List").unwrap();
+    let body = ("word ".repeat(15) + "[n](swu://entity/019b4a77-aaaa-7bbb-8ccc-1234567890ab) ")
+        .repeat(10_000);
+    let start = std::time::Instant::now();
+    db(tmp.path())
+        .execute("UPDATE entity_version SET body_md = ?1", [body])
+        .unwrap();
+    println!("{:?}", start.elapsed());
+    // Copying the rest of the text at every link took many seconds.
+    assert!(start.elapsed().as_secs_f64() < 3.0, "{:?}", start.elapsed());
 }

@@ -11,12 +11,13 @@ import {
   listLinkTargets,
   listTags,
   search,
+  type SearchHit,
   type SearchResults,
 } from "./api";
 
-/** The core puts matched words between U+0002 and U+0003. */
-const Marked = ({ text }: { text: string }) => text.split(/[\u0002\u0003]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
-const plain = (text: string) => text.replace(/[\u0002\u0003]/g, "");
+/** The core puts matched words between U+FDD0 and U+FDD1. */
+const Marked = ({ text }: { text: string }) => text.split(/[\uFDD0\uFDD1]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
+const plain = (text: string) => text.replace(/[\uFDD0\uFDD1]/g, "");
 
 /** Search over the whole universe (#11), as the timeline shows it. */
 export default function Search({
@@ -47,7 +48,11 @@ export default function Search({
   const [at, setAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fail = (err: unknown) => setError(errorMessage(err));
-  const saved = useRef<Promise<void>>(undefined);
+  /** Searches run one after another, the first one after the save; those typed over meanwhile are skipped. */
+  const queue = useRef<Promise<unknown>>(undefined);
+  /** Whether `results` answer what is asked now, and whether Enter was pressed before they did. */
+  const current = useRef(false);
+  const openFirst = useRef(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -89,27 +94,41 @@ export default function Search({
   const asked = !!(text.trim() || type || tag || status);
   useEffect(() => {
     setAt(0);
-    if (!asked) return setResults(null);
+    current.current = openFirst.current = false;
+    if (!asked) {
+      setError(null);
+      return setResults(null);
+    }
     let live = true;
     const contains = field?.kind === "text" || field?.kind === "rich_text" || field?.kind === "date";
     const timer = setTimeout(() => {
-      saved.current ??= save().catch(() => {});
-      saved.current
-        .then(() =>
-          search(timeline, {
+      queue.current ??= save().catch(() => {});
+      const answer = queue.current.then(
+        async () =>
+          live
+            ? search(timeline, {
             text,
             type_id: type || null,
             tag: tag || null,
             canon_status: status || null,
             field: field && value.trim() ? { key: field.key, value, exact: !contains } : null,
-          }),
-        )
+          })
+            : null,
+      );
+      queue.current = answer.catch(() => {});
+      answer
         .then((r) => {
-          if (!live) return;
+          if (!live || !r) return;
+          current.current = true;
           setResults(r);
           setError(null);
+          if (openFirst.current && r.hits.length) pick(r.hits[0]);
         })
-        .catch((err) => live && fail(err));
+        .catch((err) => {
+          if (!live) return;
+          setResults(null);
+          fail(err);
+        });
     }, 120);
     return () => {
       live = false;
@@ -121,9 +140,7 @@ export default function Search({
   useEffect(() => {
     document.getElementById(`hit-${at}`)?.scrollIntoView?.({ block: "nearest" });
   }, [at]);
-  const pick = (i: number) => {
-    const hit = hits[i];
-    if (!hit) return;
+  const pick = (hit: SearchHit) => {
     onClose();
     onOpen({ id: hit.id, name: plain(hit.name) });
   };
@@ -151,7 +168,7 @@ export default function Search({
         all[(next + all.length) % all.length].focus();
       }}
     >
-      <div className="search-dialog" role="dialog" aria-modal="true" aria-label="Search">
+      <div className="search-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label="Search">
         <label className="search-line">
           <SearchIcon size={20} aria-hidden="true" />
           <input
@@ -162,6 +179,7 @@ export default function Search({
             aria-controls="search-hits"
             aria-activedescendant={hits.length ? `hit-${at}` : undefined}
             autoComplete="off"
+            maxLength={300}
             placeholder="Search names, summaries and articles"
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -171,7 +189,10 @@ export default function Search({
                 e.preventDefault();
                 setAt((at + step + hits.length) % hits.length);
               }
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) pick(at);
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                if (!current.current) openFirst.current = asked;
+                else if (hits[at]) pick(hits[at]);
+              }
             }}
           />
         </label>
@@ -225,7 +246,7 @@ export default function Search({
         {error && <p role="alert" className="field-problem">{error}</p>}
         <ul id="search-hits" role="listbox" aria-label="Results" className="search-hits">
           {hits.map((h, i) => (
-            <li key={h.id} id={`hit-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => pick(i)}>
+            <li key={h.id} id={`hit-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => pick(h)}>
               <div className="hit-top">
                 <span className="entry-name"><Marked text={h.name} /></span>
                 {h.alias && <small>also {h.alias}</small>}

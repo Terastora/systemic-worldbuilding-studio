@@ -1,9 +1,9 @@
 //! Search over everything written (#11): words in the full-text index, narrowed by type, tag, status and one
 //! field. Only the versions the timeline shows are found.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use rusqlite::{Connection, ToSql, params};
+use rusqlite::{Connection, ToSql};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -13,9 +13,15 @@ use crate::resolve::{Fact, resolved};
 use crate::{CoreError, Universe};
 
 const LIMIT: usize = 50;
-/// Around a matched word in the index's answers and in `SearchHit`.
-const START: char = '\u{2}';
-const END: char = '\u{3}';
+/// Around a matched word in the index's answers and in `SearchHit`: characters Unicode keeps out of texts.
+const START: char = '\u{FDD0}';
+const END: char = '\u{FDD1}';
+const START_TEXT: &str = "\u{FDD0}";
+const END_TEXT: &str = "\u{FDD1}";
+/// Private-use characters are letters in fonts for invented scripts, and the index holds them.
+fn in_word(c: char) -> bool {
+    c.is_alphanumeric() || ('\u{E000}'..='\u{F8FF}').contains(&c)
+}
 
 /// What to look for. Every part that is given must hold.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -38,7 +44,7 @@ pub struct FieldFilter {
     pub exact: bool,
 }
 
-/// Matched words in `name` and `excerpt` stand between U+0002 and U+0003.
+/// Matched words in `name` and `excerpt` stand between U+FDD0 and U+FDD1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SearchHit {
@@ -62,7 +68,7 @@ pub struct SearchResults {
 /// The words of `text`, quoted, so that nothing typed is read as search syntax.
 pub(crate) fn quoted_words(text: &str) -> Vec<String> {
     text.split_whitespace()
-        .filter(|w| w.contains(char::is_alphanumeric))
+        .filter(|w| w.contains(in_word))
         .map(|w| format!("\"{}\"", w.replace(['"', '\0'], " ")))
         .collect()
 }
@@ -95,8 +101,11 @@ impl Universe {
         let all_words = words.join(" ");
         let rows = self.candidates(timeline, query, &all_words)?;
         results.more = rows.len() > LIMIT;
-        for row in &rows[..rows.len().min(LIMIT)] {
-            results.hits.push(self.hit(row, &all_words)?);
+        let rows = &rows[..rows.len().min(LIMIT)];
+        let mut texts = self.texts(rows, &all_words)?;
+        for row in rows {
+            let texts = texts.remove(&row.vid).unwrap_or_default();
+            results.hits.push(self.hit(row, texts)?);
         }
         Ok(results)
     }
@@ -143,7 +152,19 @@ impl Universe {
             "" => HashMap::new(),
             q => scores(&self.conn, q)?,
         };
-        let start = query.text.trim().to_lowercase();
+        // Names whose first words are the ones typed.
+        let first: HashSet<i64> = match all_words {
+            "" => HashSet::new(),
+            _ => {
+                let phrase = quoted_words(&query.text).join(" ").replace('"', "");
+                let mut stmt = self
+                    .conn
+                    .prepare_cached("SELECT rowid FROM entity_fts WHERE entity_fts MATCH ?1")?;
+                let rows =
+                    stmt.query_map([format!("{{name}} : ^ \"{phrase}\" *")], |r| r.get(0))?;
+                rows.collect::<Result<_, _>>()?
+            }
+        };
         let mut found = stmt.query(params.as_slice())?;
         let mut rows = vec![];
         while let Some(r) = found.next()? {
@@ -159,7 +180,7 @@ impl Universe {
                 vid,
                 id: r.get(1)?,
                 rank: (
-                    !name.to_lowercase().starts_with(&start),
+                    !first.contains(&vid),
                     scores.get(&vid).copied().unwrap_or(0.0),
                 ),
                 name,
@@ -173,23 +194,34 @@ impl Universe {
         Ok(rows)
     }
 
-    fn hit(&self, row: &Row, all_words: &str) -> Result<SearchHit, CoreError> {
-        let marked = if all_words.is_empty() {
-            self.conn
-                .prepare_cached(
-                    "SELECT name, '', summary, body_md FROM entity_fts WHERE rowid = ?1",
-                )?
-                .query_row([row.vid], texts)?
-        } else {
-            self.conn
-                .prepare_cached(
-                    "SELECT highlight(entity_fts, 0, char(2), char(3)), highlight(entity_fts, 1, char(2), char(3)),
-                            highlight(entity_fts, 2, char(2), char(3)), highlight(entity_fts, 3, char(2), char(3))
-                     FROM entity_fts WHERE entity_fts MATCH ?1 AND rowid = ?2",
-                )?
-                .query_row(params![all_words, row.vid], texts)?
+    /// Name, aliases, summary and article of each row, with the matches marked.
+    fn texts(&self, rows: &[Row], all_words: &str) -> Result<HashMap<i64, [String; 4]>, CoreError> {
+        let ids: Vec<i64> = rows.iter().map(|r| r.vid).collect();
+        let ids = serde_json::to_string(&ids).unwrap_or_default();
+        // One query for all: each MATCH costs the whole search again. The `+` keeps SQLite from making it
+        // one per row.
+        let (sql, params): (&str, &[&dyn ToSql]) = match all_words {
+            "" => (
+                "SELECT rowid, name, '', summary, body_md FROM entity_fts
+                 WHERE rowid IN (SELECT value FROM json_each(?1))",
+                &[&ids],
+            ),
+            _ => (
+                "SELECT rowid, highlight(entity_fts, 0, ?3, ?4), highlight(entity_fts, 1, ?3, ?4),
+                        highlight(entity_fts, 2, ?3, ?4), highlight(entity_fts, 3, ?3, ?4)
+                 FROM entity_fts WHERE entity_fts MATCH ?2 AND +rowid IN (SELECT value FROM json_each(?1))",
+                &[&ids, &all_words, &START_TEXT, &END_TEXT],
+            ),
         };
-        let [name, aliases, summary, body] = marked;
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let found = stmt.query_map(params, |r| {
+            Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
+        })?;
+        Ok(found.collect::<Result<_, _>>()?)
+    }
+
+    fn hit(&self, row: &Row, texts: [String; 4]) -> Result<SearchHit, CoreError> {
+        let [name, aliases, summary, body] = texts;
         let alias = match name.contains(START) || !aliases.contains(START) {
             true => None,
             false => self.matching_alias(&row.id, &aliases)?,
@@ -217,16 +249,28 @@ impl Universe {
         })
     }
 
-    /// The index holds the aliases joined by spaces, so the marked words are looked up in the list.
+    /// The alias with the most matched words. The index holds the aliases as one text, so the words marked
+    /// there are looked up in each.
     fn matching_alias(&self, id: &str, marked: &str) -> Result<Option<String>, CoreError> {
-        let word = marked.split(START).nth(1).unwrap_or("");
-        let word = word.split(END).next().unwrap_or("");
+        let matched: Vec<&str> = marked
+            .split(START)
+            .skip(1)
+            .filter_map(|part| part.split(END).next())
+            .flat_map(words_of)
+            .collect();
         let mut stmt = self.conn.prepare_cached(
-            "SELECT alias FROM entity_alias WHERE entity_id = ?1 AND instr(alias, ?2) LIMIT 1",
+            "SELECT alias FROM entity_alias WHERE entity_id = ?1 ORDER BY alias DESC",
         )?;
-        let mut rows = stmt.query(params![id, word])?;
-        Ok(rows.next()?.map(|r| r.get(0)).transpose()?)
+        let aliases = stmt.query_map([id], |r| r.get(0))?;
+        let aliases: Vec<String> = aliases.collect::<Result<_, _>>()?;
+        Ok(aliases
+            .into_iter()
+            .max_by_key(|a| words_of(a).filter(|w| matched.contains(w)).count()))
     }
+}
+
+fn words_of(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c| !in_word(c)).filter(|w| !w.is_empty())
 }
 
 /// `given`: which of the optional parameters `:q`, `:types`, `:tag`, `:status` and `:key` are bound.
@@ -285,10 +329,6 @@ fn holds(stored: &Value, field: &FieldFilter) -> bool {
     }
 }
 
-fn texts(r: &rusqlite::Row) -> rusqlite::Result<[String; 4]> {
-    Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
-}
-
 /// About a line of the text around its first match, without the Markdown signs.
 fn excerpt(marked: &str) -> String {
     const BEFORE: usize = 50;
@@ -308,12 +348,18 @@ fn excerpt(marked: &str) -> String {
         .char_indices()
         .nth(LENGTH)
         .map_or(marked.len(), |(i, _)| from + i);
-    // `[]()` is what the index keeps of a link between entries.
-    let text: String = marked[from..to]
-        .replace("]()", "")
-        .chars()
-        .filter(|c| !matches!(c, '[' | ']' | '*' | '#' | '`' | '|' | '\\'))
-        .collect();
+    let mut text = String::new();
+    let mut rest = &marked[from..to];
+    // The address of a link, a web page's too, is not shown.
+    while let Some(at) = rest.find("](") {
+        text.push_str(&rest[..at]);
+        rest = &rest[at..];
+        rest = rest.find(')').map_or("", |end| &rest[end + 1..]);
+    }
+    text.push_str(rest);
+    let text = text
+        .replace("<>", "")
+        .replace(['[', ']', '*', '#', '`', '|', '\\'], "");
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.matches(START).count() > text.matches(END).count() {
         text.push(END);
@@ -334,16 +380,20 @@ mod tests {
     #[test]
     fn an_excerpt_is_the_line_around_the_first_match() {
         let long = format!(
-            "# {} **\u{2}Salt\u{3}** [é]() {}",
+            "# {} **\u{FDD0}Salt\u{FDD1}** [é]() {}",
             "wörd ".repeat(40),
             "ünd ".repeat(90)
         );
         let text = excerpt(&long);
         assert!(text.starts_with("…wörd") && text.ends_with('…'), "{text}");
-        assert!(text.contains("wörd \u{2}Salt\u{3} é ünd"), "{text}");
+        assert!(text.contains("wörd \u{FDD0}Salt\u{FDD1} é ünd"), "{text}");
         assert!(text.chars().count() < 185);
         assert_eq!(excerpt("short\n\n- text"), "short - text");
-        let cut = excerpt(&format!("\u{2}{}\u{3}", "x".repeat(300)));
+        assert_eq!(
+            excerpt("[w](https://e.x/y) [t]( \"title\") <> [cut](https://e"),
+            "w t cut"
+        );
+        let cut = excerpt(&format!("\u{FDD0}{}\u{FDD1}", "x".repeat(300)));
         assert_eq!(cut.matches(START).count(), cut.matches(END).count());
     }
 }

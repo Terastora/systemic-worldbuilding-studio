@@ -70,7 +70,7 @@ impl World {
         found
             .hits
             .iter()
-            .map(|h| h.name.replace(['\u{2}', '\u{3}'], ""))
+            .map(|h| h.name.replace(['\u{FDD0}', '\u{FDD1}'], ""))
             .collect()
     }
 }
@@ -104,8 +104,11 @@ fn words_are_found_in_name_alias_summary_and_article_without_accents() {
         assert!(w.names("canon", &text(q)).is_empty(), "{q}");
     }
     let hit = |q: &str| w.u.search("canon", &text(q)).unwrap().hits.remove(0);
-    assert_eq!(hit("vorn").name, "Ilse \u{2}Vörn\u{3}");
-    assert_eq!(hit("cold").excerpt, "She keeps the \u{2}Çold\u{3} lamps.");
+    assert_eq!(hit("vorn").name, "Ilse \u{FDD0}Vörn\u{FDD1}");
+    assert_eq!(
+        hit("cold").excerpt,
+        "She keeps the \u{FDD0}Çold\u{FDD1} lamps."
+    );
     assert_eq!(hit("vorn").excerpt, "Harbour warden");
     assert_eq!(hit("grey").alias.as_deref(), Some("Señor Grey"));
     assert_eq!(hit("ilse").alias, None);
@@ -143,7 +146,7 @@ fn names_come_first_and_link_addresses_never_match() {
     let found = w.u.search("canon", &text("near")).unwrap();
     assert_eq!(
         found.hits[0].excerpt,
-        "Lives \u{2}near\u{3} the marsh, salt and salt."
+        "Lives \u{FDD0}near\u{FDD1} the marsh, salt and salt."
     );
 }
 
@@ -251,6 +254,68 @@ fn type_tag_status_and_fields_narrow_with_and_without_words() {
 }
 
 #[test]
+fn the_right_alias_is_shown_and_accents_do_not_change_the_order() {
+    let w = world();
+    let a = w.add(&w.people, "Ada", "", "");
+    let names = ["fred", "red owl", "Grey Wolf", "Wolf of Dusk"].map(String::from);
+    w.u.set_aliases(&a, &names).unwrap();
+    let alias = |q: &str| {
+        w.u.search("canon", &text(q))
+            .unwrap()
+            .hits
+            .remove(0)
+            .alias
+            .unwrap()
+    };
+    assert_eq!(alias("red"), "red owl");
+    assert_eq!(alias("wolf dusk"), "Wolf of Dusk");
+    w.add(&w.people, "A zorn", "", "");
+    w.add(&w.people, "Zörn of the long and winding road", "", "");
+    assert_eq!(
+        w.names("canon", &text("zorn")),
+        ["Zörn of the long and winding road", "A zorn"]
+    );
+    assert_eq!(
+        w.names("canon", &text("zorn of")),
+        ["Zörn of the long and winding road"]
+    );
+}
+
+#[test]
+fn odd_characters_neither_break_nor_disappear() {
+    let w = world();
+    w.add(
+        &w.people,
+        "Runes",
+        "",
+        "carved \u{E001}\u{E002} here, \u{2}pasted\u{3} text",
+    );
+    w.add(&w.people, "Plain", "", "carved here");
+    assert_eq!(w.names("canon", &text("carved \u{E001}")), ["Runes"]);
+    assert_eq!(w.names("canon", &text("\u{E001}\u{E002}")), ["Runes"]);
+    let hit = w.u.search("canon", &text("text")).unwrap().hits.remove(0);
+    assert!(
+        hit.excerpt.ends_with("\u{FDD0}text\u{FDD1}"),
+        "{:?}",
+        hit.excerpt
+    );
+    for q in [
+        "\"",
+        "NEAR(a b)",
+        "name:x",
+        "^a -b",
+        "AND OR NOT",
+        "\0",
+        "🜁",
+        "a\0b",
+        "*",
+        "' OR 1=1",
+    ] {
+        w.u.search("canon", &text(q)).unwrap();
+    }
+}
+
+#[test]
 fn a_long_list_is_cut_and_says_so() {
     let w = world();
     for i in 0..51 {
@@ -268,24 +333,53 @@ fn a_long_list_is_cut_and_says_so() {
 #[ignore = "a benchmark: only meaningful in a release build"]
 fn searches_ten_thousand_entries_in_under_100_ms() {
     let w = world();
-    db(w._tmp.path())
-        .execute_batch(&format!(
-            "BEGIN;
-             INSERT INTO tag(id, name) VALUES ('t', 'coast');
-             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
-             INSERT INTO entity(id, type_id) SELECT 'e' || i, '{}' FROM n;
-             INSERT INTO entity_version(entity_id, timeline_id, name, summary, body_md, attributes)
-               SELECT id, 'canon', 'Person ' || substr(id, 2), 'Keeper of lamp ' || substr(id, 2),
-                 replace(hex(zeroblob(40)), '00', 'The harbour of [Saltmarch](swu://entity/01-ab) sleeps under grey rain. ')
-                 || 'Word' || (CAST(substr(id, 2) AS INTEGER) % 97), json_object('age', CAST(substr(id, 2) AS INTEGER) % 90)
-               FROM entity;
-             INSERT INTO entity_version(entity_id, timeline_id, name, body_md)
-               SELECT id, 'alt', 'Alt ' || id, 'harbour' FROM entity WHERE rowid % 10 = 0;
-             INSERT INTO entity_tag SELECT id, 't' FROM entity WHERE rowid % 3 = 0;
-             COMMIT; ANALYZE;",
-            w.people
-        ))
+    // Articles of 500 words out of 40,000 made of syllables, a few of them common and most of them rare, as
+    // in real texts. With one text repeated, a search for the first letters looks far faster than it is.
+    let mut seed = 7_u64;
+    let mut random = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let syllables =
+        "ma ri sa to len dor ka vi es an th or mar sel un gra bel os ti ne st pe fa lo".split(' ');
+    let syllables: Vec<&str> = syllables.collect();
+    let words: Vec<String> = (0..40_000)
+        .map(|i| {
+            (0..2 + i % 3)
+                .map(|_| syllables[(random() * 24.0) as usize])
+                .collect()
+        })
+        .collect();
+    let mut conn = db(w._tmp.path());
+    let tx = conn.transaction().unwrap();
+    for i in 1..=10_000 {
+        let mut body: Vec<&str> = (0..500)
+            .map(|_| words[40_000_f64.powf(random()) as usize - 1].as_str())
+            .collect();
+        body.push("harbour [Saltmarch](swu://entity/01-ab) grey");
+        tx.execute(
+            "INSERT INTO entity(id, type_id) VALUES ('e' || ?1, ?2)",
+            (i, &w.people),
+        )
         .unwrap();
+        tx.execute(
+            "INSERT INTO entity_version(entity_id, timeline_id, name, summary, body_md, attributes)
+             VALUES ('e' || ?1, 'canon', 'Person ' || ?1, 'Keeper of lamp ' || ?1, ?2, json_object('age', ?1 % 90))",
+            (i, body.join(" ")),
+        )
+        .unwrap();
+    }
+    tx.execute_batch(
+        "INSERT INTO entity_version(entity_id, timeline_id, name, body_md)
+           SELECT id, 'alt', 'Alt ' || id, 'harbour' FROM entity WHERE rowid % 10 = 0;
+         INSERT INTO tag(id, name) VALUES ('t', 'coast');
+         INSERT INTO entity_tag SELECT id, 't' FROM entity WHERE rowid % 3 = 0;",
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    conn.execute_batch("ANALYZE").unwrap();
     let field = Some(FieldFilter {
         key: "age".into(),
         value: "40".into(),
@@ -293,8 +387,12 @@ fn searches_ten_thousand_entries_in_under_100_ms() {
     });
     let mut slowest = 0.0_f64;
     for (what, timeline, query) in [
-        ("rare word", "canon", text("word42")),
-        ("one letter", "canon", text("p")),
+        ("one entry", "canon", text("person 4242")),
+        ("one letter", "canon", text("s")),
+        ("two letters", "canon", text("st")),
+        ("three letters", "canon", text("mar")),
+        ("four letters", "canon", text("mari")),
+        ("three single letters", "canon", text("s t m")),
         ("in every article", "canon", text("harbour")),
         ("two common words", "alt", text("harbour grey")),
         ("only in addresses", "canon", text("entity")),

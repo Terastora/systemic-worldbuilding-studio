@@ -205,7 +205,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   /** Back and forward reopen a page's tab if it was closed since. */
   const go = (step: number) => {
     const to = pos + step;
-    if (to < 0 || to >= history.length) return;
+    if (to < 0 || to >= history.length || document.querySelector("[aria-modal]")) return;
     const page = history[to];
     if (page.id !== OVERVIEW) setTabs((t) => (t.some((x) => x.id === page.id) ? t : [...t, page]));
     setPos(to);
