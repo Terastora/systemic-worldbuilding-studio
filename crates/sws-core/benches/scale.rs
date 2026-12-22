@@ -1,0 +1,318 @@
+//! How fast the core is with a large universe (#17): `cargo bench -p sws-core --bench scale`. See docs/process/performance.md.
+//! After `--`: `--entries <N>` for another size (500 or more, without limits), `--keep <DIR>` to keep the universe,
+//! `--out <FILE>` to write the results as JSON (full paths: cargo runs this in the crate's folder).
+
+#[path = "../tests/common/generator.rs"]
+mod generator;
+
+use std::collections::HashSet;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use generator::{DIVERGES, Size, YEAR, entry_id, generate, type_id};
+use rusqlite::{Connection, OpenFlags, named_params};
+use sws_core::{Fact, FieldFilter, SearchQuery, Universe, resolved};
+
+const DEFAULT_ENTRIES: u32 = 10_000;
+const RUNS: usize = 15;
+
+struct Bench {
+    limits: bool,
+    /// What, median, slowest and limit, in milliseconds.
+    results: Vec<(String, f64, f64, f64)>,
+}
+
+impl Bench {
+    /// Times `f`, which says how much it found: a fast query that finds nothing proves nothing.
+    fn time(&mut self, what: &str, limit: f64, runs: usize, mut f: impl FnMut() -> usize) {
+        let mut found = 0;
+        let mut times: Vec<f64> = (0..runs)
+            .map(|_| {
+                let start = Instant::now();
+                found = f();
+                start.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        assert!(found > 0, "{what}: found nothing");
+        times.sort_by(f64::total_cmp);
+        // At once, so that a run that is stopped for taking too long shows how far it came.
+        println!("{what}: {:.2} ms", times[runs / 2]);
+        self.results
+            .push((what.into(), times[runs / 2], times[runs - 1], limit));
+    }
+
+    fn too_slow(&self) -> Vec<&str> {
+        let slow = self.results.iter().filter(|r| self.limits && r.1 > r.3);
+        slow.map(|r| r.0.as_str()).collect()
+    }
+
+    fn table(&self, size: Size) -> String {
+        let mut out = format!(
+            "### {} entries, {} relationships, {} assertions ({})\n\n| | Median | Slowest | Limit |\n|---|--:|--:|--:|\n",
+            size.entries,
+            size.relationships,
+            size.assertions,
+            std::env::consts::OS
+        );
+        for (what, median, slowest, limit) in &self.results {
+            let limit = match self.limits {
+                true => format!(
+                    "{limit} ms{}",
+                    if median > limit { " **too slow**" } else { "" }
+                ),
+                false => "-".into(),
+            };
+            out += &format!("| {what} | {median:.2} ms | {slowest:.2} ms | {limit} |\n");
+        }
+        out
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| a != "--bench")
+        .collect();
+    let (mut entries, mut keep, mut out) = (DEFAULT_ENTRIES, None, None);
+    for pair in args.chunks(2) {
+        match pair {
+            [o, n] if o == "--entries" => entries = n.parse().expect("--entries takes a number"),
+            [o, dir] if o == "--keep" => keep = Some(PathBuf::from(dir)),
+            [o, file] if o == "--out" => out = Some(PathBuf::from(file)),
+            other => panic!("not understood: {other:?}"),
+        }
+    }
+    assert!(
+        entries >= 500,
+        "--entries: at least 500, or some searches find nothing"
+    );
+    let size = Size::of(entries);
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = keep.unwrap_or_else(|| tmp.path().join("universe"));
+    let empty = std::fs::read_dir(&dir).map_or(true, |mut files| files.next().is_none());
+    assert!(empty, "--keep: {} is not empty", dir.display());
+    let start = Instant::now();
+    drop(generate(&dir, size));
+    println!("generated in {:.1} s\n", start.elapsed().as_secs_f64());
+
+    let mut bench = Bench {
+        limits: entries == DEFAULT_ENTRIES,
+        results: vec![],
+    };
+    opening(&mut bench, &dir);
+    searching(&mut bench, &dir, size);
+    looking_up(&mut bench, &dir, size);
+    exporting(&mut bench, &dir, &tmp.path().join("exports"));
+
+    let table = bench.table(size);
+    println!("{table}");
+    if let Some(page) = std::env::var_os("GITHUB_STEP_SUMMARY") {
+        let mut page = std::fs::File::options().append(true).open(page).unwrap();
+        writeln!(page, "{table}").unwrap();
+    }
+    if let Some(file) = out {
+        let results = bench.results.iter().map(|(what, median, slowest, limit)| {
+            serde_json::json!({"what": what, "median_ms": median, "slowest_ms": slowest, "limit_ms": limit})
+        });
+        let all = serde_json::json!({"os": std::env::consts::OS, "entries": size.entries,
+            "relationships": size.relationships, "assertions": size.assertions, "results": results.collect::<Vec<_>>()});
+        std::fs::write(file, serde_json::to_string_pretty(&all).unwrap()).unwrap();
+    }
+    drop(tmp); // `exit` would leave it on the disk
+    let slow = bench.too_slow();
+    if !slow.is_empty() {
+        eprintln!("slower than the limit: {}", slow.join(", "));
+        std::process::exit(1);
+    }
+}
+
+fn opening(bench: &mut Bench, dir: &Path) {
+    bench.time("open, with the sidebar", 1000.0, RUNS, || {
+        let u = Universe::open(dir).unwrap();
+        u.categories("canon").unwrap().len()
+    });
+    let u = Universe::open(dir).unwrap();
+    for (what, timeline) in [
+        ("an entry's page", "canon"),
+        ("an entry's page, alternate timeline", "alt"),
+    ] {
+        bench.time(what, 20.0, RUNS, || {
+            u.entry(timeline, &entry_id(42))
+                .unwrap()
+                .into_iter()
+                .count()
+        });
+    }
+    bench.time("the entries of a type", 40.0, RUNS, || {
+        u.entries("canon", &type_id(3)).unwrap().len()
+    });
+}
+
+fn searching(bench: &mut Bench, dir: &Path, size: Size) {
+    let u = Universe::open(dir).unwrap();
+    let text = |text: &str| SearchQuery {
+        text: text.into(),
+        ..Default::default()
+    };
+    let by_type = SearchQuery {
+        type_id: Some(type_id(0)),
+        ..text("")
+    };
+    let filtered = SearchQuery {
+        type_id: Some(type_id(0)),
+        tag: Some("coast".into()),
+        canon_status: Some("draft".into()),
+        field: Some(FieldFilter {
+            key: "age".into(),
+            value: "40".into(),
+            exact: true,
+        }),
+        ..text("harbour")
+    };
+    for (what, limit, timeline, query) in [
+        (
+            "one entry",
+            50.0,
+            "canon",
+            text(&format!("person {}", size.entries - 1)),
+        ),
+        ("one letter", 250.0, "canon", text("s")),
+        ("two letters", 250.0, "canon", text("st")),
+        ("three letters", 250.0, "canon", text("mar")),
+        ("four letters", 250.0, "canon", text("mari")),
+        ("three single letters", 250.0, "canon", text("s t m")),
+        ("in every article", 250.0, "canon", text("harbour")),
+        (
+            "two common words, alternate timeline",
+            250.0,
+            "alt",
+            text("harbour grey"),
+        ),
+        ("a type only", 30.0, "canon", by_type),
+        ("all filters, alternate timeline", 250.0, "alt", filtered),
+    ] {
+        bench.time(&format!("search: {what}"), limit, RUNS, || {
+            u.search(timeline, &query).unwrap().hits.len()
+        });
+    }
+}
+
+/// True under every reading of the uncertain dates.
+const AS_OF: &str = "v.valid_from_hi <= :t AND :t < v.valid_to_lo AND v.perspective_id IS NULL
+    AND v.canon_status IN (SELECT key FROM canon_status WHERE counts_as_fact)";
+
+fn looking_up(bench: &mut Bench, dir: &Path, size: Size) {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+    let conn = Connection::open_with_flags(dir.join("universe.sqlite"), flags).unwrap();
+    // As the core sets it for an open universe.
+    conn.pragma_update(None, "cache_size", -65536).unwrap();
+    // Twenty entries at a time: a single one may have nothing at that date.
+    let some: Vec<String> = (0..20).map(|n| entry_id(n * size.entries / 20)).collect();
+    let year = (DIVERGES - 100) * YEAR;
+
+    let related = resolved(Fact::Relationship, "x.source_id = :id");
+    let mut related_then = conn
+        .prepare(&format!(
+            "SELECT v.lineage_id FROM ({related}) v WHERE {AS_OF}"
+        ))
+        .unwrap();
+    let ranks = resolved(
+        Fact::Assertion,
+        "x.entity_id = :id AND x.field_key = 'rank'",
+    );
+    let mut rank_then = conn
+        .prepare(&format!(
+            "SELECT v.value FROM ({ranks}) v WHERE {AS_OF} ORDER BY v.valid_from_lo DESC LIMIT 1"
+        ))
+        .unwrap();
+    for (what, timeline) in [("", "canon"), (", alternate timeline", "alt")] {
+        for (query, limit, name) in [
+            (
+                &mut related_then,
+                30.0,
+                "relationships of 20 entries in a year",
+            ),
+            (&mut rank_then, 5.0, "a value of 20 entries in a year"),
+        ] {
+            bench.time(&format!("as of: {name}{what}"), limit, RUNS, || {
+                some.iter()
+                    .map(|id| {
+                        count(
+                            query,
+                            named_params! {":tl": timeline, ":id": id, ":t": year},
+                        )
+                    })
+                    .sum()
+            });
+        }
+    }
+    let all = resolved(Fact::Relationship, "1");
+    let mut world_then = conn
+        .prepare(&format!("SELECT v.lineage_id FROM ({all}) v WHERE {AS_OF}"))
+        .unwrap();
+    bench.time(
+        "as of: every relationship in a year, alternate timeline",
+        300.0,
+        5,
+        || count(&mut world_then, named_params! {":tl": "alt", ":t": year}),
+    );
+
+    let incoming = resolved(Fact::Relationship, "x.target_id = :id");
+    let mut to = conn
+        .prepare(&format!("SELECT target_id FROM ({related})"))
+        .unwrap();
+    let mut from = conn
+        .prepare(&format!("SELECT source_id FROM ({incoming})"))
+        .unwrap();
+    for (name, steps, centre, limit) in [
+        ("1 step", 1, 42, 3.0),
+        ("2 steps", 2, 42, 20.0),
+        ("1 step from an entry with a thousand", 1, 0, 30.0),
+    ] {
+        let what = format!("neighbourhood: {name}, alternate timeline");
+        bench.time(&what, limit, RUNS, || {
+            let mut seen = HashSet::from([entry_id(centre)]);
+            let mut edge: Vec<String> = seen.iter().cloned().collect();
+            for _ in 0..steps {
+                let mut next = vec![];
+                for id in &edge {
+                    for query in [&mut to, &mut from] {
+                        let rows = query
+                            .query_map(named_params! {":tl": "alt", ":id": id}, |r| r.get(0))
+                            .unwrap();
+                        for found in rows.map(Result::<String, _>::unwrap) {
+                            if seen.insert(found.clone()) {
+                                next.push(found);
+                            }
+                        }
+                    }
+                }
+                edge = next;
+            }
+            seen.len() - 1
+        });
+    }
+}
+
+fn count(query: &mut rusqlite::Statement, params: impl rusqlite::Params) -> usize {
+    let mut rows = query.query(params).unwrap();
+    let mut n = 0;
+    while rows.next().unwrap().is_some() {
+        n += 1;
+    }
+    n
+}
+
+fn exporting(bench: &mut Bench, dir: &Path, to: &Path) {
+    for (what, limit, history) in [
+        ("export", 10_000.0, false),
+        ("export with the history", 20_000.0, true),
+    ] {
+        bench.time(what, limit, 3, || {
+            let made = sws_core::export(dir, Some(to), history).unwrap();
+            std::fs::remove_dir_all(made.path).unwrap(); // this run made it
+            made.entries as usize
+        });
+    }
+}

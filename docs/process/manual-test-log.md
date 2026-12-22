@@ -374,3 +374,18 @@ cargo-deny 0.22.3 and npm, run by hand with the rules CI uses.
 | 3 | `npm audit` on a project with lodash 4.17.15 | Fails, as it should |
 | 4 | The licence check on a lock file with one GPL-3.0 library and one without a licence | Fails and names both. After the review: also fails on a library from a Git address |
 | 5 | cargo-deny on projects with smallvec 1.6.0 (RUSTSEC-2021-0003), term_size 0.3 (unmaintained), gmp-mpfr-sys (LGPL), and a library from GitHub | Each fails, for that reason |
+
+## 2026-12-22: speed measurements (issue #17), Windows 11 Pro 10.0.26300
+
+`cargo bench -p sws-core --bench scale`, optimised build, 10,000 entries, 100,000 relationships, 50,000 assertions. Numbers: `docs/process/performance.md`.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Unchanged | Pass: every median within its limit |
+| 2 | Without `rel_target_idx`, first limits (10 and 50 ms) | Not noticed: 5.7 and 48.6 ms. The limits were lowered to 5 and 30 ms |
+| 3 | After the review (no `ANALYZE`, new limits): unchanged | Pass |
+| 4 | The same without `rel_target_idx` and `assertion_entity_idx` | Fails, naming the four measurements that use them |
+| 5 | 500 entries; 400 entries; a folder that is not empty | Runs; refused; refused, and the folder is unchanged |
+| 6 | The temporary folder after a pass and a failure | Empty. Before the review a failure left 324 MB |
+
+Not run here: Linux (CI does), and the app itself with a universe of this size.

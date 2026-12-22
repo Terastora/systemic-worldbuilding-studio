@@ -1,7 +1,6 @@
 //! Issue #11: find anything by name, alias, text or field values, in the timeline that is shown.
 
 use std::path::Path;
-use std::time::Instant;
 
 use rusqlite::Connection;
 use sws_core::{EntryPatch, FieldFilter, SearchQuery, Universe};
@@ -326,109 +325,4 @@ fn a_long_list_is_cut_and_says_so() {
     assert!(found.hits[0].name.ends_with("00"));
     let found = w.u.search("canon", &text("guard 07")).unwrap();
     assert!(!found.more && found.hits.len() == 1);
-}
-
-/// Run with `cargo test --release -p sws-core --test search -- --ignored --nocapture`.
-#[test]
-#[ignore = "a benchmark: only meaningful in a release build"]
-fn searches_ten_thousand_entries_in_under_100_ms() {
-    let w = world();
-    // Articles of 500 words out of 40,000 made of syllables, a few of them common and most of them rare, as
-    // in real texts. With one text repeated, a search for the first letters looks far faster than it is.
-    let mut seed = 7_u64;
-    let mut random = move || {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        (seed >> 11) as f64 / (1_u64 << 53) as f64
-    };
-    let syllables =
-        "ma ri sa to len dor ka vi es an th or mar sel un gra bel os ti ne st pe fa lo".split(' ');
-    let syllables: Vec<&str> = syllables.collect();
-    let words: Vec<String> = (0..40_000)
-        .map(|i| {
-            (0..2 + i % 3)
-                .map(|_| syllables[(random() * 24.0) as usize])
-                .collect()
-        })
-        .collect();
-    let mut conn = db(w._tmp.path());
-    let tx = conn.transaction().unwrap();
-    for i in 1..=10_000 {
-        let mut body: Vec<&str> = (0..500)
-            .map(|_| words[40_000_f64.powf(random()) as usize - 1].as_str())
-            .collect();
-        body.push("harbour [Saltmarch](swu://entity/01-ab) grey");
-        tx.execute(
-            "INSERT INTO entity(id, type_id) VALUES ('e' || ?1, ?2)",
-            (i, &w.people),
-        )
-        .unwrap();
-        tx.execute(
-            "INSERT INTO entity_version(entity_id, timeline_id, name, summary, body_md, attributes)
-             VALUES ('e' || ?1, 'canon', 'Person ' || ?1, 'Keeper of lamp ' || ?1, ?2, json_object('age', ?1 % 90))",
-            (i, body.join(" ")),
-        )
-        .unwrap();
-    }
-    tx.execute_batch(
-        "INSERT INTO entity_version(entity_id, timeline_id, name, body_md)
-           SELECT id, 'alt', 'Alt ' || id, 'harbour' FROM entity WHERE rowid % 10 = 0;
-         INSERT INTO tag(id, name) VALUES ('t', 'coast');
-         INSERT INTO entity_tag SELECT id, 't' FROM entity WHERE rowid % 3 = 0;",
-    )
-    .unwrap();
-    tx.commit().unwrap();
-    conn.execute_batch("ANALYZE").unwrap();
-    let field = Some(FieldFilter {
-        key: "age".into(),
-        value: "40".into(),
-        exact: true,
-    });
-    let mut slowest = 0.0_f64;
-    for (what, timeline, query) in [
-        ("one entry", "canon", text("person 4242")),
-        ("one letter", "canon", text("s")),
-        ("two letters", "canon", text("st")),
-        ("three letters", "canon", text("mar")),
-        ("four letters", "canon", text("mari")),
-        ("three single letters", "canon", text("s t m")),
-        ("in every article", "canon", text("harbour")),
-        ("two common words", "alt", text("harbour grey")),
-        ("only in addresses", "canon", text("entity")),
-        (
-            "type only",
-            "canon",
-            SearchQuery {
-                type_id: Some(w.people.clone()),
-                ..text("")
-            },
-        ),
-        (
-            "all filters",
-            "alt",
-            SearchQuery {
-                type_id: Some(w.people.clone()),
-                tag: Some("coast".into()),
-                canon_status: Some("draft".into()),
-                field,
-                ..text("harbour")
-            },
-        ),
-    ] {
-        let mut times: Vec<f64> = (0..15)
-            .map(|_| {
-                let start = Instant::now();
-                w.u.search(timeline, &query).unwrap();
-                start.elapsed().as_secs_f64() * 1e3
-            })
-            .collect();
-        times.sort_by(f64::total_cmp);
-        println!(
-            "{what}: median {:.1} ms, slowest {:.1} ms",
-            times[7], times[14]
-        );
-        slowest = slowest.max(times[7]);
-    }
-    assert!(slowest < 100.0, "{slowest} ms");
 }

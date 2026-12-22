@@ -28,6 +28,9 @@ pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
 pub use pictures::{Picture, UnusedFiles};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
+/// For benches/scale.rs, until the relationship services (M2) ask these questions themselves.
+#[doc(hidden)]
+pub use resolve::{Fact, resolved};
 pub use search::{FieldFilter, SearchHit, SearchQuery, SearchResults};
 pub use session::Session;
 pub use types::{

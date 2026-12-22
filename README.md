@@ -15,6 +15,7 @@ npm run tauri dev      # run the app with live reload
 npm run tauri build    # installers in target/release/bundle/
 cargo test --workspace # Rust tests (from the repository root)
 npm test               # UI tests (from app/)
+cargo bench -p sws-core --bench scale # speed with a large universe (docs/process/performance.md)
 ```
 
 If the installer build fails with "cannot move the file to a different disk drive", the checkout is on a different drive from `%TEMP%`. Set `TEMP` and `TMP` to a folder on the checkout's drive for that shell.

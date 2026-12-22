@@ -22,3 +22,7 @@ zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 jsonschema = { version = "0.67.0", default-features = false }
 proptest = "1"
 tempfile.workspace = true
+
+[[bench]]
+name = "scale"
+harness = false
