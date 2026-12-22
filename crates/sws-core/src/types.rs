@@ -446,6 +446,15 @@ impl Universe {
             )?;
         }
         let tx = self.conn.transaction()?;
+        // First, so the history has the new keys before the first value under them (see history.rs).
+        let schema = serde_json::to_string(&Schema {
+            fields: fields.to_vec(),
+        })
+        .map_err(|e| CoreError::Db(e.to_string()))?;
+        tx.execute(
+            "UPDATE entity_type SET schema_json = ?2, schema_version = schema_version + 1 WHERE id = ?1",
+            params![id, schema],
+        )?;
         let versions = format!(
             "{SUBTREE} SELECT vid FROM entity_version WHERE entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
         );
@@ -499,14 +508,6 @@ impl Universe {
                 )?;
             }
         }
-        let schema = serde_json::to_string(&Schema {
-            fields: fields.to_vec(),
-        })
-        .map_err(|e| CoreError::Db(e.to_string()))?;
-        tx.execute(
-            "UPDATE entity_type SET schema_json = ?2, schema_version = schema_version + 1 WHERE id = ?1",
-            params![id, schema],
-        )?;
         sync_indexes(&tx)?;
         tx.commit()?;
         self.type_info(id)

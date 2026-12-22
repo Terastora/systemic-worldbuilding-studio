@@ -103,7 +103,7 @@ erDiagram
 - **`relationship`**: `lineage_id`, `timeline_id`, type, source, target, valid interval, strength, status, perspective, provenance, metadata, tombstone.
 - **`assertion`**: time-varying attribute value: `lineage_id`, `timeline_id`, `entity_id`, `field_key`, `value` (JSON), valid interval, status, perspective, provenance, tombstone.
 - **`reference`**: `source_kind`, `source_id`, `target_id` (real FK, RESTRICT), `kind` (body_link/field/geometry/mention), `field_key`. Gives backlinks and blocks hard deletion of referenced entities, whatever the source kind.
-- **`revision`**: append-only; `op` (insert/update/delete) and the full row `state` (after insert/update, before delete). No-op updates are not logged. The spike writes the triggers by hand for entity versions (all three operations) and for relationships/assertions (insert and delete). Production generates them for every table.
+- **`revision`**: append-only; `op` (insert/update/delete) and the full row `state` (after insert/update, before delete). No-op updates are not logged. The spike writes the triggers by hand for entity versions (all three operations) and for relationships/assertions (insert and delete). Production generates them for every table. Older rows can be deleted by the universe's `history_days` setting; each record's last row from before the limit stays, and a row of kind `revision` says where the log was cut (`before`).
 - **`entity_fts`**: FTS5; rowid = `entity_version.vid`, kept in sync for versions and aliases. Link addresses (`swu://…`) are left out.
 - **`validation_issue`**: fingerprint (rule + subjects + timeline), severity, status (open/acknowledged/overridden/resolved), note.
 
@@ -167,4 +167,4 @@ Expressions that cannot be rewritten automatically are listed for the author bef
 
 - Default "delete" in the UI = archive (`entity.archived_at`), which is reversible and keeps the canon status.
 - Hard delete is refused while any `reference` or relationship points at the entity (verified by test). The UI lists the referrers and offers to remove them first. Versions, aliases, tags and assertions cascade.
-- Every deleted version row, the identity row, aliases and cascaded assertions leave their full state in the revision log (verified by test). Tags are not logged in the spike; production logs every table. A hard delete can therefore be reconstructed until the log is pruned. **Restore is a design intent:** the spike verifies that the data is there, not a restore operation.
+- Every deleted version row, the identity row, aliases and cascaded assertions leave their full state in the revision log (verified by test). Tags are not logged in the spike; production logs every table. A hard delete can therefore be reconstructed until the log is pruned. Restoring an entry's earlier state is built (#10); bringing back a permanently deleted entry is still a design intent.

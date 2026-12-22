@@ -280,3 +280,15 @@ Not run: a large universe, macOS, Linux.
 | 10 | AE | Click the dialog's footer, then Tab, then Esc | Pass: focus stays inside; closes |
 
 Not run: macOS, Linux, a screen reader.
+
+## 2026-12-22: revision history (issue #10), Windows 11 Pro 10.0.26300
+
+**Build AF** = release build before the first commit, with its own app identifier. New scratch universe; the log's times were moved back to make older days. Driven over WebView2's debugging port.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | AF | Rename an entry, delete its whole article, type a word, open History | Pass: three days listed; the word typed just before is included; the old article with its table shows as coming back |
+| 2 | AF | Restore yesterday's version | Pass: name, article, table, tab and sidebar follow; its link opens and is listed on the other page |
+| 3 | AF | Open History again, open the single saves, Esc | Pass: the restore is on top; the focus returns to the button |
+| 4 | AF | Edit after the restore | Pass: saved on top of the restored text |
+| 5 | AF | Keep 90 days, with changes 100 days old | Pass: asks with the number, then deletes; the entry is unchanged and one older version stays |

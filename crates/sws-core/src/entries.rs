@@ -235,6 +235,20 @@ impl Universe {
         id: &str,
         patch: &EntryPatch,
     ) -> Result<SavedEntry, CoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let saved = self.write_entry(timeline, id, patch)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+
+    /// `update_entry` inside the caller's transaction.
+    pub(crate) fn write_entry(
+        &self,
+        timeline: &str,
+        id: &str,
+        patch: &EntryPatch,
+    ) -> Result<SavedEntry, CoreError> {
+        let tx = &self.conn;
         let sql = format!(
             "SELECT x.vid, x.timeline_id, x.name FROM ({}) x",
             resolved(Fact::Entity, "x.entity_id = :id")
@@ -270,7 +284,6 @@ impl Universe {
             self.entry(timeline, id)?.map(|e| e.body_md)
         };
 
-        let tx = self.conn.unchecked_transaction()?;
         let vid = if shown_in == timeline {
             vid
         } else {
@@ -362,7 +375,7 @@ impl Universe {
             && !old_name.is_empty()
             && new != old_name
         {
-            rename_links(&tx, id, vid, &old_name, new)?;
+            rename_links(tx, id, vid, &old_name, new)?;
         }
         // Field references mirror the link values, so backlinks and protected deletion stay right.
         let stored: String = tx.query_row(
@@ -395,7 +408,6 @@ impl Universe {
                 )?;
             }
         }
-        tx.commit()?;
 
         let entry = self
             .entry(timeline, id)?
@@ -417,6 +429,14 @@ impl Universe {
     pub fn set_aliases(&self, id: &str, aliases: &[String]) -> Result<(), CoreError> {
         self.require_entity(id)?;
         let tx = self.conn.unchecked_transaction()?;
+        self.write_aliases(id, aliases)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `set_aliases` inside the caller's transaction.
+    pub(crate) fn write_aliases(&self, id: &str, aliases: &[String]) -> Result<(), CoreError> {
+        let tx = &self.conn;
         tx.execute("DELETE FROM entity_alias WHERE entity_id = ?1", [id])?;
         for a in clean(aliases) {
             tx.execute(
@@ -424,7 +444,6 @@ impl Universe {
                 params![id, a],
             )?;
         }
-        tx.commit()?;
         Ok(())
     }
 
@@ -432,6 +451,14 @@ impl Universe {
     pub fn set_tags(&self, id: &str, tags: &[String]) -> Result<(), CoreError> {
         self.require_entity(id)?;
         let tx = self.conn.unchecked_transaction()?;
+        self.write_tags(id, tags)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `set_tags` inside the caller's transaction.
+    pub(crate) fn write_tags(&self, id: &str, tags: &[String]) -> Result<(), CoreError> {
+        let tx = &self.conn;
         tx.execute("DELETE FROM entity_tag WHERE entity_id = ?1", [id])?;
         for t in clean(tags) {
             tx.execute(
@@ -443,7 +470,6 @@ impl Universe {
                 params![id, t],
             )?;
         }
-        tx.commit()?;
         Ok(())
     }
 

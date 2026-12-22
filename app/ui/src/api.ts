@@ -17,7 +17,10 @@ import type { FieldKind } from "./bindings/FieldKind";
 import type { TypeInfo } from "./bindings/TypeInfo";
 import type { Entry } from "./bindings/Entry";
 import type { EntrySummary } from "./bindings/EntrySummary";
+import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
+import type { PastEntry } from "./bindings/PastEntry";
+import type { Revision } from "./bindings/Revision";
 import type { SearchHit } from "./bindings/SearchHit";
 import type { SearchQuery } from "./bindings/SearchQuery";
 import type { SearchResults } from "./bindings/SearchResults";
@@ -27,7 +30,7 @@ import type { UniverseSummary } from "./bindings/UniverseSummary";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, LinkTarget, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -138,3 +141,14 @@ export function errorMessage(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) return String((err as CoreErrorDto).message);
   return String(err);
 }
+
+// Revision history (#10).
+/** The saves of the version the timeline shows, newest first; the first is the present state. */
+export const entryHistory = (timeline: string, id: string) => invoke<Revision[]>("entry_history", { timeline, id });
+export const pastEntry = (timeline: string, id: string, seq: number) => invoke<PastEntry>("past_entry", { timeline, id, seq });
+export const restoreRevision = (timeline: string, id: string, seq: number) => invoke<SavedEntry>("restore_revision", { timeline, id, seq });
+export const historyInfo = () => invoke<HistoryInfo>("history_info");
+/** What keeping only `days` would delete now. */
+export const historyOlderThan = (days: number) => invoke<HistoryInfo>("history_older_than", { days });
+/** `null` keeps everything; anything else also deletes what is older. */
+export const setHistoryDays = (days: number | null) => invoke<HistoryInfo>("set_history_days", { days });
