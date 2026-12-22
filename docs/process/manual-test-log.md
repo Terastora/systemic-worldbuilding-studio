@@ -292,3 +292,12 @@ Not run: macOS, Linux, a screen reader.
 | 3 | AF | Open History again, open the single saves, Esc | Pass: the restore is on top; the focus returns to the button |
 | 4 | AF | Edit after the restore | Pass: saved on top of the restored text |
 | 5 | AF | Keep 90 days, with changes 100 days old | Pass: asks with the number, then deletes; the entry is unchanged and one older version stays |
+
+**Build AG** = release build with the review fixes; fresh profile and universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 6 | AG | Steps 1 to 5 again | Pass |
+| 7 | AG | The dialog in the light theme | Pass |
+
+Not run: macOS, Linux, a screen reader, an alternate timeline in the app (automated tests only).
