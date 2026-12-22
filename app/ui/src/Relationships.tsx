@@ -105,22 +105,32 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   const section = useRef<HTMLElement>(null);
   /** Where the focus goes as soon as it is there. */
   const want = useRef<string | null>(null);
+  // Only for the render that follows: a place that isn't there then must not take the focus later.
   useEffect(() => {
-    const at = want.current && section.current?.querySelector<HTMLElement>(want.current);
-    if (!at) return;
+    const at = want.current;
     want.current = null;
-    at.focus();
+    if (at) section.current?.querySelector<HTMLElement>(at)?.focus();
   });
+  const latest = useRef({ lines, open });
+  latest.current = { lines, open };
+  /** The line whose unsaved words the author was told of. */
+  const warned = useRef<string | null>(null);
   useEffect(() => {
     let live = true;
     relationships(timeline, entry.id)
       .then((r) => {
         if (!live) return;
+        // Undo can take lines away, the open one among them.
+        const here = new Set(r?.filter((l) => !l.removed).map((l) => l.id));
+        const lost = latest.current.lines.filter((l) => !l.removed && !here.has(l.id)).map((l) => l.id);
+        lost.forEach(ed.forget);
+        if (latest.current.open && lost.includes(latest.current.open)) {
+          if (section.current?.querySelector(".rel.open")?.contains(document.activeElement)) want.current = "[data-do], .rel-add";
+          setOpen(null);
+        }
         // What is still being typed stands over what was stored.
         setLines((r ?? []).map((l) => ({ ...l, ...ed.typed(l.id) })));
         setError(null);
-        // Undo can take the open line away.
-        setOpen((o) => (o && !r?.some((l) => l.id === o) ? null : o));
       })
       .catch((err) => live && setError(errorMessage(err)));
     return () => {
@@ -156,6 +166,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     void ed.flush();
   };
   const change = (id: string, patch: RelationshipPatch) => {
+    warned.current = null;
     setLines((all) => all.map((l) => (l.id === id ? { ...l, ...patch } : l)));
     ed.changeRelationship(id, patch);
   };
@@ -164,6 +175,18 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     setRefused(null);
     try {
       await ed.flush();
+      // What couldn't be saved would go with the line: said once, and a second press goes ahead.
+      if (Object.keys(ed.typed(id)).length && warned.current !== id) {
+        warned.current = id;
+        setRefused({ id, message: T.relationships.unsaved });
+        return;
+      }
+      warned.current = null;
+      // Nothing can be typed into a line that is going.
+      if (latest.current.open === id) {
+        want.current = `${rowOf(id)} [data-do]`;
+        setOpen(null);
+      }
       await doIt();
       ed.forget(id);
       done();
@@ -176,12 +199,11 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     if (!r) return;
     const rows = [...(section.current?.querySelectorAll<HTMLElement>(".rel") ?? [])];
     const at = rows.findIndex((li) => li.dataset.rel === id);
-    const next = rows[at + 1] ?? rows[at - 1];
+    const next = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].find((li) => !li.classList.contains("open"));
     void act(id, () => removeRelationship(timeline, id), () => {
-      setOpen((o) => (o === id ? null : o));
       // At once, so that the focus goes to a row that stays; a branch gets its "not here" line with the next read.
       setLines((all) => all.filter((l) => l.id !== id));
-      want.current = next ? `${rowOf(next.dataset.rel!)} button` : ".rel-add";
+      want.current = next ? `${rowOf(next.dataset.rel!)} ${editing ? "[data-do]" : "[data-open]"}` : ".rel-add";
       onChanged();
       onRemoved(T.relationships.removed(`${named(entry.name)} ${r.phrase} ${named(r.other.name)}`));
     });
@@ -191,7 +213,8 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     edit,
     addLike: (id) => {
       const r = lines.find((l) => l.id === id);
-      if (r) add({ kind: r.kind, inverse: r.inverse });
+      // A kind that is the same from both sides is offered from one side only.
+      if (r) add({ kind: r.kind, inverse: r.inverse && !!kinds.find((k) => k.id === r.kind)?.directed });
     },
     add: () => add(null),
     remove,
@@ -296,7 +319,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
             // Reachable by keyboard, for the line's menu.
             <b tabIndex={0}>{name}</b>
           ) : (
-            <button type="button" title={title} onClick={() => onOpen(r.other)}>
+            <button type="button" data-open title={title} onClick={() => onOpen(r.other)}>
               {name}
             </button>
           )}
@@ -343,7 +366,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
                 <Pencil size={14} aria-hidden="true" />
               </button>
             )}
-            <button type="button" data-do className="ghost icon" aria-label={T.relationships.removeLine(`${r.phrase} ${name}`)} title={T.relationships.removeThis} onClick={() => remove(r.id)}>
+            <button type="button" data-do className="ghost icon" aria-label={T.relationships.removeLine(`${r.phrase} ${name}`)} title={T.relationships.removeThis} onClick={(e) => e.detail > 1 || remove(r.id)}>
               <Trash2 size={14} aria-hidden="true" />
             </button>
           </span>
@@ -416,12 +439,16 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
             preset={adding.preset}
             reads={reads}
             flush={ed.flush}
-            onAdded={(added, made) => {
+            onMade={() => onChanged(true)}
+            onAdded={(added, wanted) => {
               setLines((all) => [...all, added]);
-              setAdding(null);
-              setOpen(added.id);
-              want.current = "[data-first]";
-              onChanged(made);
+              // Cancelled while it was on its way: it is there, and nothing moves.
+              if (wanted) {
+                setAdding(null);
+                setOpen(added.id);
+                want.current = "[data-first]";
+              }
+              onChanged();
             }}
             onCancel={() => {
               setAdding(null);

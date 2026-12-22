@@ -220,6 +220,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     void ed.flush().then(() => setShowHistory(true));
   };
   const reloadEntry = () => {
+    stale();
     setEntries({});
     setRevision((r) => r + 1);
     getEntry(timeline, active).then(setEntry).catch(fail);
@@ -557,7 +558,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <p className="side-empty">{T.workspace.countHere(activeCategory.count)}</p>
           </>
         ) : (
-          entry && <EntryDetails ed={ed} onOpen={open} onShared={() => setEntries({})} />
+          entry && <EntryDetails ed={ed} onOpen={open} onShared={() => (stale(), setEntries({}))} />
         )}
       </div>
     </aside>
@@ -841,7 +842,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                     if (made) setEntries({});
                     setRevision((r) => r + 1);
                   }}
-                  onRemoved={(text) => say(text, true)}
+                  // The answer can come when another page is open: its Undo would take back something else.
+                  onRemoved={(text) => shownNow.current === `${timeline}|${entry.id}` && say(text, true)}
                   onNewKind={() => openKind("", "")}
                 />
               )}

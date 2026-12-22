@@ -65,7 +65,7 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
       </span>
     </>
   );
-  const box = (label: string, value: string, patch: (v: string) => RelationshipPatch, rest: { placeholder?: string; type?: string; list?: string } = {}) => (
+  const box = (label: string, value: string, patch: (v: string) => RelationshipPatch, rest: { placeholder?: string; list?: string } = {}) => (
     <input aria-label={label} value={value} {...rest} onChange={(e) => onChange(patch(e.target.value))} />
   );
   return (
@@ -106,7 +106,8 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
           </label>
           <label>
             {T.relationships.strengthName}
-            {box(T.relationships.strengthName, r.strength === null ? "" : String(r.strength), (v) => ({ strength: v === "" ? null : Number(v) }), { placeholder: T.relationships.strengthHow, type: "number" })}
+            {/* A number, not its text: React then leaves a half-typed "1.0" or "-0" as it stands. */}
+            <input type="number" aria-label={T.relationships.strengthName} placeholder={T.relationships.strengthHow} value={r.strength ?? ""} onChange={(e) => onChange({ strength: e.target.value === "" ? null : Number(e.target.value) })} />
           </label>
           {fields.map((f) => (
             <div key={f.id} className="kind-field">
@@ -114,7 +115,7 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
                 {f.label}
               </label>
               <FieldInput
-                prefix="rel"
+                prefix="rel-field"
                 f={f}
                 value={values[f.key]}
                 bad={!!problems(`metadata.${f.key}`)}
@@ -134,7 +135,7 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
         </div>
       )}
       <footer>
-        <button type="button" className="ghost danger" onClick={onRemove}>
+        <button type="button" className="ghost danger" onClick={(e) => e.detail > 1 || onRemove()}>
           <Trash2 size={14} aria-hidden="true" /> {T.relationships.remove}
         </button>
         {onInherit && (
@@ -155,7 +156,7 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
 }
 
 /** In front of the ids of a kind's own boxes, which must not meet the entry's. */
-const KIND_FIELD = "rel-";
+const KIND_FIELD = "rel-field-";
 
 export type Phrase = { kind: string; inverse: boolean };
 type Option = { key: string; id?: string; type?: string; name: string; says?: string };
@@ -169,18 +170,22 @@ type AddingProps = {
   /** How a kind reads from this entry's side. */
   reads: (kind: RelationshipType, inverse: boolean) => string;
   flush: () => Promise<void>;
-  onAdded: (added: Related, made: boolean) => void;
+  /** `wanted`: the block that asked is still there. */
+  onAdded: (added: Related, wanted: boolean) => void;
+  /** An entry was made on the way. */
+  onMade: () => void;
   onCancel: () => void;
   onNewKind: () => void;
 };
 
 /** A relationship being added: how it reads from here, then who. */
-export function Adding({ timeline, entry, types, kinds, preset, reads, flush, onAdded, onCancel, onNewKind }: AddingProps) {
+export function Adding({ timeline, entry, types, kinds, preset, reads, flush, onAdded, onMade, onCancel, onNewKind }: AddingProps) {
   const [chosen, setChosen] = useState<Phrase | null>(preset);
   /** The entry's type and its parent types. */
   const [family, setFamily] = useState<string[] | null>(null);
   const [text, setText] = useState("");
-  const [found, setFound] = useState<{ text: string; list: LinkTarget[] }>({ text: "", list: [] });
+  /** `of`: the phrase and the words they answer. */
+  const [found, setFound] = useState<{ of: string; list: LinkTarget[] }>({ of: "", list: [] });
   const [hit, setHit] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -189,6 +194,11 @@ export function Adding({ timeline, entry, types, kinds, preset, reads, flush, on
   /** An entry made for a relationship that was then refused: used again, not made twice. */
   const made = useRef<{ key: string; id: string } | null>(null);
   const phrases = useRef<HTMLDivElement>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -220,6 +230,7 @@ export function Adding({ timeline, entry, types, kinds, preset, reads, flush, on
   const allowed = !kind ? [] : chosen!.inverse || !kind.directed ? kind.allowed_source_types : kind.allowed_target_types;
   const typeName = (id: string) => types.find((t) => t.type_id === id)?.name ?? id;
 
+  const asked = `${chosen?.kind} ${chosen?.inverse} ${text}`;
   useEffect(() => {
     if (!chosen || !text.trim()) return;
     let live = true;
@@ -227,14 +238,14 @@ export function Adding({ timeline, entry, types, kinds, preset, reads, flush, on
       .catch(() => [])
       .then((list) => {
         if (!live) return;
-        setFound({ text, list: list ?? [] });
+        setFound({ of: asked, list: list ?? [] });
         setHit(0);
       });
     return () => {
       live = false;
     };
   }, [text, chosen, timeline, allowed.join("|")]);
-  const fresh = found.text === text;
+  const fresh = found.of === asked;
   const options: Option[] = !text.trim()
     ? []
     : [
@@ -252,10 +263,15 @@ export function Adding({ timeline, entry, types, kinds, preset, reads, flush, on
       let other = o.id;
       if (!other) {
         const key = `${o.key} ${text.trim()}`;
-        if (made.current?.key !== key) made.current = { key, id: (await createEntry(o.type!, timeline, text.trim())).id };
+        if (made.current?.key !== key) {
+          made.current = { key, id: (await createEntry(o.type!, timeline, text.trim())).id };
+          onMade();
+        }
         other = made.current.id;
       }
-      onAdded(await addRelationship(timeline, entry.id, chosen.kind, chosen.inverse, other), !o.id);
+      if (!alive.current) return;
+      const added = await addRelationship(timeline, entry.id, chosen.kind, chosen.inverse, other);
+      onAdded(added, alive.current);
     } catch (err) {
       setError(errorMessage(err));
     } finally {

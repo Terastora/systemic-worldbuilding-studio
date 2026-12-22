@@ -465,6 +465,7 @@ export const T = {
     editLine: (reads: string) => `Edit: ${reads}`,
     removeLine: (reads: string) => `Remove: ${reads}`,
     remove: "Remove",
+    unsaved: "The last change to this line isn't saved yet. Press again to go ahead without it.",
     removed: (reads: string) => `Removed: ${reads}`,
     bringBack: "Bring back",
     bringBackLine: (reads: string) => `Bring back: ${reads}`,

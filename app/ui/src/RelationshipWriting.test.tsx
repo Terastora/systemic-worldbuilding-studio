@@ -366,3 +366,262 @@ test("with_none_yet_there_is_a_section_to_add_to_only_while_editing", async () =
   await click("Edit");
   expect(within(section()).getByRole("button", { name: "Add a relationship" })).toBeTruthy();
 });
+
+/** A save that waits to be answered. */
+const held = () => {
+  let done!: (v: unknown) => void, fail!: (e: unknown) => void;
+  const promise = new Promise((d, f) => ((done = d), (fail = f)));
+  promise.catch(() => {}); // failing it unasked is no error
+  return { promise, done, fail };
+};
+const undoKey = async () => {
+  button("Done").focus();
+  fireEvent.keyDown(document.activeElement!, { key: "z", ctrlKey: true });
+  await wait(50);
+};
+const blur = async (name: string) => {
+  fireEvent.blur(box(name));
+  await wait();
+};
+
+test.each([
+  ["0.05", ["0", ".0", "5"]],
+  ["1.05", ["1", ".0", "5"]],
+  ["100.01", ["1", "0", "0", ".0", "1"]],
+  ["-0.5", ["-0", ".5"]],
+])("strength_%s_stays_what_is_typed", async (text, keys) => {
+  await open();
+  await openLine("Osric");
+  for (const key of keys) type("Strength", box("Strength").value + key);
+  expect(box("Strength").value).toBe(text);
+  await blur("Strength");
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ strength: Number(text) });
+});
+
+test("a_refused_part_is_kept_when_what_was_typed_meanwhile_is_saved", async () => {
+  const first = held();
+  let n = 0;
+  instead = (cmd) => (cmd === "update_relationship" && !n++ ? first.promise : undefined);
+  await open();
+  await openLine("Osric");
+  type("Notes", "lost?");
+  await blur("Notes");
+  type("Source", "Chronicle");
+  await act(async () => first.fail({ kind: "Refused", message: "no notes" }));
+  await wait(700);
+  expect(box("Notes").value).toBe("lost?");
+  expect(screen.getByText("Couldn't save: no notes")).toBeTruthy();
+  await undoKey();
+  expect(calls("restore_revision").length).toBe(0);
+  type("State", "secret");
+  await blur("State");
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ notes: "lost?", status: "secret" });
+  expect(screen.queryByText("Couldn't save: no notes")).toBeNull();
+});
+
+test("a_saved_line_does_not_hide_that_the_entry_was_not_saved", async () => {
+  instead = (cmd) => (cmd === "update_entry" ? Promise.reject({ kind: "Refused", message: "that name is taken" }) : undefined);
+  await open();
+  await openLine("Osric");
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Other" } });
+  fireEvent.blur(screen.getByLabelText("Name"));
+  await wait();
+  type("Notes", "x");
+  await blur("Notes");
+  expect(screen.getByText("Couldn't save: that name is taken")).toBeTruthy();
+  await undoKey();
+  expect(calls("restore_revision").length).toBe(0);
+});
+
+test("a_removal_answered_on_another_page_offers_no_undo_there", async () => {
+  const slow = held();
+  instead = (cmd) => (cmd === "remove_relationship" ? slow.promise : undefined);
+  await open();
+  await click("Edit");
+  await click("Remove: ruled by Osric");
+  fireEvent.click(within(openPages()).getByRole("button", { name: "Overview" }));
+  await wait();
+  await act(async () => slow.done(null));
+  await wait();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("a_tag_saved_after_a_removal_ends_the_offer_to_undo_it", async () => {
+  instead = (cmd) => (cmd === "set_tags" ? null : undefined);
+  await open();
+  await click("Edit");
+  await click("Remove: ruled by Osric");
+  expect(button("Undo")).toBeTruthy();
+  const tag = screen.getByLabelText("Add tag");
+  fireEvent.change(tag, { target: { value: "coast" } });
+  fireEvent.keyDown(tag, { key: "Enter" });
+  await wait();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test.each(["waiting", "on its way"])("a_line_an_undo_takes_away_while_its_save_is_%s_is_let_go", async (when) => {
+  const restore = held();
+  const save = held();
+  instead = (cmd) => (cmd === "restore_revision" ? restore.promise : cmd === "update_relationship" ? save.promise : undefined);
+  await open();
+  await openLine("Osric");
+  await undoKey();
+  box("Notes").focus();
+  type("Notes", "typed during the undo");
+  if (when === "on its way") await blur("Notes");
+  store = store.filter((r) => r.id !== "r-b");
+  await act(async () => restore.done({ entry: land, problems: [], relationships_changed: true }));
+  await wait();
+  await act(async () => save.fail({ kind: "Refused", message: "gone" }));
+  await wait(700);
+  expect(screen.queryByText(/Couldn't save/)).toBeNull();
+  expect(screen.queryByText("Saving…")).toBeNull();
+  expect(calls("update_relationship").length).toBe(when === "waiting" ? 0 : 1);
+  expect(section().contains(document.activeElement)).toBe(true);
+});
+
+test("an_undo_during_a_lines_save_still_shows_the_entrys_old_text", async () => {
+  const restore = held();
+  const save = held();
+  let back = false;
+  instead = (cmd) =>
+    cmd === "restore_revision" ? restore.promise : cmd === "update_relationship" ? save.promise : cmd === "get_entry" && back ? { ...land, summary: "As it was" } : undefined;
+  await open();
+  await openLine("Osric");
+  await undoKey();
+  type("Notes", "x");
+  await blur("Notes");
+  back = true;
+  await act(async () => restore.done({ entry: { ...land, summary: "As it was" }, problems: [], relationships_changed: false }));
+  await wait();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Summary").value).toBe("As it was");
+});
+
+test.each([["Io"], ["Refused"]])("removing_a_line_with_unsaved_words_(%s)_asks_for_a_second_press", async (kind) => {
+  instead = (cmd) => (cmd === "update_relationship" ? Promise.reject({ kind, message: "disk full" }) : undefined);
+  await open();
+  await openLine("Osric");
+  type("Notes", "x");
+  await blur("Notes");
+  await click("Remove");
+  expect(calls("remove_relationship").length).toBe(0);
+  expect(box("Notes").value).toBe("x");
+  expect(section().textContent).toContain("isn't saved yet");
+  await click("Remove");
+  expect(calls("remove_relationship").length).toBe(1);
+  expect(screen.queryByText(/Couldn't save/)).toBeNull();
+  expect(screen.queryByText(/retrying|Saving/i)).toBeNull();
+});
+
+test("nothing_can_be_typed_into_a_line_while_it_is_removed", async () => {
+  const slow = held();
+  instead = (cmd) => (cmd === "remove_relationship" ? slow.promise : undefined);
+  await open();
+  await openLine("Osric");
+  await click("Remove");
+  expect(within(section()).queryByLabelText("Notes")).toBeNull();
+});
+
+test("removing_in_one_timeline_keeps_what_waits_for_another", async () => {
+  instead = (cmd, args) => (cmd === "update_relationship" && args.timeline === "canon" ? Promise.reject({ kind: "Io", message: "busy" }) : undefined);
+  await open();
+  await openLine("Osric");
+  type("Notes", "x");
+  await blur("Notes");
+  await branch();
+  await click("Edit");
+  await click("Remove: ruled by Osric");
+  const before = calls("update_relationship").length;
+  await wait(3200);
+  expect(calls("update_relationship").length).toBeGreaterThan(before);
+}, 10000);
+
+test("a_cancelled_add_that_is_still_on_its_way_opens_nothing", async () => {
+  const slow = held();
+  instead = (cmd) => (cmd === "add_relationship" ? slow.promise : undefined);
+  await open();
+  await add();
+  await click("ruled by");
+  await name("mau");
+  fireEvent.keyDown(who(), { key: "Enter" });
+  await wait();
+  await click("Cancel");
+  screen.getByLabelText("Name").focus();
+  await act(async () => slow.done(line("maud", "Maud", 0, { id: "r-new" })));
+  await wait();
+  expect(within(section()).queryByLabelText("Notes")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+});
+
+test("an_entry_made_for_a_refused_add_shows_in_the_sidebar", async () => {
+  instead = (cmd) => (cmd === "add_relationship" ? Promise.reject({ kind: "Refused", message: "no" }) : undefined);
+  await open();
+  await add();
+  await click("ruled by");
+  await name("Bo");
+  const before = calls("list_categories").length;
+  fireEvent.keyDown(who(), { key: "ArrowDown" });
+  fireEvent.keyDown(who(), { key: "Enter" });
+  await wait();
+  expect(calls("list_categories").length).toBeGreaterThan(before);
+});
+
+const border = kind("border", "borders", "borders", ["holding"], ["holding"], { directed: false });
+const withBorders = () => {
+  instead = (cmd, args) =>
+    cmd === "relationship_types" ? [...kinds, border] : cmd === "find_entries" && (args.types as string[])[0] === "holding" ? [{ id: "vail", name: "Vail", summary: "", type_name: "Holding", aliases: [] }] : undefined;
+};
+
+test("matches_for_one_phrase_are_not_taken_for_another", async () => {
+  withBorders();
+  await open();
+  await add();
+  await click("borders");
+  await name("a");
+  fireEvent.click(button("ruled by"));
+  fireEvent.keyDown(who(), { key: "Enter" });
+  await wait();
+  expect(calls("add_relationship")[0]).toMatchObject({ kind: "reign", other: "maud" });
+});
+
+test("add_another_of_a_kind_that_is_the_same_both_ways_has_its_phrase_pressed", async () => {
+  withBorders();
+  store = [line("v", "Vail", 900, { kind: "border", phrase: "borders", inverse: true })];
+  await open();
+  await act(async () => void fireEvent.click(within(await menuOn("Vail")).getByRole("menuitem", { name: "Add another “borders”…" })));
+  await wait();
+  expect(button("borders").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("after_removing_a_line_above_the_open_one_the_focus_goes_to_another_lines_button", async () => {
+  await open();
+  await openLine("Osric");
+  await click("Remove: ruled by Aldric");
+  expect(document.activeElement).toBe(button("Edit: ruled by Edda"));
+});
+
+test("a_focus_that_found_no_place_is_forgotten", async () => {
+  store = [line("b", "Osric", 950)];
+  await open();
+  await act(async () => void fireEvent.click(within(await menuOn("Osric")).getByRole("menuitem", { name: "Remove this relationship" })));
+  await wait();
+  await click("Edit");
+  expect(document.activeElement).not.toBe(button("Add a relationship"));
+});
+
+test("a_double_click_on_the_bin_removes_one_line", async () => {
+  await open();
+  await click("Edit");
+  fireEvent.click(button("Remove: ruled by Osric"), { detail: 2 });
+  await wait();
+  expect(calls("remove_relationship").length).toBe(0);
+});
+
+test("a_kinds_own_field_called_from_does_not_share_the_dates_ids", async () => {
+  instead = (cmd) => (cmd === "relationship_types" ? [{ ...kinds[0], fields: [{ ...seat, key: "from", label: "Sent from" }] }] : undefined);
+  store[1].problems = [{ key: "from", message: "Bad date" }, { key: "metadata.from", message: "Bad place" }];
+  await open();
+  await openLine("Osric");
+  const ids = [...section().querySelectorAll("[id]")].map((e) => e.id);
+  expect(new Set(ids).size).toBe(ids.length);
+});

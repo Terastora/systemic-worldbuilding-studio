@@ -83,6 +83,9 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const sending = useRef<Job | null>(null);
   /** What was refused for good, by relationship: it stays on the page, and goes with the next change to it. */
   const failed = useRef(new Map<string, { patch: RelationshipPatch; message: string }>());
+  /** Relationships that are gone from a timeline (`timeline|id`): a save of one has nothing to say any more. */
+  const gone = useRef(new Set<string>());
+  const [, setForgot] = useState(0);
   /** Counts saves, for what has to be read anew after one. */
   const [saves, setSaves] = useState(0);
   /** The open entry's name as last saved. */
@@ -118,12 +121,14 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
       try {
         if (job.of !== undefined) {
           await updateRelationship(job.timeline, job.of, job.id, job.patch);
-          refused.current = false;
-          failed.current.delete(job.id);
-          if (mounted.current) {
-            setSaveError(null);
-            setSaves((n) => n + 1);
+          // Says nothing about the entry's own save. A refused part that this save didn't carry stays.
+          const was = failed.current.get(job.id);
+          if (was) {
+            const rest = Object.fromEntries(Object.entries(was.patch).filter(([k]) => !(k in job.patch)));
+            if (Object.keys(rest).length) failed.current.set(job.id, { ...was, patch: rest });
+            else failed.current.delete(job.id);
           }
+          if (mounted.current) setSaves((n) => n + 1);
           return;
         }
         const saved = await updateEntry(job.timeline, job.id, job.patch);
@@ -148,10 +153,13 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         savedRef.current(saved.entry);
         if (mounted.current) setSaves((n) => n + 1);
       } catch (err) {
+        if (job.of !== undefined && gone.current.has(`${job.timeline}|${job.id}`)) return;
         if (!transient(err)) {
-          if (job.of !== undefined) failed.current.set(job.id, { patch: job.patch, message: errorMessage(err) });
-          else refused.current = true;
-          if (mounted.current) setSaveError(errorMessage(err));
+          if (job.of !== undefined) failed.current.set(job.id, { patch: { ...failed.current.get(job.id)?.patch, ...job.patch }, message: errorMessage(err) });
+          else {
+            refused.current = true;
+            if (mounted.current) setSaveError(errorMessage(err));
+          }
           return;
         }
         const newer = queue.current.some((j) => sameTarget(j, job));
@@ -203,7 +211,8 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   }, [key]);
   useEffect(() => {
     const waiting = typedName.current || (draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline));
-    if (entry && draft && entry.id === draft.id && !waiting && !inFlight.current) {
+    // A relationship on its way says nothing about the entry's text.
+    if (entry && draft && entry.id === draft.id && !waiting && (!inFlight.current || sending.current?.of !== undefined)) {
       // Keep the draft in step with fresh loads (archive, restore) when nothing is waiting to be saved.
       setDraft(entry);
       savedName.current = entry.name;
@@ -258,6 +267,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   /** A change to one of the page's relationships, saved as the entry's own are. */
   const changeRelationship = (id: string, patch: RelationshipPatch) => {
     if (!draft) return;
+    gone.current.delete(`${timeline}|${id}`);
     enqueue({ timeline, id, of: draft.id, patch: { ...failed.current.get(id)?.patch, ...patch } });
     later();
   };
@@ -266,10 +276,17 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const part = (job: Job | null | undefined) => (job?.of !== undefined && job.id === id && job.timeline === timeline ? job.patch : {});
     return { ...failed.current.get(id)?.patch, ...part(sending.current), ...part(queue.current.find((j) => j.id === id && j.timeline === timeline)) };
   };
-  /** A relationship that is being taken out of this timeline has nothing left to save. */
+  /** A relationship that is gone from this timeline has nothing left to save. */
   const forget = (id: string) => {
-    queue.current = queue.current.filter((j) => j.id !== id);
-    failed.current.delete(id);
+    gone.current.add(`${timeline}|${id}`);
+    const others = queue.current.filter((j) => j.id !== id || j.timeline !== timeline);
+    const waited = others.length < queue.current.length;
+    queue.current = others;
+    if (!failed.current.delete(id) && !waited) return;
+    setForgot((n) => n + 1);
+    if (others.length || inFlight.current) return;
+    clearTimeout(timer.current);
+    setStatus("saved");
   };
   const setName = (name: string) => {
     if (!draft) return;
@@ -299,7 +316,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
   /** Whether a change still waits to be saved or couldn't be. */
   const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current || failed.current.size > 0;
-  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
+  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? failed.current.values().next().value?.message ?? null, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
