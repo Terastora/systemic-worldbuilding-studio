@@ -153,3 +153,10 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 20 | Q | Add column, add row, Remove row, Remove column | Fail: removing the last row put the cursor in the last column, so the wrong column was removed. Fixed in `2dc7679` with a test |
 | 21 | R | Step 20 again | Pass: the column the cursor was in is removed |
 | 22 | R | Paste a spreadsheet table | Pass: a plain table with its top row as header |
+
+**Build S** = release build of `6415512` (follow-up review fixes). The paste was again an event made by the script.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 23 | R | Select a line of text, then Table; paste two lines into a filled cell | Fail, as the review reported: the line was deleted, and the lines replaced both cells |
+| 24 | S | Step 23 again | Pass: the table goes after the line; both pasted lines join the cell and its neighbour is untouched |
