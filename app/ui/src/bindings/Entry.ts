@@ -4,4 +4,8 @@ import type { EntrySummary } from "./EntrySummary";
 /**
  * One entry as it stands in a timeline. `attributes` and `dates_meta` are JSON text.
  */
-export type Entry = { id: string, type_id: string, type_name: string, name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, linked_from: Array<EntrySummary>, };
+export type Entry = { id: string, type_id: string, type_name: string, name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, linked_from: Array<EntrySummary>, archived: boolean, 
+/**
+ * Whether the timeline holds its own version (false: it shows one inherited from a parent timeline).
+ */
+own_version: boolean, aliases: Array<string>, tags: Array<string>, };

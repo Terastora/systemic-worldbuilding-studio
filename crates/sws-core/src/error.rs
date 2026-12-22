@@ -25,6 +25,8 @@ pub enum CoreError {
     InvalidType(String),
     #[error("{0}")]
     Stale(String),
+    #[error("{0}")]
+    Refused(String),
     #[error("{0} was not found")]
     NotFound(String),
     #[error("no universe is open")]
@@ -55,6 +57,7 @@ impl CoreError {
             Self::NeedsUpgrade { .. } => "NeedsUpgrade",
             Self::InvalidType(_) => "InvalidType",
             Self::Stale(_) => "Stale",
+            Self::Refused(_) => "Refused",
             Self::NotFound(_) => "NotFound",
             Self::NoUniverseOpen => "NoUniverseOpen",
             Self::Io(_) => "Io",

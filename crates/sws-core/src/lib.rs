@@ -1,6 +1,7 @@
 //! Systemic Worldbuilding Studio core: storage, model and services. No UI or network dependencies.
 
 mod browse;
+mod entries;
 mod error;
 mod events;
 mod migrate;
@@ -11,6 +12,7 @@ mod types;
 mod universe;
 
 pub use browse::{Category, Entry, EntrySummary, TimelineInfo};
+pub use entries::{DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};
 pub use migrate::SCHEMA_VERSION;

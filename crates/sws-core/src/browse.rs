@@ -24,6 +24,8 @@ pub struct EntrySummary {
     pub id: String,
     pub name: String,
     pub summary: String,
+    /// Other names the entry goes by; the sidebar filter matches them too.
+    pub aliases: Vec<String>,
 }
 
 /// One entry as it stands in a timeline. `attributes` and `dates_meta` are JSON text.
@@ -41,6 +43,11 @@ pub struct Entry {
     pub attributes: String,
     pub dates_meta: String,
     pub linked_from: Vec<EntrySummary>,
+    pub archived: bool,
+    /// Whether the timeline holds its own version (false: it shows one inherited from a parent timeline).
+    pub own_version: bool,
+    pub aliases: Vec<String>,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -53,8 +60,18 @@ pub struct TimelineInfo {
 
 /// Archived entries stay in the database but are left out of the workspace lists.
 /// (A key lookup per row, not a scan of every entity: guarded by the plan tests.)
-const LIVE: &str =
+pub(crate) const LIVE: &str =
     "NOT EXISTS (SELECT 1 FROM entity a WHERE a.id = x.entity_id AND a.archived_at IS NOT NULL)";
+
+/// The summary columns, aliases included; the resolved subquery must be aliased `q`.
+pub(crate) const SUMMARY_COLUMNS: &str = "q.entity_id, q.name, q.summary,
+    (SELECT group_concat(al.alias, char(31)) FROM entity_alias al WHERE al.entity_id = q.entity_id)";
+
+pub(crate) fn split_aliases(joined: Option<String>) -> Vec<String> {
+    joined
+        .map(|s| s.split('\u{1f}').map(String::from).collect())
+        .unwrap_or_default()
+}
 
 impl Universe {
     pub fn categories(&self, timeline: &str) -> Result<Vec<Category>, CoreError> {
@@ -82,7 +99,7 @@ impl Universe {
         let filter =
             format!("{LIVE} AND x.entity_id IN (SELECT id FROM entity WHERE type_id = :type)");
         let sql = format!(
-            "SELECT entity_id, name, summary FROM ({}) ORDER BY name COLLATE NOCASE",
+            "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
             resolved(Fact::Entity, &filter)
         );
         self.summaries(&sql, named_params! {":tl": timeline, ":type": type_id})
@@ -91,7 +108,7 @@ impl Universe {
     pub fn entry(&self, timeline: &str, id: &str) -> Result<Option<Entry>, CoreError> {
         let sql = format!(
             "SELECT x.entity_id, e.type_id, t.name, x.name, x.summary, x.body_md, x.canon_status, s.label,
-                    x.attributes, x.dates_meta
+                    x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl
              FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
              JOIN canon_status s ON s.key = x.canon_status",
             resolved(Fact::Entity, "x.entity_id = :id")
@@ -111,6 +128,10 @@ impl Universe {
                     attributes: r.get(8)?,
                     dates_meta: r.get(9)?,
                     linked_from: Vec::new(),
+                    archived: r.get(10)?,
+                    own_version: r.get(11)?,
+                    aliases: Vec::new(),
+                    tags: Vec::new(),
                 })
             })
             .optional()?;
@@ -123,10 +144,21 @@ impl Universe {
                SELECT CAST(r.source_id AS INTEGER) FROM reference r WHERE r.source_kind = 'entity_version' AND r.target_id = :id)"
         );
         let sql = format!(
-            "SELECT entity_id, name, summary FROM ({}) ORDER BY name COLLATE NOCASE",
+            "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
             resolved(Fact::Entity, &linking)
         );
         entry.linked_from = self.summaries(&sql, named_params! {":tl": timeline, ":id": id})?;
+        let list = |sql: &str| -> Result<Vec<String>, CoreError> {
+            let mut stmt = self.conn.prepare(sql)?;
+            let rows = stmt.query_map([id], |r| r.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        };
+        entry.aliases = list(
+            "SELECT alias FROM entity_alias WHERE entity_id = ?1 ORDER BY alias COLLATE NOCASE",
+        )?;
+        entry.tags = list(
+            "SELECT t.name FROM entity_tag et JOIN tag t ON t.id = et.tag_id WHERE et.entity_id = ?1 ORDER BY t.name COLLATE NOCASE",
+        )?;
         Ok(Some(entry))
     }
 
@@ -145,7 +177,7 @@ impl Universe {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn summaries(
+    pub(crate) fn summaries(
         &self,
         sql: &str,
         params: &[(&str, &dyn rusqlite::ToSql)],
@@ -156,6 +188,7 @@ impl Universe {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 summary: r.get(2)?,
+                aliases: split_aliases(r.get(3)?),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
