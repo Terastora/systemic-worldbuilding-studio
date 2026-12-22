@@ -307,16 +307,27 @@ fn a_file_that_was_skipped_is_tried_again() {
 fn closing_writes_what_is_new_only_if_that_is_quick() {
     let w = world();
     w.add("Edda");
-    let leave = |w: &World| w.copier.leave(&w.session.lock().unwrap());
+    const HOUR: Duration = Duration::from_secs(3600);
+    let leave_within = |w: &World, quick| w.copier.leave(&w.session.lock().unwrap(), quick);
+    let leave = |w: &World| leave_within(w, HOUR);
     assert_eq!(leave(&w), None, "a first run could take long");
     w.look(0);
     assert_eq!(leave(&w), None, "nothing is new");
     w.look(10);
     w.add("Ida");
+    assert_eq!(
+        leave_within(&w, Duration::ZERO),
+        None,
+        "the last run was slow"
+    );
+    w.look(11);
+    w.add("Maud");
     let dir = leave(&w).unwrap();
     w.session.lock().unwrap().close(&NoopSink);
-    write_last(&dir);
-    assert!(w.has("Ida"));
+    write_last(&dir, Duration::ZERO);
+    assert!(!w.has("Maud"), "it gives up when it takes too long");
+    write_last(&dir, HOUR);
+    assert!(w.has("Ida") && w.has("Maud"));
 
     w.session.lock().unwrap().open(&w.dir, &NoopSink).unwrap();
     w.look(20);
