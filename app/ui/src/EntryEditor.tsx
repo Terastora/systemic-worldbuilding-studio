@@ -19,6 +19,7 @@ import {
   type TypeInfo,
   updateEntry,
 } from "./api";
+import BodyEditor from "./BodyEditor";
 
 /** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
 export function parse(json: string): Record<string, unknown> {
@@ -58,7 +59,8 @@ const transient = (err: unknown) => {
  * field, Done, leaving the page and closing. Saves go one at a time, oldest first, one waiting save per
  * timeline and entry (later edits merged over earlier ones), so an older value never lands after a newer
  * one. A failed save keeps its change under anything typed since and is retried; a save that can't
- * succeed says why.
+ * succeed says why. The name waits until its box is left: saving it half-typed would rename links to the
+ * half-typed name.
  */
 export function useEntryEditor(entry: Entry | null | undefined, timeline: string, onSaved: (e: Entry) => void) {
   const [draft, setDraft] = useState<Entry | null>(null);
@@ -71,6 +73,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [statuses, setStatuses] = useState<CanonStatus[]>([]);
   const [yearDays, setYearDays] = useState(365);
   const queue = useRef<Job[]>([]);
+  const typedName = useRef<Job | null>(null);
   const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -102,6 +105,12 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           setProblems(saved.problems);
           setSaveError(null);
         }
+        const newer = queue.current.some((j) => sameTarget(j, job));
+        if (mounted.current && shown.current && sameTarget(job, shown.current)) {
+          // The core finds the text's links, and renames this entry's links to itself.
+          const { links, body_md } = saved.entry;
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, ...(newer ? {} : { body_md }) } : d));
+        }
         savedRef.current(saved.entry);
       } catch (err) {
         if (!transient(err)) {
@@ -125,8 +134,14 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     if (queue.current.length) return flush();
     if (mounted.current) setStatus("saved");
   };
-  const flushRef = useRef(flush);
-  flushRef.current = flush;
+  /** Saves everything typed, the name included. */
+  const saveAll = () => {
+    if (typedName.current) enqueue(typedName.current);
+    typedName.current = null;
+    return flush();
+  };
+  const flushRef = useRef(saveAll);
+  flushRef.current = saveAll;
 
   const key = entry ? `${timeline}|${entry.id}` : "";
   useEffect(() => {
@@ -141,7 +156,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     return () => void flushRef.current();
   }, [key]);
   useEffect(() => {
-    const waiting = draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline);
+    const waiting = typedName.current || (draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline));
     if (entry && draft && entry.id === draft.id && !waiting && !inFlight.current) {
       // Keep the draft in step with fresh loads (archive, restore) when nothing is waiting to be saved.
       setDraft(entry);
@@ -184,11 +199,17 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
 
   const change = (patch: EntryPatch, view: Partial<Entry>) => {
     if (!draft) return;
-    setDraft({ ...draft, ...view });
+    setDraft((d) => (d ? { ...d, ...view } : d));
     enqueue({ timeline, id: draft.id, patch });
     setStatus("saving");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_DELAY);
+  };
+  const setName = (name: string) => {
+    if (!draft) return;
+    setDraft((d) => (d ? { ...d, name } : d));
+    typedName.current = { timeline, id: draft.id, patch: { name } };
+    setStatus("idle");
   };
   const setField = (k: string, v: unknown) => {
     if (!draft) return;
@@ -203,17 +224,20 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     change({ dates_meta: text }, { dates_meta: text });
   };
   const done = () => {
-    void flush();
+    void saveAll();
     setEditing(false);
   };
   /** Shows a change saved some other way (aliases, tags) without queueing a save. */
   const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
-  return { draft, adopt, editing, setEditing, done, flush, status, saveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+  return { draft, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
 const STATUS_TEXT: Record<Status, string> = { idle: "", saving: "Saving…", saved: "Saved", error: "Couldn't save, retrying" };
+
+/** Entries whose text is edited as Markdown, remembered until the app closes. */
+const inMarkdown = new Set<string>();
 
 export function EntryArticle({
   ed,
@@ -222,8 +246,12 @@ export function EntryArticle({
   onArchive,
   onRestore,
   onDelete,
+  timeline,
+  onOpen,
 }: {
   ed: Editor;
+  timeline: string;
+  onOpen: (e: { id: string; name: string }) => void;
   timelineName: string;
   isCanon: boolean;
   onArchive: () => void;
@@ -232,12 +260,13 @@ export function EntryArticle({
 }) {
   const e = ed.draft;
   const nameRef = useRef<HTMLInputElement>(null);
+  const [source, setSource] = useState(false);
+  useEffect(() => setSource(!!e && inMarkdown.has(e.id)), [e?.id]);
   useEffect(() => {
     // A new entry opens with its placeholder name selected, ready to type over.
     if (ed.editing && e?.name === "Untitled entry") nameRef.current?.select();
   }, [ed.editing]);
   if (!e) return null;
-  const paragraphs = e.body_md.split(/\n\s*\n/).filter((p) => p.trim());
   const nameProblem = ed.problems.find((p) => p.key === "name");
   return (
     <article>
@@ -263,7 +292,7 @@ export function EntryArticle({
             onBlur={() => void ed.flush()}
             autoFocus
             value={e.name}
-            onChange={(x) => ed.change({ name: x.target.value }, { name: x.target.value })}
+            onChange={(x) => ed.setName(x.target.value)}
           />
         ) : (
           <h1 className="title">{e.name}</h1>
@@ -293,7 +322,6 @@ export function EntryArticle({
         {e.type_name} · <span className="tag">{e.canon_label}</span>
       </p>
       {ed.editing ? (
-        <>
           <textarea
             className="lede edit"
             aria-label="Summary"
@@ -303,24 +331,28 @@ export function EntryArticle({
             value={e.summary}
             onChange={(x) => ed.change({ summary: x.target.value }, { summary: x.target.value })}
           />
-          <textarea
-            className="body edit"
-            aria-label="Body"
-            onBlur={() => void ed.flush()}
-            rows={14}
-            placeholder="Write the article. Blank lines separate paragraphs."
-            value={e.body_md}
-            onChange={(x) => ed.change({ body_md: x.target.value }, { body_md: x.target.value })}
-          />
-        </>
       ) : (
-        <>
-          {e.summary && <p className="lede">{e.summary}</p>}
-          {paragraphs.map((p, i) => (
-            <p key={i}>{p}</p>
-          ))}
-          {!e.summary && paragraphs.length === 0 && <p className="muted">Nothing written yet.</p>}
-        </>
+        e.summary && <p className="lede">{e.summary}</p>
+      )}
+      {ed.editing || e.body_md.trim() ? (
+        <BodyEditor
+          key={`${timeline}|${e.id}`}
+          value={e.body_md}
+          editing={ed.editing}
+          source={source}
+          onSource={(on) => {
+            if (on) inMarkdown.add(e.id);
+            else inMarkdown.delete(e.id);
+            setSource(on);
+          }}
+          timeline={timeline}
+          links={e.links}
+          onChange={(md) => ed.change({ body_md: md }, { body_md: md })}
+          onBlur={() => void ed.flush()}
+          onOpen={onOpen}
+        />
+      ) : (
+        !e.summary && <p className="muted">Nothing written yet.</p>
       )}
     </article>
   );

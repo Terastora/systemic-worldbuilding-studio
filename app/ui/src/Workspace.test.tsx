@@ -34,6 +34,7 @@ const ilse: Entry = {
   attributes: '{"title": "Queen"}',
   dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}',
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }],
+  links: [],
   archived: false,
   own_version: true,
   aliases: [],
@@ -163,7 +164,7 @@ test("overview_cards_open_a_category_page_whose_entries_open_articles", async ()
   expect(within(page).getByText("Queen of Saltmarch")).toBeTruthy();
   fireEvent.click(await within(page).findByRole("button", { name: /^Oren the Elder/ }));
   expect(screen.getByRole("tab", { name: "Oren the Elder" })).toBeTruthy();
-  expect(invoke).toHaveBeenCalledWith("get_entry", { timeline: "canon", id: "oren" });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("get_entry", { timeline: "canon", id: "oren" }));
 });
 
 test("a_late_answer_for_the_previous_timeline_does_not_overwrite_the_current_one", async () => {

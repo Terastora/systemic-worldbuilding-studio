@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Entry } from "./bindings/Entry";
 import type { FieldDef } from "./bindings/FieldDef";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
+import { typeBody } from "./testing";
 import Workspace from "./Workspace";
 
 const invoke = vi.fn();
@@ -49,6 +50,7 @@ beforeEach(() => {
     attributes: '{"title": "Queen", "house": "varn"}',
     dates_meta: "{}",
     linked_from: [],
+    links: [],
     archived: false,
     own_version: true,
     aliases: [],
@@ -116,10 +118,13 @@ test("the_infobox_shows_field_labels_and_links_open_their_entry", async () => {
 
 test("editing_in_place_autosaves_after_typing_stops", async () => {
   await edit();
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ilse the Bold" } });
-  fireEvent.change(screen.getByLabelText("Body"), { target: { value: "Rose to power after the flood." } });
-  expect(saved.length).toBe(0);
-  await vi.waitFor(() => expect(lastPatch()).toEqual({ name: "Ilse the Bold", body_md: "Rose to power after the flood." }), { timeout: 2000 });
+  const name = screen.getByLabelText("Name");
+  fireEvent.change(name, { target: { value: "Ilse the Bold" } });
+  fireEvent.blur(name);
+  await vi.waitFor(() => expect(lastPatch()).toEqual({ name: "Ilse the Bold" }), { timeout: 200 });
+  typeBody("Rose to power after the flood.");
+  expect(saved.length).toBe(1);
+  await vi.waitFor(() => expect(lastPatch()).toEqual({ body_md: "Rose to power after the flood." }), { timeout: 2000 });
   expect(await screen.findByText("Saved")).toBeTruthy();
   expect(screen.getByRole("tab", { name: "Ilse the Bold" })).toBeTruthy();
 });
@@ -171,6 +176,7 @@ test("an_alternate_timeline_says_edits_apply_only_there", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   expect(screen.getByText(/Changes here apply only to Ilse never rules/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ilse the Exile" } });
+  fireEvent.blur(screen.getByLabelText("Name"));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("update_entry", { timeline: "alt", id: "ilse", patch: { name: "Ilse the Exile" } }), { timeout: 2000 });
 });
 
@@ -248,11 +254,10 @@ function scriptedSaves(outcomes: ("ok" | "transient" | "notfound")[]) {
 test("a_failed_save_never_overwrites_a_newer_edit", async () => {
   const stats = scriptedSaves(["transient", "ok"]);
   await edit();
-  const body = screen.getByLabelText("Body");
-  fireEvent.change(body, { target: { value: "abc" } });
+  typeBody("abc");
   await vi.waitFor(() => expect(stats.bodies).toEqual(["abc"]), { timeout: 2000 });
   // Typed while the first save is still in flight; Done asks for an immediate save.
-  fireEvent.change(body, { target: { value: "abcd" } });
+  typeBody("abcd");
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await vi.waitFor(() => expect(stats.bodies).toEqual(["abc", "abcd"]), { timeout: 2000 });
   await new Promise((r) => setTimeout(r, 400));
@@ -263,7 +268,7 @@ test("a_failed_save_never_overwrites_a_newer_edit", async () => {
 test("a_save_that_cannot_succeed_says_why_and_stops_retrying", async () => {
   const stats = scriptedSaves(["notfound", "notfound"]);
   await edit();
-  fireEvent.change(screen.getByLabelText("Body"), { target: { value: "abc" } });
+  typeBody("abc");
   expect(await screen.findByText(/Couldn't save: entry ilse was not found/, {}, { timeout: 2000 })).toBeTruthy();
   await new Promise((r) => setTimeout(r, 600));
   expect(stats.bodies).toEqual(["abc"]);
@@ -281,7 +286,7 @@ test("closing_the_universe_saves_the_waiting_edit_first", async () => {
   fireEvent.click(await within(sidebar()).findByRole("button", { name: /^Characters/ }));
   fireEvent.click(await within(sidebar()).findByRole("button", { name: "Ilse Varn" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-  fireEvent.change(screen.getByLabelText("Body"), { target: { value: "last words" } });
+  typeBody("last words");
   fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
   await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(order).toEqual(["save", "close"]);
@@ -302,4 +307,23 @@ test("editing_after_a_type_change_shows_the_new_fields", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(await within(details()).findByLabelText("Family")).toBeTruthy();
   expect(within(details()).queryByLabelText("Title")).toBeNull();
+});
+
+test("a_name_is_saved_once_when_its_box_is_left_not_while_typing", async () => {
+  await edit();
+  const name = screen.getByLabelText("Name");
+  typeBody("abc");
+  for (const value of ["Ilse", "Ilse V", "Ilse Voss"]) fireEvent.change(name, { target: { value } });
+  // The body's own save goes out meanwhile, without the half-typed name.
+  await vi.waitFor(() => expect(saved).toEqual([{ body_md: "abc" }]), { timeout: 2000 });
+  expect((name as HTMLInputElement).value).toBe("Ilse Voss");
+  fireEvent.blur(name);
+  await vi.waitFor(() => expect(saved).toEqual([{ body_md: "abc" }, { name: "Ilse Voss" }]), { timeout: 300 });
+});
+
+test("closing_while_the_cursor_is_in_the_name_box_saves_the_name", async () => {
+  await edit();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ilse Voss" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
+  await vi.waitFor(() => expect(saved).toEqual([{ name: "Ilse Voss" }]), { timeout: 300 });
 });

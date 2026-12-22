@@ -1,0 +1,456 @@
+import { autocompletion, completionKeymap, type CompletionContext } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { EditorState } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import type { EditorState as DocState } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Quote, Table } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { findEntries, type LinkTarget } from "./api";
+import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded } from "./markdown";
+
+type Props = {
+  value: string;
+  editing: boolean;
+  /** Whether to edit the Markdown itself rather than the formatted text. */
+  source: boolean;
+  onSource: (on: boolean) => void;
+  timeline: string;
+  /** The linked entries that can be opened here. */
+  links: LinkTarget[];
+  onChange: (md: string) => void;
+  onBlur: () => void;
+  onOpen: (e: { id: string; name: string }) => void;
+};
+type Rect = { left: number; top: number; bottom: number };
+
+const GONE = "This entry is archived, deleted or not part of this timeline";
+const nameOf = (t: LinkTarget) => t.name || t.aliases[0] || "Untitled entry";
+const hint = (t: LinkTarget) => [`${nameOf(t)} · ${t.type_name}`, t.summary].filter(Boolean).join("\n");
+
+/**
+ * An article's text (ADR-0015): the same formatted view for reading and editing, or its Markdown source.
+ * Text the author doesn't touch keeps its exact Markdown (see markdown.ts).
+ */
+export default function BodyEditor(props: Props) {
+  const { editing, source, onSource } = props;
+  // Text the visual editor fails to load is still readable and editable as Markdown.
+  const [unreadable, setUnreadable] = useState(false);
+  const asSource = unreadable || (editing && source);
+  const mode = (on: boolean, label: string) => (
+    <button type="button" aria-pressed={asSource === on} aria-disabled={unreadable && !on} onClick={() => !unreadable && onSource(on)}>
+      {label}
+    </button>
+  );
+  const switcher = (
+    <span className="segmented" role="group" aria-label="Editing mode">
+      {mode(false, "Visual")}
+      {mode(true, "Markdown")}
+    </span>
+  );
+  return asSource ? (
+    <>
+      {editing && (
+        <div className="editor-bar">
+          <small>{unreadable ? "This text can only be shown as Markdown" : "The text exactly as it is stored"}</small>
+          {switcher}
+        </div>
+      )}
+      <SourceEditor {...props} />
+    </>
+  ) : (
+    <VisualEditor {...props} switcher={switcher} onUnreadable={() => setUnreadable(true)} />
+  );
+}
+
+/** Marks links as openable, leading nowhere here, or web addresses (which the app never opens). */
+function linkDecorations(state: DocState, find: (id: string) => LinkTarget | undefined, editing: boolean) {
+  const found: Decoration[] = [];
+  state.doc.descendants((node, pos) => {
+    const href: string | undefined = node.marks.find((m) => m.type.name === "link")?.attrs.href;
+    if (href === undefined) return;
+    const id = entityId(href);
+    const target = id ? find(id) : undefined;
+    const look = target
+      ? { class: "live", title: hint(target), ...(editing ? {} : { role: "link", tabindex: "0" }) }
+      : id
+        ? { class: "gone", title: GONE }
+        : { class: "web", title: href };
+    found.push(Decoration.inline(pos, pos + node.nodeSize, look));
+  });
+  return DecorationSet.create(state.doc, found);
+}
+
+type Finding = { from: number; to: number; query: string; rect: Rect; typed: "[[" | "@" | null };
+
+/** The link being typed before the cursor, `[[name` or `@name`. */
+function typedLink(editor: Editor): Omit<Finding, "rect"> | null {
+  const { empty, $from } = editor.state.selection;
+  if (!empty || !$from.parent.isTextblock || $from.parent.type.spec.code || editor.isActive("code")) return null;
+  const text = $from.parent.textBetween(0, $from.parentOffset, "\ufffc", "\ufffc");
+  const m = /(\[\[|(?<![^\s(“"'—-])@)([^[\]@\ufffc]{0,60})$/.exec(text);
+  return m && { from: $from.start() + m.index, to: $from.pos, query: m[2], typed: m[1] as "[[" | "@" };
+}
+
+function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, switcher, onUnreadable }: Props & { switcher: ReactNode; onUnreadable: () => void }) {
+  const loaded = useRef<{ from: Loaded; originals: readonly Editor["state"]["doc"][]; text: string } | null>(null);
+  // Entries linked since the last save, which `links` doesn't list yet.
+  const picked = useRef(new Map<string, LinkTarget>());
+  const find = (id: string) => links.find((l) => l.id === id) ?? picked.current.get(id);
+  const [finding, setFinding] = useState<Finding | null>(null);
+  const [link, setLink] = useState<{ href: string; pos: number; rect: Rect } | null>(null);
+  const keys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  /** Where Esc closed the finder; it stays closed for that `[[`. */
+  const dismissed = useRef<number | null>(null);
+
+  const detect = (editor: Editor, typing: boolean) => {
+    const typed = typedLink(editor);
+    if (!typed) dismissed.current = null;
+    if (!typed || typed.from === dismissed.current) return setFinding((f) => (f && f.typed ? null : f));
+    const rect = editor.view.coordsAtPos(typed.from);
+    setFinding((f) => (typing || f?.typed ? { ...typed, rect } : f));
+  };
+  const editor = useEditor({
+    extensions,
+    editable: editing,
+    injectCSS: false,
+    editorProps: {
+      attributes: { class: "doc", "aria-label": "Body" },
+      decorations: (state) => linkDecorations(state, find, editing),
+      handleKeyDown: (_view, e) => {
+        if (keys.current?.(e)) return true;
+        if (e.key === "Escape") setLink(null);
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+          startLink();
+          return true;
+        }
+        return false;
+      },
+    },
+    onUpdate: ({ editor }) => {
+      const l = loaded.current;
+      if (!l) return;
+      const text = md.save(editor.state.doc, l.from, l.originals as never);
+      setLink(null);
+      if (text !== l.text) {
+        l.text = text;
+        onChange(text);
+      }
+      detect(editor, true);
+    },
+    onSelectionUpdate: ({ editor }) => {
+      setLink(null);
+      detect(editor, false);
+    },
+    onBlur: () => {
+      setFinding((f) => (f?.typed ? null : f));
+      onBlur();
+    },
+  });
+  const md = useMemo(() => converter(editor.schema), [editor]);
+
+  useLayoutEffect(() => {
+    if (loaded.current?.text === value) return;
+    try {
+      const from = md.load(value);
+      const { state, view } = editor;
+      view.dispatch(state.tr.replaceWith(0, state.doc.content.size, from.doc.content).setMeta("addToHistory", false).setMeta("preventUpdate", true));
+      loaded.current = { from, originals: editor.state.doc.children.slice(0, from.src.length), text: value };
+    } catch {
+      onUnreadable();
+    }
+  }, [editor, value]);
+  useLayoutEffect(() => {
+    editor.setEditable(editing, false);
+    setFinding(null);
+    setLink(null);
+  }, [editor, editing]);
+  // Links are drawn again when what they point at becomes known.
+  useEffect(() => editor.view.dispatch(editor.state.tr), [editor, links, editing]);
+
+  const startLink = () => {
+    const { from, to } = editor.state.selection;
+    setLink(null);
+    setFinding({ from, to, query: editor.state.doc.textBetween(from, to, " ").trim(), rect: editor.view.coordsAtPos(from), typed: null });
+  };
+  const pick = (t: LinkTarget) => {
+    if (!finding) return;
+    picked.current.set(t.id, t);
+    const { from, to, typed } = finding;
+    const mark = editor.schema.marks.link.create({ href: entityHref(t.id) });
+    setFinding(null);
+    editor
+      .chain()
+      .focus()
+      .command(({ tr, state }) => {
+        if (typed || from === to) tr.replaceWith(from, to, state.schema.text(nameOf(t), mark.addToSet(state.doc.resolve(from).marks().filter((m) => m.type.name !== "link"))));
+        else tr.addMark(from, to, mark);
+        return true;
+      })
+      .setTextSelection(typed || from === to ? from + nameOf(t).length : to)
+      .run();
+  };
+  const closeFinder = () => {
+    if (finding?.typed) dismissed.current = finding.from;
+    setFinding(null);
+    if (!finding?.typed) editor.commands.focus();
+  };
+  const activate = (el: Element, follow: boolean) => {
+    const href = el.getAttribute("data-href") ?? "";
+    const id = entityId(href);
+    const target = id ? find(id) : undefined;
+    if (follow) {
+      if (target) onOpen({ id: target.id, name: nameOf(target) });
+    } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect() });
+  };
+  const linkTarget = link && (entityId(link.href) ? find(entityId(link.href)!) : undefined);
+
+  return (
+    <>
+      {editing && (
+        <div className="editor-bar">
+          <Tools editor={editor} onLink={startLink} />
+          {switcher}
+        </div>
+      )}
+      <EditorContent
+        editor={editor}
+        className={editing ? "body-editor" : undefined}
+        onClick={(e) => {
+          const el = (e.target as Element).closest("[data-href]");
+          if (el) activate(el, !editing || e.ctrlKey || e.metaKey);
+          else setLink(null);
+        }}
+        onKeyDown={(e) => {
+          const el = !editing && e.key === "Enter" && (e.target as Element).closest("[data-href]");
+          if (el) activate(el, true);
+        }}
+      />
+      {finding && (
+        <Finder key={finding.typed ?? "selection"} finding={finding} timeline={timeline} keys={keys} onPick={pick} onClose={closeFinder} />
+      )}
+      {link && (
+        <Popup rect={link.rect} onClose={() => setLink(null)} className="link-popup">
+          {linkTarget ? (
+            <>
+              <strong>{nameOf(linkTarget)}</strong> <small>{linkTarget.type_name}</small>
+              <button type="button" className="ghost" title="Ctrl+click opens a link directly" onClick={() => onOpen({ id: linkTarget.id, name: nameOf(linkTarget) })}>
+                <ExternalLink size={14} aria-hidden="true" /> Open
+              </button>
+            </>
+          ) : (
+            <small>{entityId(link.href) ? GONE : link.href}</small>
+          )}
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setLink(null);
+              editor.chain().focus().setTextSelection(link.pos).extendMarkRange("link", { href: link.href }).unsetMark("link").run();
+            }}
+          >
+            <Link2Off size={14} aria-hidden="true" /> Unlink
+          </button>
+        </Popup>
+      )}
+    </>
+  );
+}
+
+function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+  const on = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bold: e.isActive("bold"),
+      italic: e.isActive("italic"),
+      heading: e.isActive("heading"),
+      list: e.isActive("bulletList"),
+      quote: e.isActive("blockquote"),
+      table: e.isActive("table"),
+    }),
+  });
+  const run = () => editor.chain().focus();
+  const tool = (label: string, title: string, active: boolean, Icon: typeof Bold, act: () => unknown) => (
+    <button type="button" className="ghost icon" aria-label={label} title={title} aria-pressed={active} onClick={act}>
+      <Icon size={16} aria-hidden="true" />
+    </button>
+  );
+  return (
+    // Pressing a tool must not take the cursor out of the text.
+    <span className="tools-row" role="group" aria-label="Formatting" onMouseDown={(e) => e.preventDefault()}>
+      {tool("Bold", "Bold (Ctrl+B)", on.bold, Bold, () => run().toggleBold().run())}
+      {tool("Italic", "Italic (Ctrl+I)", on.italic, Italic, () => run().toggleItalic().run())}
+      {tool("Heading", "Heading (or type ## and a space)", on.heading, Heading2, () => run().toggleHeading({ level: 2 }).run())}
+      {tool("List", "List (or type - and a space)", on.list, List, () => run().toggleBulletList().run())}
+      {tool("Quote", "Quote (or type > and a space)", on.quote, Quote, () => run().toggleBlockquote().run())}
+      {tool("Table", "Table (Tab in the last cell adds a row)", on.table, Table, () => !on.table && run().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run())}
+      <button type="button" className="ghost link-tool" title="Link to an entry (Ctrl+K, or type [[ or @)" onClick={onLink}>
+        <Link2 size={16} aria-hidden="true" /> Link
+      </button>
+    </span>
+  );
+}
+
+/** A small panel beside the text; it closes when the page scrolls under it. */
+function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: () => void; className: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const scrolled = (e: Event) => !ref.current?.contains(e.target as globalThis.Node) && close.current();
+    window.addEventListener("scroll", scrolled, true);
+    return () => window.removeEventListener("scroll", scrolled, true);
+  }, []);
+  const below = rect.bottom + 300 < window.innerHeight || rect.top < 300;
+  return (
+    <div
+      ref={ref}
+      className={`popup ${className}`}
+      style={{ left: Math.max(8, Math.min(rect.left, window.innerWidth - 350)), ...(below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }) }}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Finds an entry to link to: for text typed after `[[` or `@`, or in its own box for the Link button. */
+function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding; timeline: string; keys: RefObject<((e: KeyboardEvent) => boolean) | null>; onPick: (t: LinkTarget) => void; onClose: () => void }) {
+  const [own, setOwn] = useState(finding.query);
+  const query = (finding.typed ? finding.query : own).trim();
+  const [found, setFound] = useState<{ query: string; list: LinkTarget[] }>({ query: "", list: [] });
+  const [hit, setHit] = useState(0);
+  // Enter pressed before the answer came: the first match is taken when it does.
+  const enter = useRef(false);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+  useEffect(() => {
+    enter.current = false;
+    if (!query) return setFound({ query, list: [] });
+    let live = true;
+    findEntries(timeline, query)
+      .catch(() => [])
+      .then((answer) => {
+        const list = answer ?? [];
+        if (!live) return;
+        if (enter.current && list.length) return pickRef.current(list[0]);
+        setFound({ query, list });
+        setHit(0);
+      });
+    return () => {
+      live = false;
+    };
+  }, [query, timeline]);
+  const waiting = query !== found.query;
+  const none = !!query && !waiting && !found.list.length;
+  const onKey = (e: Pick<KeyboardEvent, "key" | "ctrlKey" | "shiftKey">): boolean => {
+    if (e.key === "Escape") onClose();
+    else if (!query || none || e.ctrlKey || e.shiftKey) return false;
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") setHit((h) => (h + (e.key === "ArrowDown" ? 1 : found.list.length - 1)) % (found.list.length || 1));
+    else if (e.key !== "Enter" && e.key !== "Tab") return false;
+    else if (waiting) enter.current = true;
+    else onPick(found.list[hit]);
+    return true;
+  };
+  useLayoutEffect(() => {
+    if (!finding.typed) return;
+    keys.current = onKey;
+    return () => {
+      keys.current = null;
+    };
+  });
+  // An @ may just be an @: with no such entry it stays out of the way.
+  if (none && finding.typed === "@") return null;
+  return (
+    <Popup rect={finding.rect} onClose={onClose} className="finder">
+      {!finding.typed && (
+        <input
+          autoFocus
+          aria-label="Link to"
+          placeholder="Name of an entry"
+          value={own}
+          onChange={(e) => setOwn(e.target.value)}
+          onKeyDown={(e) => {
+            if (onKey(e)) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
+        />
+      )}
+      <ul role="listbox" aria-label="Matching entries">
+        {found.list.map((t, i) => (
+          <li
+            key={t.id}
+            role="option"
+            aria-selected={i === hit}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onPick(t);
+            }}
+          >
+            <span className="entry-name">{nameOf(t)}</span>
+            {t.aliases.filter((a) => a !== nameOf(t) && a.toLowerCase().includes(query.toLowerCase())).slice(0, 1).map((a) => (
+              <span key={a} className="muted">{a}</span>
+            ))}
+            <small>{t.type_name}</small>
+          </li>
+        ))}
+      </ul>
+      <p>{none ? `No entry called “${query}”` : found.list.length ? "↑↓ choose · Enter links · Esc closes" : "Type a name, or another name it goes by"}</p>
+    </Popup>
+  );
+}
+
+/** The Markdown itself, in CodeMirror, with the same `[[` and `@` lookup. */
+function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const text = useRef(value);
+  const live = useRef({ onChange, onBlur, timeline });
+  live.current = { onChange, onBlur, timeline };
+  useEffect(() => {
+    const complete = async (ctx: CompletionContext) => {
+      const m = ctx.matchBefore(/(?:\[\[|(?<![^\s(“"'—-])@)[^[\]@\n]{0,60}/);
+      const query = m?.text.replace(/^(\[\[|@)/, "").trim();
+      if (!m || !query) return null;
+      const found = (await findEntries(live.current.timeline, query).catch(() => [])) ?? [];
+      if (ctx.aborted || !found.length) return null;
+      const options = found.map((t) => ({ label: nameOf(t), detail: t.type_name, apply: `[${escapeLabel(nameOf(t))}](${entityHref(t.id)})` }));
+      return { from: m.from, filter: false, options };
+    };
+    const v = new EditorView({
+      parent: host.current!,
+      doc: text.current,
+      extensions: [
+        history(),
+        keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap]),
+        EditorView.lineWrapping,
+        EditorState.readOnly.of(!editing),
+        EditorView.editable.of(editing),
+        EditorView.contentAttributes.of({ "aria-label": "Body as Markdown", spellcheck: "true" }),
+        autocompletion({ override: [complete] }),
+        EditorView.updateListener.of((u) => {
+          if (!u.docChanged) return;
+          const md = u.state.doc.toString();
+          // CodeMirror counts lines, not line endings; the text keeps the kind it came with.
+          const next = text.current.includes("\r\n") ? md.replace(/\n/g, "\r\n") : md;
+          if (next === text.current) return;
+          text.current = next;
+          live.current.onChange(next);
+        }),
+        EditorView.domEventHandlers({ blur: () => live.current.onBlur() }),
+      ],
+    });
+    view.current = v;
+    return () => v.destroy();
+  }, [editing]);
+  useEffect(() => {
+    const v = view.current;
+    if (!v || value === text.current) return;
+    text.current = value;
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
+  }, [value]);
+  return <div ref={host} className="body-source" />;
+}
