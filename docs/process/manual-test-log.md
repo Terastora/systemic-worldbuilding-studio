@@ -202,3 +202,12 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | # | Build | Step | Result |
 |---|---|---|---|
 | 12 | X | Steps 1 to 4 and 7 again, in a new universe | Pass |
+
+**Build Y** = release build with the full right-click menu, before it was committed; own app identifier, two new scratch universes, real right-clicks and clicks over the debugging port.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 13 | Y | Right-click the start page, a universe card, a type card, an entry card, a sidebar line, an entry's page | Pass: each lists its own actions, then the picture |
+| 14 | Y | Choose New universe; Open; Edit (from an entry card); Done editing; Archive (from the sidebar) | Pass: each does what it says |
+| 15 | Y | Right-click in the article text while editing | Pass: the app's menu stays away |
+| 16 | Y | Right-click in the window's bottom right corner; click elsewhere | Pass: the menu stays inside the window; it closes |

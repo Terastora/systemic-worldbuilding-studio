@@ -345,3 +345,31 @@ test("deleting_a_type_closes_its_tabs_and_reloads_the_sidebar", async () => {
   expect(screen.queryByRole("tab", { name: /Places/ })).toBeNull();
   expect(screen.getByRole("tab", { name: "Overview", selected: true })).toBeTruthy();
 });
+
+const menuNames = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
+const choose = (name: string) => act(async () => void fireEvent.click(screen.getByRole("menuitem", { name })));
+
+test("right_click_menus_offer_what_fits_each_place", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…"]);
+  await choose("Open");
+  const card = await within(await screen.findByRole("article")).findByRole("button", { name: /Ilse Varn/ });
+  fireEvent.contextMenu(card);
+  expect(menuNames()).toEqual(["Open", "Edit", "Archive (can be restored)", "Choose a picture…"]);
+  await choose("Archive (can be restored)");
+  expect(invoke).toHaveBeenCalledWith("archive_entry", { id: "ilse" });
+  fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: "Characters" }));
+  expect(menuNames()).toEqual(["New entry", "Edit type", "BackAlt+Left", "New type", "Light mode", "Close universe", "Choose a picture…"]);
+});
+
+test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: "Characters 2" }));
+  fireEvent.contextMenu(await within(sidebar()).findByRole("button", { name: "Ilse Varn" }));
+  await choose("Edit");
+  expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
+  fireEvent.contextMenu(screen.getByRole("tablist"));
+  expect(menuNames()).toContain("Done editing");
+  expect(menuNames()).not.toContain("Archive (can be restored)");
+});

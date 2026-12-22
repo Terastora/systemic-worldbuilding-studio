@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PictureMenu, usePicture } from "./pictures";
+import { PageMenu, usePicture } from "./pictures";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
@@ -20,11 +20,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const opened = vi.fn();
+const items = (at: { owner: string }, isCard: boolean) => [[{ label: isCard ? "Open" : "New type", icon: null, run: () => opened(at.owner) }]];
 const Shown = () => <output>{usePicture("type:place") ?? "map"}</output>;
 const page = () => {
   render(
     <main>
-      <PictureMenu page={{ owner: "universe", name: "Vael" }} onError={onError} />
+      <PageMenu page={{ owner: "universe", name: "Vael" }} items={items} onError={onError} />
       <button type="button" data-picture="type:place" data-name="Places">
         <span>2 places</span>
       </button>
@@ -41,7 +43,7 @@ const png = () => new File([new Uint8Array([1, 2, 10, 3])], "salt marsh.png", { 
 test("right_clicking_a_card_offers_a_picture_for_that_card", async () => {
   await page();
   expect(fireEvent.contextMenu(screen.getByText("2 places"), { clientX: 40, clientY: 50 })).toBe(false);
-  expect(screen.getByRole("menu", { name: "Picture for Places" })).toBeTruthy();
+  expect(screen.getByRole("menu", { name: "Places" })).toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "Choose a picture…" }));
   await pick(png());
   const sent = invoke.mock.calls.find(([cmd]) => cmd === "set_picture")![1] as Uint8Array;
@@ -51,11 +53,29 @@ test("right_clicking_a_card_offers_a_picture_for_that_card", async () => {
   await waitFor(() => expect(screen.getByRole("status", { hidden: true }).textContent).toBe("abc"));
 });
 
+test("a_right_click_lists_the_actions_and_the_picture_is_one_of_them", async () => {
+  await page();
+  fireEvent.contextMenu(screen.getByText("2 places"));
+  const names = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
+  expect(names()).toEqual(["Open", "Choose a picture…"]);
+  expect(document.activeElement?.textContent).toContain("Open");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(document.activeElement?.textContent).toContain("Choose a picture…");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  fireEvent.click(document.activeElement!);
+  expect(opened).toHaveBeenCalledWith("type:place");
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.contextMenu(screen.getByText("Background"));
+  expect(names()).toEqual(["New type", "Choose a picture…"]);
+  fireEvent.click(screen.getByRole("button", { name: "Page picture" }));
+  expect(names()).toEqual(["Choose a picture…"]);
+});
+
 test("a_chosen_picture_can_be_taken_away_again", async () => {
   stored = { "type:place": "abc" };
   await page();
   fireEvent.contextMenu(screen.getByText("2 places"));
-  expect(screen.getByRole("menuitem", { name: "Choose another picture…" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Change picture…" })).toBeTruthy();
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Go back to the drawn map" })));
   expect(invoke).toHaveBeenCalledWith("clear_picture", { owner: "type:place" });
   await waitFor(() => expect(screen.getByRole("status", { hidden: true }).textContent).toBe("map"));
@@ -64,11 +84,11 @@ test("a_chosen_picture_can_be_taken_away_again", async () => {
 test("right_clicking_the_background_or_the_button_is_for_the_page_itself", async () => {
   await page();
   fireEvent.contextMenu(screen.getByText("Background"));
-  expect(screen.getByRole("menu", { name: "Picture for Vael" })).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole("menuitem"), { key: "Escape" });
+  expect(screen.getByRole("menu", { name: "Vael" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("menuitem", { name: "New type" }), { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Page picture" }));
-  expect(screen.getByRole("menu", { name: "Picture for Vael" })).toBeTruthy();
+  expect(screen.getByRole("menu", { name: "Vael" })).toBeTruthy();
 });
 
 test("a_second_picture_waits_until_the_first_is_saved", async () => {
@@ -79,10 +99,10 @@ test("a_second_picture_waits_until_the_first_is_saved", async () => {
   fireEvent.click(screen.getByRole("menuitem"));
   await pick(png());
   fireEvent.contextMenu(screen.getByText("Background"));
-  expect(screen.queryByRole("menu")).toBeNull();
+  const choose = () => screen.getByRole("menuitem", { name: "Choose a picture…" });
+  expect(choose().getAttribute("aria-disabled")).toBe("true");
   await act(async () => finish());
-  fireEvent.contextMenu(screen.getByText("Background"));
-  expect(screen.getByRole("menu")).toBeTruthy();
+  expect(choose().getAttribute("aria-disabled")).toBe("false");
 });
 
 test("text_boxes_keep_their_own_menu", async () => {

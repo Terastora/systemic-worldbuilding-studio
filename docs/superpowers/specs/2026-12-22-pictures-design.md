@@ -7,6 +7,19 @@
 - One picture per owner, shown at the top of its page and on its card, in every timeline. "Go back to the drawn map" takes it away. Right-clicking text keeps the usual copy and spelling menu.
 - Text over a picture stays readable: the picture is shaded behind it.
 
+## The right-click menu
+Asked for by the owner after trying the first version: a right-click opens a list of actions, as in Windows, and the picture is one of them.
+
+| Where | What it lists, before the picture |
+|---|---|
+| Universe card | Open, Duplicate, Archive or Unarchive, Remove from list |
+| Start page | New universe, Open a universe folder, Show archived universes, Light or Dark mode |
+| Type card or sidebar line | Open, New entry, Edit type |
+| Entry card or sidebar line | Open, Edit, Archive (or Restore) |
+| A page inside a universe | What fits the page (the lines above), Back, Forward, New type, Light or Dark mode, Close universe |
+
+Everything in it can also be done without it. Permanent deletion is not in it on purpose.
+
 ## How it is stored
 - Schema v4: `asset` (one row per file) and `picture` (`universe`, `type:<id>` or `entry:<id>` → asset). Older universes are backed up and upgraded on open, as before.
 - The file goes to `assets/<first two hex digits>/<sha256>.<ext>`, once however often it is used, written under a temporary name first.
