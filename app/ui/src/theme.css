@@ -1977,6 +1977,653 @@ button.primary.danger {
   box-shadow: 0 0 0 1px var(--ring), var(--shadow);
   color: var(--strong);
 }
+/* Relationships (#21): under an entry's article, and the editor of a kind. */
+.rels {
+  margin-top: 2.6rem;
+  line-height: 1.5;
+}
+.rels h2 {
+  font-size: 22px;
+}
+.rels header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+  margin-bottom: 0.5rem;
+}
+.rels header small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.rel-plain + .rel-block,
+.rel-block + .rel-block {
+  margin-top: 1.6rem;
+}
+.rel-block h2::first-letter,
+.rel-group > h3::first-letter,
+.gone-here s::first-letter {
+  text-transform: uppercase;
+}
+.rel-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rel-group > h3 {
+  margin: 0;
+  padding: 0.55rem 0.75rem 0 0;
+  font: 15px/1.3 var(--display);
+  color: var(--muted);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.rel-group ul,
+.rel-table ul,
+.rel-gone {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+/* One row: picture, name, (bar), years. Notes and problems start at the name's edge. */
+.rel {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 0 0.75rem;
+  align-content: center;
+  align-items: center;
+  min-height: 38px;
+  padding: 0.2rem 0.4rem;
+  margin-inline: -0.4rem; /* the pictures stand on the page's edge, the hover shade goes past it */
+  border-radius: 8px;
+}
+.rel:hover {
+  background: var(--hover);
+}
+.seal {
+  grid-column: 1;
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.rel-name {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6rem;
+  min-width: 0;
+  /* Only a word that is too long by itself is broken. */
+  overflow-wrap: break-word;
+}
+.rel-name b,
+.rel-name button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 600 17px/1.35 var(--display);
+  font-stretch: 75%;
+  color: var(--link);
+  border-radius: 3px;
+  text-align: left;
+}
+.rel-name b {
+  color: var(--fg);
+}
+.rel-name button:hover {
+  text-decoration: underline;
+}
+.rel-name small {
+  font-size: 13px;
+}
+/* Dimmed, but the words stay readable. */
+.rel.archived .rel-name button {
+  color: var(--muted);
+}
+.rel.archived .seal {
+  opacity: 0.55;
+}
+.rel-when {
+  grid-column: 2;
+  position: relative;
+  min-width: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  border-radius: 3px;
+}
+.rel-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rel-when:focus-visible .rel-full {
+  z-index: 2;
+  right: 0;
+  bottom: 100%;
+  width: max-content;
+  height: auto;
+  max-width: 18rem;
+  clip-path: none;
+  white-space: normal;
+  padding: 0.3rem 0.6rem;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.rel-note {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.4rem;
+  margin: 0;
+  font: 13.5px/1.45 var(--serif);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rel-note .tag {
+  font-family: var(--display);
+}
+.rel .field-problem {
+  grid-column: 2 / -1;
+  margin: 0.1rem 0 0;
+}
+/* A block's bars, on one scale. Decoration: the years say the same. Shown only where there is room (below). */
+.track,
+.axis {
+  display: none;
+}
+.track {
+  position: relative;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.track b {
+  position: absolute;
+  inset-block: 0;
+  min-width: 6px;
+  max-width: 100%;
+  border-radius: 4px;
+  background: var(--edge);
+}
+.track b.claim {
+  background: repeating-linear-gradient(135deg, var(--accent) 0 3px, transparent 3px 6px);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.track b.from-unsure::before,
+.track b.to-unsure::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9px;
+  border-radius: inherit;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--panel) 3px 6px);
+}
+.track b.to-unsure::after {
+  inset: 0 0 0 auto;
+}
+.track b.open-end {
+  -webkit-mask: linear-gradient(90deg, #000 40%, transparent);
+  mask: linear-gradient(90deg, #000 40%, transparent);
+}
+.track b.open-start {
+  -webkit-mask: linear-gradient(270deg, #000 40%, transparent);
+  mask: linear-gradient(270deg, #000 40%, transparent);
+}
+.track b.open-start.open-end {
+  -webkit-mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
+  mask: linear-gradient(90deg, transparent, #000 30% 70%, transparent);
+}
+.axis {
+  grid-column: 3;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.gone-here {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  color: var(--muted);
+}
+.gone-here s {
+  display: inline-block;
+  font: 600 17px var(--display);
+}
+.link-map {
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr) 218px;
+  margin-bottom: 1.6rem;
+}
+.pole {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 232px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.pole .terrain {
+  z-index: -2;
+}
+.pole::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(transparent 5%, color-mix(in srgb, var(--bg) 88%, transparent) 62%, var(--bg));
+}
+.pole small {
+  color: var(--fg);
+  font: 13.5px var(--display);
+}
+.pole .chips {
+  margin: 0;
+}
+.ways {
+  display: grid;
+  grid-auto-rows: 1fr;
+}
+.way {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 0.4rem;
+  padding: 0.4rem 2.6rem 1.3rem;
+}
+.way::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0.45rem;
+  height: 2px;
+  background: var(--accent);
+}
+.way.there::before,
+.way.back::before {
+  content: "";
+  position: absolute;
+  bottom: calc(0.45rem - 4px);
+  width: 9px;
+  height: 9px;
+  border: solid var(--accent);
+  border-width: 2px 2px 0 0;
+}
+.way.there::before {
+  right: 14px;
+  rotate: 45deg;
+}
+.way.back::before {
+  left: 14px;
+  rotate: -135deg;
+}
+/* The same from both sides: one line with a head at each end. */
+.way.there.back::before {
+  right: auto;
+}
+.way label {
+  display: grid;
+  grid-template-columns: 8.4rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.way input {
+  min-width: 0;
+  font: 600 18px var(--display);
+  font-stretch: 75%;
+  padding: 0.25rem 0.7rem;
+  color: var(--strong);
+}
+.way input.quiet {
+  font: 14.5px var(--sans);
+  color: var(--fg);
+}
+.kind-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+.kind-cols > section {
+  min-width: 0;
+  padding: 1rem 1.2rem 1.2rem;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.kind-cols h2 {
+  font-size: 18px;
+  margin-bottom: 0.5rem;
+}
+.kind-cols .form {
+  margin-top: 0.8rem;
+}
+.rule {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.4rem 0;
+}
+.rule input[type="checkbox"] {
+  accent-color: var(--accent);
+  margin: 0;
+  translate: 0 1px;
+}
+.rule small {
+  display: block;
+  font-size: 12.5px;
+}
+.rule select {
+  padding: 0.1rem 0.5rem;
+  font-size: 14px;
+}
+.kind-cols .pick {
+  display: grid;
+  gap: 0.25rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.pole-add button {
+  font-size: 14px;
+}
+.pole-add ul {
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0.2rem;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.wording {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.wording th {
+  font: 13px var(--display);
+  color: var(--muted);
+  text-align: left;
+  padding: 0.2rem 0.3rem 0.2rem 0;
+  overflow-wrap: anywhere;
+}
+.wording td {
+  padding: 0.2rem 0.3rem 0.2rem 0;
+  overflow-wrap: anywhere;
+}
+.wording input {
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+}
+.kind-cols .hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+.reads {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 15.5px/1.5 var(--serif);
+  overflow-wrap: anywhere;
+}
+.reads li {
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.reads li:last-child {
+  border: 0;
+}
+.reads b {
+  color: var(--link);
+  font-weight: 400;
+}
+/* The window's size (#14). What stands in a column follows the column's width (container queries); what the
+   window itself decides (the details, the sidebar, the top bar) follows the window's, and the workspace says so. */
+.rels {
+  container: rels / inline-size;
+}
+/* A name keeps its words whole and comes first; the years, the phrase and the bars stand beside it only with room. */
+@container rels (min-width: 420px) {
+  .rel {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+  }
+  .rel-when {
+    grid-column: 3;
+    text-align: right;
+  }
+}
+@container rels (min-width: 560px) {
+  .rel-group {
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+  }
+}
+/* A bar needs about 160px; with less there are none, and a block reads like the list. The default window, with
+   the details shown, gives the section about 490px: that must be enough. */
+@container rels (min-width: 460px) {
+  .rel-table {
+    display: grid;
+    grid-template-columns: 26px fit-content(14rem) minmax(160px, 1fr) auto;
+    column-gap: 0.75rem;
+  }
+  .rel-table ul,
+  .rel-table .rel {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+  .rel-table .track {
+    display: block;
+    grid-column: 3;
+  }
+  .rel-table .rel-when {
+    grid-column: 4;
+  }
+  .rel-table .axis {
+    display: flex;
+  }
+}
+.kind-editor {
+  container: kind / inline-size;
+}
+@container kind (max-width: 759px) {
+  .link-map {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .ways {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@container kind (max-width: 459px) {
+  .link-map {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ways {
+    grid-row: auto;
+  }
+  .way label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+}
+.type-editor {
+  container: type / inline-size;
+}
+@container type (max-width: 640px) {
+  .type-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A title is as large as its column and its length allow, and its words stay whole. The buttons go under it
+   before they would squeeze it. */
+.title-row {
+  container: head / inline-size;
+}
+.title-row .title,
+.title-row input.title.edit {
+  font-size: clamp(30px, min(9cqi, 420cqi / var(--long, 1)), 70px);
+}
+.title-actions {
+  flex-wrap: wrap;
+}
+/* The name with its type: as wide as it needs, so the buttons stay beside a short one and go under a long one. */
+.title-block {
+  flex: 1 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.title-block .subtitle {
+  margin-bottom: 0;
+}
+.title-row:has(.title-block) {
+  row-gap: 0.8rem;
+  margin-bottom: 1.25rem;
+}
+/* Empty, it would still push the buttons off the left edge. */
+.save-status:empty {
+  margin-left: -0.5rem;
+}
+/* On a very wide window the title, its line and its buttons stay near the text. */
+.page > * {
+  max-width: 66rem;
+}
+.centre {
+  min-width: 0;
+}
+.tabs {
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  flex: none;
+}
+/* What carries the details panel from one place to the other takes no place itself. */
+.holder {
+  display: contents;
+}
+.details.below {
+  margin-top: 2rem;
+  padding: 0;
+  overflow: visible;
+}
+@media (max-width: 999px) {
+  .topbar .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .topbar .search {
+    width: auto;
+  }
+  .search kbd {
+    display: none;
+  }
+  .brand {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .timeline select {
+    max-width: 120px;
+  }
+}
+.workspace.slim {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "top" "centre";
+}
+.workspace.slim > .backdrop::after {
+  background: linear-gradient(transparent 56px, color-mix(in srgb, var(--bg) 60%, transparent) 64px 92px, transparent 106px);
+}
+.slim .topbar {
+  gap: 0.25rem;
+  padding: 0.1rem 0.5rem 1rem;
+}
+.slim .sidebar {
+  display: none;
+}
+.slim.drawer .sidebar {
+  display: block;
+  position: fixed;
+  z-index: 8;
+  inset: 58px auto 0 0;
+  width: min(300px, 85vw);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.scrim-drawer {
+  position: fixed;
+  z-index: 7;
+  inset: 58px 0 0;
+  background: rgba(3, 10, 15, 0.6);
+}
+.slim .tabs {
+  margin: 0 0.5rem;
+}
+.slim .page {
+  padding: 1.5rem 1rem 3rem;
+}
+@media (max-width: 599px) {
+  /* Said by the window's own title bar too. */
+  .topbar .brand,
+  .topbar .timeline > svg {
+    display: none;
+  }
+  .topbar .spacer {
+    flex: 0;
+  }
+  .timeline select {
+    max-width: 90px;
+  }
+  .topbar .timeline {
+    padding-left: 0.2rem;
+  }
+  .entry-list .card-button {
+    padding-left: 110px;
+  }
+  .entry-list .terrain {
+    width: 90px;
+  }
+  .universe-card:first-child {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+  }
+}
+.panel-head {
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.dialog {
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+.history-dialog > footer {
+  flex-wrap: wrap;
+}
+
 /* Windows' high-contrast themes drop backgrounds and shadows: what is chosen, and where a panel ends, need lines. */
 @media (forced-colors: active) {
   input:focus,
@@ -2001,7 +2648,24 @@ button.primary.danger {
   .search-dialog,
   .history-dialog,
   .card-button,
-  .toast {
+  .toast,
+  .pole,
+  .kind-cols > section,
+  .way::after,
+  .track {
     border: 1px solid;
+  }
+  .track b {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .track b.claim {
+    background: repeating-linear-gradient(135deg, CanvasText 0 3px, Canvas 3px 6px);
+    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+  .track b.from-unsure::before,
+  .track b.to-unsure::after {
+    forced-color-adjust: none;
+    background: repeating-linear-gradient(135deg, transparent 0 3px, Canvas 3px 6px);
   }
 }

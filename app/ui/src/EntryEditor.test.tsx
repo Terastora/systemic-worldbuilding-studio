@@ -356,6 +356,8 @@ test.each(["Db", "Validation"])("undo_keeps_away_from_text_a_failed_save_left_on
 
 test("undo_leaves_an_inherited_entry_alone", async () => {
   ilse = { ...ilse, own_version: false };
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => (cmd === "entry_history" ? Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Name"] }))) : plain(cmd, args)));
   await openIlse();
   fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
   await screen.findByText(/the timeline it comes from/);

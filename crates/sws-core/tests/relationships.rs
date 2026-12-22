@@ -1413,7 +1413,8 @@ fn a_damaged_kind_is_marked_and_hides_nothing() {
             [format!("kind: {}", kinds[0].damaged.as_ref().unwrap())]
         );
         assert!(
-            problems[0].contains("The kind of relationship Bad is damaged"),
+            problems[0].contains("The kind of relationship Bad is damaged")
+                && !problems[0].contains("database"),
             "{problems:?}"
         );
         assert_eq!(

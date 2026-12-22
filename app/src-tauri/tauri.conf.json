@@ -16,6 +16,8 @@
         "title": "Systemic Worldbuilding Studio",
         "width": 1100,
         "height": 720,
+        "minWidth": 480,
+        "minHeight": 480,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disable-component-update --disable-domain-reliability --disable-client-side-phishing-detection --disable-sync --no-pings",
         "backgroundColor": "#0b1a24"
       }

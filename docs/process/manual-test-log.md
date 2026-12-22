@@ -415,3 +415,18 @@ A release build with its own identifier and profile, with two of the test worlds
 | 3 | An end before the start; "soon" as the end | Pass: each is pointed out beside the box |
 | 4 | Close the universe and open it again | Pass: "year 1040 – year 1041 day 5" |
 | 5 | Open an entry without a name and edit it | Pass: shown as "(no name)", its name box is empty, and its stored name stays empty |
+
+## 2026-12-23: relationships on the page, the editor for kinds, and window sizes (#21, part 2), Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, with the seven test worlds in scratch folders, driven with real mouse and key events. The window itself was resized, nothing was emulated except high contrast. Steps 1 and 2 were run on a build from before the list with bars; the worlds and the core's answers are the same.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Every entry of the other six worlds (75 pages): are all its relationships there | Pass, no broken text |
+| 2 | Edda and Orrenmark read as in the drawings | Pass |
+| 3 | Start page, overview, a long name, Orrenmark, the kind editor, editing, history and search, each at 480, 640, 820, 1100, 1280 and 1900 pixels: anything cut off, sideways scrolling, a word broken in the middle | Pass, 48 of 48. An earlier build also at 700 and 900. The first build **failed** here: names one letter per line at the default size, buttons outside the window below 820 |
+| 4 | The sidebar as a drawer at 700 pixels; Esc closes it | Pass |
+| 5 | Right-click on a bar, and elsewhere on a line | Pass: the line's full menu |
+| 6 | Dark, light, and high contrast (emulated) | Pass, by eye |
+
+Not run: Linux by hand; a screen reader; undo of a relationship (part 3 has the first screens that change one); a damaged kind in the app.

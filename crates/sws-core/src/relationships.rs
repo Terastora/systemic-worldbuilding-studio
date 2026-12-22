@@ -723,7 +723,10 @@ impl RelationshipType {
             };
         }
         self.fields = Schema::read(&schema, "it")
-            .map_err(|e| e.to_string())?
+            .map_err(|e| match e {
+                CoreError::Db(why) => why,
+                e => e.to_string(),
+            })?
             .fields;
         Ok(())
     }
