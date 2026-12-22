@@ -1,6 +1,7 @@
-import { Archive, ArchiveRestore, Copy, Eye, FolderOpen, Plus, SunMoon, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, DatabaseBackup, Eye, FolderOpen, Plus, SunMoon, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  backUp,
   closeUniverse,
   createUniverse,
   duplicateUniverse,
@@ -10,6 +11,7 @@ import {
   onCloseRequest,
   onCoreEvent,
   openUniverse,
+  restoreBackup,
   setArchived,
   type UniverseInfo,
   type UniverseSummary,
@@ -29,7 +31,10 @@ export default function App() {
   const [template, setTemplate] = useState("");
   const [yearDays, setYearDays] = useState("365");
   const [folder, setFolder] = useState("");
+  const [archive, setArchive] = useState("");
+  const [restoreTo, setRestoreTo] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [theme, toggleTheme] = useTheme();
   const newFolder = useRef<HTMLInputElement>(null);
@@ -61,6 +66,7 @@ export default function App() {
 
   const run = (action: () => Promise<unknown>) => {
     setError(null);
+    setNotice(null);
     action()
       .then(refresh)
       .catch((err) => setError(errorMessage(err)));
@@ -72,6 +78,11 @@ export default function App() {
       return [
         [
           { label: "Open", icon: <FolderOpen size={15} aria-hidden="true" />, run: () => run(() => openUniverse(u.path)) },
+          {
+            label: "Back up now",
+            icon: <DatabaseBackup size={15} aria-hidden="true" />,
+            run: () => run(() => backUp(u.path).then((b) => setNotice(`Backed up to ${b.path}`))),
+          },
           { label: "Duplicate", icon: <Copy size={15} aria-hidden="true" />, run: () => run(() => duplicateUniverse(u.path)) },
           u.info?.archived
             ? { label: "Unarchive", icon: <ArchiveRestore size={15} aria-hidden="true" />, run: () => run(() => setArchived(u.path, false)) }
@@ -116,6 +127,7 @@ export default function App() {
         <ThemeButton />
       </header>
       {error && <p role="alert" className="banner">{error}</p>}
+      {notice && <p role="status" className="banner notice">{notice}</p>}
 
       <div className="start-grid">
         <section>
@@ -224,6 +236,29 @@ export default function App() {
               </label>
               <button type="button" onClick={() => run(() => openUniverse(folder))}>
                 Open folder
+              </button>
+            </form>
+          </section>
+
+          <section className="panel">
+            <h2>
+              <DatabaseBackup size={16} aria-hidden="true" /> Restore a backup
+            </h2>
+            <form onSubmit={(e) => e.preventDefault()} className="form">
+              <label>
+                Backup file
+                <input value={archive} onChange={(e) => setArchive(e.target.value)} placeholder="F:\Worlds\Vael\backups\auto-….swsarchive" />
+              </label>
+              <label>
+                Put it in (empty: next to the original)
+                <input value={restoreTo} onChange={(e) => setRestoreTo(e.target.value)} placeholder="F:\Worlds" />
+              </label>
+              <small>The file is checked first, then unpacked into a new folder. Nothing you have is changed.</small>
+              <button
+                type="button"
+                onClick={() => run(() => restoreBackup(archive, restoreTo.trim() || null).then((u) => setNotice(`Restored ${u.name} to ${u.path}`)))}
+              >
+                Restore
               </button>
             </form>
           </section>

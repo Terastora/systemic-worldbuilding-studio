@@ -20,6 +20,7 @@ import {
   type UnusedFiles,
   unusedFiles,
 } from "./api";
+import Backups from "./Backups";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
 import Terrain from "./Terrain";
@@ -570,6 +571,7 @@ function Overview({
           </>
         )
       )}
+      <Backups path={universe.path} />
       <p className="facts">
         Created {universe.created_at.slice(0, 10)} · Format version {universe.schema_version} ·{" "}
         <span className="path">{universe.path}</span>
