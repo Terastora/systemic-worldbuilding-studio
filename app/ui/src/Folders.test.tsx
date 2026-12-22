@@ -1,10 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import App from "./App";
 import type { Filing } from "./bindings/Filing";
 import Workspace from "./Workspace";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 7, created_at: "2026-12-21T00:00:00Z", archived: false };
 
@@ -625,4 +627,243 @@ test("the page's right-click menu offers undo and redo of a folder change", asyn
   expect(folders.some((f) => f.id === "crown")).toBe(true);
   await pick(document.querySelector(".page")!, "Redo");
   expect(folders.some((f) => f.id === "crown")).toBe(false);
+});
+
+const at = { clientX: 50, clientY: 50, buttons: 1, button: 0, pointerType: "mouse" };
+const press = (on: Element) => fireEvent.pointerDown(on, at);
+const over = (on: Element, more = {}) => fireEvent.pointerMove(on, { ...at, clientX: 90, ...more });
+const drop = async (on: Element) => {
+  fireEvent.pointerUp(on, { ...at, buttons: 0 });
+  await settle();
+};
+const drag = async (from: Element, to: Element) => {
+  press(from);
+  over(to);
+  await drop(to);
+};
+const lit = () => [...document.querySelectorAll(".drop")].map((l) => l.textContent!.trim());
+const chip = () => document.querySelector(".drag-chip");
+const picked = () => [...sidebar().querySelectorAll(".picked")].map((r) => r.textContent);
+const selected = () => screen.queryByText(/^\d+ (entry|entries) selected$/)?.textContent;
+const openAll = async () => {
+  await click(row(/^The Crown/));
+  await click(row(/^Claimants/));
+  await click(row(/^Not in a folder/));
+};
+
+test("an entry is dragged onto a folder, which lights up, with its name at the pointer", async () => {
+  await start();
+  await openAll();
+  press(row("House Orren"));
+  over(row(/^The river country/));
+  expect(lit()).toEqual(["The river country 1"]);
+  expect(chip()!.textContent).toBe("House Orren");
+  await drop(row(/^The river country/));
+  expect(filed.orren).toBe("river");
+  expect(chip()).toBeNull();
+  expect(calls("move_to_folder")).toBe(1);
+  expect(toast()!.textContent).toBe("Moved House Orren to The river country Undo");
+  await drag(row("House Orren"), row(/^Not in a folder/));
+  expect(filed.orren).toBeNull();
+});
+
+test("a plain click, even with a shaky hand, still opens the entry", async () => {
+  await start();
+  await openAll();
+  press(row("House Orren"));
+  over(row("House Orren"), { clientX: 52 });
+  await drop(row("House Orren"));
+  await click(row("House Orren"));
+  expect(screen.getByRole("region", { name: "House Orren" })).toBeTruthy();
+  expect(calls("move_to_folder")).toBe(0);
+});
+
+test("a folder dropped on itself, its own child or where it is does nothing", async () => {
+  await start();
+  await openAll();
+  for (const target of [/^The Crown/, /^Claimants/, /^Not in a folder/]) {
+    press(row(/^The Crown/));
+    over(row(target));
+    expect(lit()).toEqual([]);
+    await drop(row(target));
+  }
+  await drag(row(/^Claimants/), row(/^The Crown/));
+  await drag(row("House Orren"), row(/^The Crown/));
+  expect(calls("move_to_folder")).toBe(0);
+  // Letting go where it began is no click either.
+  press(row(/^The Crown/));
+  over(row("House Orren"));
+  over(row(/^The Crown/));
+  fireEvent.pointerUp(row(/^The Crown/), at);
+  fireEvent.click(row(/^The Crown/));
+  await settle();
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("true");
+});
+
+test("a folder goes to the top level by the strip or the empty part of the tree", async () => {
+  await start();
+  await openAll();
+  expect(screen.queryByText("Top level")).toBeNull();
+  press(row(/^Claimants/));
+  over(row(/^The river country/));
+  const strip = screen.getByText("Top level");
+  over(strip);
+  expect(lit()).toEqual(["Top level"]);
+  await drop(strip);
+  expect(folders.find((f) => f.id === "claim")!.parent_id).toBeNull();
+  await drag(row(/^Claimants/), row(/^The river country/));
+  await drag(row(/^Claimants/), sidebar().querySelector(".folders")!);
+  expect(folders.find((f) => f.id === "claim")!.parent_id).toBeNull();
+});
+
+test("Esc cancels a drag", async () => {
+  await start();
+  await openAll();
+  press(row("House Orren"));
+  over(row(/^The river country/));
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(chip()).toBeNull();
+  expect(lit()).toEqual([]);
+  await drop(row(/^The river country/));
+  expect(calls("move_to_folder")).toBe(0);
+});
+
+test("a closed folder opens after a moment under the pointer, not at once", async () => {
+  await start();
+  await click(row(/^Not in a folder/));
+  press(row("Hob Miller"));
+  over(row(/^The Crown/));
+  await act(() => new Promise((r) => setTimeout(r, 300)));
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("false");
+  await act(() => new Promise((r) => setTimeout(r, 400)));
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("true");
+  await drop(row(/^Claimants/));
+  expect(filed.hob).toBe("claim");
+});
+
+test("the list scrolls while dragging near its edge", async () => {
+  await start();
+  await openAll();
+  const list = sidebar();
+  list.getBoundingClientRect = () => ({ top: 0, bottom: 300 }) as DOMRect;
+  press(row("House Orren"));
+  over(row(/^The river country/), { clientY: 290 });
+  await act(() => new Promise((r) => setTimeout(r, 120)));
+  expect(list.scrollTop).toBeGreaterThan(0);
+  fireEvent.keyDown(window, { key: "Escape" });
+  const there = list.scrollTop;
+  await act(() => new Promise((r) => setTimeout(r, 80)));
+  expect(list.scrollTop).toBe(there);
+});
+
+test("a file dropped from outside does nothing, and text drags are left alone", async () => {
+  render(<App />);
+  await settle();
+  const file = { types: ["Files"], dropEffect: "copy" };
+  expect(fireEvent.dragEnter(document.body, { dataTransfer: file })).toBe(false);
+  expect(fireEvent.dragOver(document.body, { dataTransfer: file })).toBe(false);
+  expect(file.dropEffect).toBe("none");
+  expect(fireEvent.drop(document.body, { dataTransfer: file })).toBe(false);
+  expect(fireEvent.drop(document.body, { dataTransfer: { types: ["text/plain"] } })).toBe(true);
+});
+
+test("Ctrl+click and Shift+click pick several, a plain click opens and clears, Esc clears", async () => {
+  await start();
+  await openAll();
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  expect(picked()).toEqual(["House Orren"]);
+  expect(selected()).toBe("1 entry selected");
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  expect(picked()).toEqual(["House Orren", "Hob Miller"]);
+  expect(row("Hob Miller").getAttribute("aria-describedby")).toBeTruthy();
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  expect(picked()).toEqual(["House Orren"]);
+  await click(row("Robin Vail"));
+  expect(picked()).toEqual([]);
+  fireEvent.click(row("Hob Miller"), { shiftKey: true });
+  expect(picked()).toEqual(["Robin Vail", "House Orren", "Hob Miller"]);
+  await key("Escape", row("Hob Miller"));
+  expect(picked()).toEqual([]);
+  // What was just opened goes along with the first Ctrl+click, as in a file manager.
+  await click(row("Robin Vail"));
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  expect(picked()).toEqual(["Robin Vail", "Hob Miller"]);
+  expect(screen.getByRole("region", { name: "Robin Vail" })).toBeTruthy();
+});
+
+test("Ctrl+Space and Shift+arrows pick on the keyboard", async () => {
+  await start();
+  await openAll();
+  row("Robin Vail").focus();
+  await key(" ", document.activeElement!, { ctrlKey: true });
+  expect(picked()).toEqual(["Robin Vail"]);
+  await key(" ", document.activeElement!, { ctrlKey: true });
+  expect(picked()).toEqual([]);
+  await key("ArrowDown", document.activeElement!, { shiftKey: true });
+  expect(document.activeElement).toBe(row("House Orren"));
+  expect(picked()).toEqual(["Robin Vail", "House Orren"]);
+  await key("ArrowUp", document.activeElement!, { shiftKey: true });
+  expect(picked()).toEqual(["Robin Vail"]);
+});
+
+test("the menu on a picked row acts on all, with one undo", async () => {
+  await start();
+  await openAll();
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  await menu(row("Hob Miller"));
+  expect(screen.getByRole("menu").getAttribute("aria-label")).toBe("2 entries");
+  expect(items()).toEqual(["Move to folder…", "Take out of their folders", "Archive (can be restored)"]);
+  await click(screen.getByRole("menuitem", { name: "Move to folder…" }));
+  expect(screen.getByRole("dialog", { name: "Move 2 entries to…" })).toBeTruthy();
+  await choose("The river country");
+  expect([filed.orren, filed.hob]).toEqual(["river", "river"]);
+  expect(calls("move_to_folder")).toBe(1);
+  expect(toast()!.textContent).toBe("Moved 2 entries to The river country Undo");
+  await ctrlZ();
+  expect([filed.orren, filed.hob ?? null]).toEqual(["crown", null]);
+  expect(calls("undo_filing")).toBe(1);
+});
+
+test("the menu on a row that isn't picked acts on it alone", async () => {
+  await start();
+  await openAll();
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  await menu(row("Robin Vail"));
+  expect(screen.getByRole("menu").getAttribute("aria-label")).toBe("Robin Vail");
+  expect(items()).toContain("Open");
+  expect(picked()).toEqual([]);
+});
+
+test("picked entries are dragged together and can all be taken out or archived", async () => {
+  await start();
+  await openAll();
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("Robin Vail"), { ctrlKey: true });
+  press(row("Robin Vail"));
+  over(row(/^The river country/));
+  expect(chip()!.textContent).toBe("2 entries");
+  await drop(row(/^The river country/));
+  expect([filed.orren, filed.robin]).toEqual(["river", "river"]);
+  expect(calls("move_to_folder")).toBe(1);
+  await pick(row("Robin Vail"), "Take out of their folders");
+  expect([filed.orren, filed.robin]).toEqual([null, null]);
+  expect(toast()!.textContent).toBe("Took 2 entries out of their folders Undo");
+  await pick(row("Robin Vail"), "Archive");
+  expect(calls("archive_entry")).toBe(2);
+  expect(picked()).toEqual([]);
+  expect(selected()).toBeUndefined();
+});
+
+test("the selection goes with the timeline and leaves out what is no longer listed", async () => {
+  await start();
+  await openAll();
+  fireEvent.click(row("House Orren"), { ctrlKey: true });
+  fireEvent.click(row("Hob Miller"), { ctrlKey: true });
+  await click(row(/^The Crown/)); // closed, so what is inside is picked no longer
+  expect(selected()).toBe("1 entry selected");
+  fireEvent.change(screen.getByLabelText("Timeline"), { target: { value: "alt" } });
+  await settle();
+  expect(selected()).toBeUndefined();
 });

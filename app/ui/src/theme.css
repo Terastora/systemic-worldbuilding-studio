@@ -707,6 +707,49 @@ button.search {
   margin-left: -1.3rem;
   margin-right: -0.1rem;
 }
+/* Picked together, and where a drag would drop. */
+.folders .leaf.picked {
+  background: var(--selected);
+  color: var(--strong);
+}
+.folders .line[data-drop] {
+  border-radius: 9px;
+}
+.folders .line.drop,
+.folders .top-drop.drop {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.folders .line button {
+  user-select: none;
+}
+.folders .top-drop {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  margin-top: 0.4rem;
+  padding: 0.45rem;
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+  font: 600 14px var(--display);
+}
+.dragging,
+.dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.drag-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 18rem;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  font: 600 14px var(--display);
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 9px;
+}
 .tree .tree.flat {
   padding-left: 0;
 }
@@ -2938,7 +2981,9 @@ button.primary.danger {
   [aria-current]:not([aria-current="false"]),
   [aria-selected="true"],
   [aria-pressed="true"],
-  .size-grid button.in {
+  .size-grid button.in,
+  .folders .picked,
+  .folders .line.drop {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

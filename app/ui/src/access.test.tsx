@@ -154,6 +154,7 @@ const screens: Record<string, () => Promise<unknown>> = {
   "a folder's menu": async () => (await openFolder(), fireEvent.contextMenu(button("Crown 1"))),
   "a folder being named": async () => (await openFolder(), await use(button("New folder"))),
   "the places to move to": async () => (await openFolder(), fireEvent.contextMenu(button("Saltmarch")), await use(screen.getByRole("menuitem", { name: "Move to folder…" }))),
+  "a selection among the folders": async () => (await openFolder(), fireEvent.click(button("Saltmarch"), { ctrlKey: true }), expect(screen.getByText("1 entry selected")).toBeTruthy()),
   "the folders in a drawer": async () => (atWidth(480), (withFolders = true), await universe(), await use(button("Sidebar"))),
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),
 };

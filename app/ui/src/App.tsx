@@ -40,6 +40,18 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const [theme, toggleTheme] = useTheme();
+  // A file dropped on the window would otherwise be opened in place of the app. Text drags are left alone.
+  useEffect(() => {
+    const refuse = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = "none";
+    };
+    const events = ["dragenter", "dragover", "drop"] as const;
+    events.forEach((name) => window.addEventListener(name, refuse, true));
+    return () => events.forEach((name) => window.removeEventListener(name, refuse, true));
+  }, []);
   const newFolder = useRef<HTMLInputElement>(null);
   const oldFolder = useRef<HTMLInputElement>(null);
 

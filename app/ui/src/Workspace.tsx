@@ -398,6 +398,17 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         open(e);
       })
       .catch(fail);
+  /** One after another; what was archived before a failure stays archived, and is shown so. */
+  const archiveAll = async (ids: string[]) => {
+    try {
+      for (const id of ids) await archiveEntry(id);
+    } catch (err) {
+      say(errorMessage(err));
+    }
+    if (ids.includes(active)) return reloadEntry();
+    setEntries({});
+    setRevision((r) => r + 1);
+  };
   const newTypeButton = useRef<HTMLButtonElement>(null);
   const newKindButton = useRef<HTMLButtonElement>(null);
   const cancelNewType = () => {
@@ -558,6 +569,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const shared = (change: Promise<unknown>) =>
       void change.then(() => (id === active ? reloadEntry() : (setEntries({}), setRevision((r) => r + 1)))).catch(fail);
     const own: MenuItem[] = [];
+    const many = at.filed === undefined ? null : folderActions.current?.many(id);
+    if (many) return many;
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
     const filing = at.filed === undefined ? [] : (folderActions.current?.entry(id, at.name, at.filed) ?? []);
     if (at.owner.startsWith(TYPE)) {
@@ -793,6 +806,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           types={(categories ?? []).map((c) => ({ id: c.type_id, name: c.name }))}
           onFiled={onFiled}
           onUnchanged={onUnchanged}
+          onArchive={(ids) => void archiveAll(ids)}
           onError={setError}
           onOpen={open}
           onNewEntry={(type, folder) => void newEntry(type, folder)}
