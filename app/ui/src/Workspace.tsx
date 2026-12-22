@@ -28,7 +28,7 @@ import Backups from "./Backups";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
 import Export from "./Export";
 import KindEditor from "./KindEditor";
-import Relationships from "./Relationships";
+import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
@@ -71,11 +71,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [dialog, setDialog] = useState<"palette" | "shortcuts" | null>(null);
   const shortcuts = useShortcuts();
   /** What was just undone or redone, for a few seconds. */
-  const [notice, setNotice] = useState<{ text: string; at: number } | null>(null);
-  const say = (text: string) => setNotice({ text, at: Date.now() });
+  const [notice, setNotice] = useState<{ text: string; at: number; undo?: boolean } | null>(null);
+  const say = (text: string, undo?: boolean) => setNotice({ text, at: Date.now(), undo });
+  /** An offer to undo is only good while what it speaks of is the last change. */
+  const stale = () => setNotice((n) => (n?.undo ? null : n));
+  const lineActions = useRef<RelationshipActions>(null);
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 5000);
+    // Longer with a button to reach.
+    const timer = setTimeout(() => setNotice(null), notice.undo ? 10000 : 5000);
     return () => clearTimeout(timer);
   }, [notice]);
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -191,6 +195,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     renamePages(saved.id, saved.name);
     setEntries({});
   });
+  useEffect(() => stale(), [active, timeline]);
+  useEffect(() => {
+    if (ed.status === "saving") stale();
+  }, [ed.status]);
   // Closing the window waits for the waiting save (see onCloseRequest).
   beforeClose.save = ed.flush;
   useEffect(() => () => {
@@ -500,7 +508,22 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       else if (!(here && ed.editing)) own.push({ label: who ? T.relationships.archiveNamed(who) : T.workspace.archiveCan, icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id)) });
     }
     const kind = at.kind;
-    if (isCard) return [own, kind ? [{ label: T.relationships.editKind(kind.name), icon: <Waypoints size={15} aria-hidden="true" />, run: () => openKind(kind.id, kind.name) }] : []];
+    const line = at.line;
+    const ofLine: MenuItem[] = [];
+    if (line && !entry?.archived) {
+      const does = (run: (a: RelationshipActions) => void) => () => lineActions.current && run(lineActions.current);
+      if (!line.fixed)
+        ofLine.push(
+          { label: T.relationships.editThis, icon: <Pencil size={15} aria-hidden="true" />, run: does((a) => a.edit(line.id)) },
+          { label: T.relationships.addAnother(line.phrase), icon: <Plus size={15} aria-hidden="true" />, run: does((a) => a.addLike(line.id)) },
+        );
+      ofLine.push(
+        { label: T.relationships.addAny, icon: <Plus size={15} aria-hidden="true" />, run: does((a) => a.add()) },
+        { label: T.relationships.removeThis, icon: <Trash2 size={15} aria-hidden="true" />, run: does((a) => a.remove(line.id)) },
+      );
+      if (line.own) ofLine.push({ label: T.relationships.backToParent, icon: <RotateCcw size={15} aria-hidden="true" />, run: does((a) => a.inherit(line.id)) });
+    }
+    if (isCard) return [own, ofLine, kind ? [{ label: T.relationships.editKind(kind.name), icon: <Waypoints size={15} aria-hidden="true" />, run: () => openKind(kind.id, kind.name) }] : []];
     return [
       own,
       [
@@ -549,7 +572,14 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
-      <p aria-live="polite" className={notice ? "toast" : "sr-only"}>{notice && <span key={notice.at}>{notice.text}</span>}</p>
+      <p aria-live="polite" className={notice ? "toast" : "sr-only"}>
+        {notice && <span key={notice.at}>{notice.text}</span>}
+        {notice?.undo && (
+          <button type="button" className="ghost" onClick={() => (toPage(), void undo(1))}>
+            <Undo2 size={14} aria-hidden="true" /> {T.workspace.undoIt}
+          </button>
+        )}
+      </p>
       <p aria-live="polite" className="sr-only">{opened}</p>
       {drawer && <div className="scrim-drawer" aria-hidden="true" onClick={shutDrawer} />}
       <header className="topbar">
@@ -798,13 +828,21 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               {ed.draft && (
                 <Relationships
                   key={`rels|${timeline}|${ed.draft.id}`}
+                  actions={lineActions}
                   timeline={timeline}
-                  entry={ed.draft}
-                  version={`${revision} ${ed.status === "saved"}`}
-                  statuses={ed.statuses}
-                  yearDays={ed.yearDays}
+                  ed={ed}
+                  revision={revision}
+                  canon={(timelines.find((t) => t.id === timeline)?.parent_id ?? null) === null}
                   kinds={kinds}
+                  types={categories ?? []}
                   onOpen={open}
+                  onChanged={(made) => {
+                    stale();
+                    if (made) setEntries({});
+                    setRevision((r) => r + 1);
+                  }}
+                  onRemoved={(text) => say(text, true)}
+                  onNewKind={() => openKind("", "")}
                 />
               )}
             </EntryArticle>

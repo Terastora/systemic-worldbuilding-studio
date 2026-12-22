@@ -36,6 +36,8 @@ export type Target = {
   title?: string;
   /** A relationship's line: its kind. */
   kind?: { id: string; name: string };
+  /** A relationship's line: which, how it reads, whether it can be changed, and whether this timeline has its own version. */
+  line?: { id: string; phrase: string; own: boolean; fixed: boolean };
 };
 export type MenuItem = { label: string; icon: ReactNode; keys?: string; run: () => void };
 
@@ -104,8 +106,9 @@ export function PageMenu({
       const at = el.getBoundingClientRect();
       const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [at.left + 16, at.top + 16];
       if (card) {
-        const { picture, name, title, kind, kindName } = card.dataset;
-        openAt({ owner: picture!, name: name!, title, kind: kind ? { id: kind, name: kindName! } : undefined, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
+        const { picture, name, title, kind, kindName, rel, phrase } = card.dataset;
+        const line = rel ? { id: rel, phrase: phrase!, own: "own" in card.dataset, fixed: "fixed" in card.dataset } : undefined;
+        openAt({ line, owner: picture!, name: name!, title, kind: kind ? { id: kind, name: kindName! } : undefined, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
       }
       else openAt(pageRef.current, "page", x, y);
     };

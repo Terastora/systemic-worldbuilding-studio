@@ -19,7 +19,7 @@ import {
 import { named } from "./shown";
 import Terrain from "./Terrain";
 import { T } from "./texts";
-import { FieldRows, FieldSettings, type Keep, newField, newKeep, Review } from "./TypeEditor";
+import { FieldRows, FieldSettings, type Keep, newField, newKeep, Review, useShownError } from "./TypeEditor";
 
 const blank: RelationshipType = {
   id: "", key: "", name: "", forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null },
@@ -57,6 +57,7 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
   const [samples, setSamples] = useState<Sample[]>([]);
   const [others, setOthers] = useState<Sample["entry"][]>([]);
   const [error, setError] = useState<string | null>(null);
+  const banner = useRef<HTMLParagraphElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   /** The side whose list of types to add is open. */
@@ -86,6 +87,7 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
     if (draft && saved) keep.kind = JSON.stringify(draft) === JSON.stringify(saved) ? undefined : draft;
   }, [draft, saved]);
   useEffect(() => setReview(null), [draft]);
+  useShownError(error, banner);
   // Each type's parent and choice fields.
   const typeIds = types.map((t) => t.type_id).join("|");
   useEffect(() => {
@@ -299,7 +301,7 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
     <div className={`way${!draft.directed || side === "forward" ? " there" : ""}${!draft.directed || side === "inverse" ? " back" : ""}`}>
       <label>
         {T.kinds.reads}
-        <input aria-label={reading} value={draft[`${side}_label`]} onChange={(e) => set({ [`${side}_label`]: e.target.value })} />
+        <input aria-label={reading} data-needed value={draft[`${side}_label`]} onChange={(e) => set({ [`${side}_label`]: e.target.value })} />
       </label>
       <label>
         {T.kinds.ended}
@@ -311,12 +313,12 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
   return (
     <div className="kind-editor">
       <div className="type-head">
-        <input aria-label={T.kinds.name} className="type-name" placeholder={T.common.name} autoFocus={!kindId} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+        <input aria-label={T.kinds.name} data-needed className="type-name" placeholder={T.common.name} autoFocus={!kindId} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
         {draft.id && <span className="muted">{T.kinds.used(saved.used)}</span>}
         <span className="spacer" />
         {draft.id && removeButton}
       </div>
-      {error && <p role="alert" className="banner">{error}</p>}
+      {error && <p ref={banner} role="alert" tabIndex={-1} className="banner">{error}</p>}
 
       <div className="link-map">
         {pole("source")}
@@ -469,7 +471,8 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
 
       {review && (
         <Review
-          ops={review}
+          // What is new is said; the core only lists what would be pointed out.
+          ops={draft.id ? review : [{ description: T.kinds.isNew(draft.directed ? T.kinds.bothWays(forward, inverse) : forward), entries_affected: 0 }, ...review]}
           affected={T.kinds.affected}
           none={T.kinds.nothing}
           onBack={() => setReview(null)}

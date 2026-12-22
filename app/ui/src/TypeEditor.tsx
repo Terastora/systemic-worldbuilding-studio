@@ -75,6 +75,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const [review, setReview] = useState<ChangeOp[] | null>(null);
   const [sample, setSample] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
+  const banner = useRef<HTMLParagraphElement>(null);
+  useShownError(error, banner);
   const fail = (err: unknown) => setError(errorMessage(err));
   const addRef = useRef<HTMLButtonElement>(null);
   // A preview that arrives after further typing is about something else.
@@ -170,7 +172,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   return (
     <div className="type-editor">
       <div className="type-head">
-        <input aria-label={T.type.typeName} className="type-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
+        <input aria-label={T.type.typeName} data-needed className="type-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
         <label className="inline">
           {T.type.inheritsFrom}
           <select
@@ -197,7 +199,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
           <Trash2 size={15} aria-hidden="true" /> {T.type.deleteType}
         </button>
       </div>
-      {error && <p role="alert" className="banner">{error}</p>}
+      {error && <p ref={banner} role="alert" tabIndex={-1} className="banner">{error}</p>}
 
       <div className="type-cols">
         <div className="type-fields">
@@ -331,6 +333,7 @@ export function FieldSettings({
       <label>
         {T.type.label}
         <input
+          data-needed
           value={field.label}
           onChange={(e) => {
             const label = e.target.value;
@@ -438,6 +441,22 @@ export function FieldSettings({
       </button>
     </>
   );
+}
+
+/**
+ * A refusal stands above the form, out of sight of the button that was pressed: brings it into view, with the focus
+ * on the first box it is about, or on itself.
+ */
+export function useShownError(error: string | null, banner: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const shown = banner.current;
+    if (!shown) return;
+    const form = shown.parentElement!;
+    // The boxes a kind or a field can't do without, in the order they stand.
+    const empty = [...form.querySelectorAll<HTMLInputElement>("input[data-needed]")].find((i) => !i.value.trim());
+    shown.scrollIntoView?.({ block: "nearest" });
+    (empty ?? shown).focus({ preventScroll: true });
+  }, [error]);
 }
 
 /** What applying would do, asked before it is done. It takes the focus; Esc or Back gives it back. */

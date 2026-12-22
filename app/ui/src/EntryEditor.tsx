@@ -12,6 +12,8 @@ import {
   type FieldDef,
   type FieldError,
   getType,
+  type RelationshipPatch,
+  updateRelationship,
   listCanonStatuses,
   listLinkTargets,
   setAliases,
@@ -49,7 +51,8 @@ export function plainTicks(text: string, yearDays: number): number | null {
 const SAVE_DELAY = 500;
 const RETRY_DELAY = 3000;
 type Status = "idle" | "saving" | "saved" | "error";
-type Job = { timeline: string; id: string; patch: EntryPatch };
+/** A waiting save: of an entry, or (`of`: the page's entry) of one of its relationships, `id` being that one's. */
+type Job = { timeline: string; id: string; patch: EntryPatch; of?: undefined } | { timeline: string; id: string; patch: RelationshipPatch; of: string };
 const sameTarget = (a: Job, b: Job) => a.timeline === b.timeline && a.id === b.id;
 /** Errors that may clear up by themselves (a busy disk); anything else is reported and not retried. */
 const transient = (err: unknown) => {
@@ -76,7 +79,12 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [statuses, setStatuses] = useState<CanonStatus[]>([]);
   const [yearDays, setYearDays] = useState(365);
   const queue = useRef<Job[]>([]);
-  const typedName = useRef<Job | null>(null);
+  const typedName = useRef<(Job & { of?: undefined }) | null>(null);
+  const sending = useRef<Job | null>(null);
+  /** What was refused for good, by relationship: it stays on the page, and goes with the next change to it. */
+  const failed = useRef(new Map<string, { patch: RelationshipPatch; message: string }>());
+  /** Counts saves, for what has to be read anew after one. */
+  const [saves, setSaves] = useState(0);
   /** The open entry's name as last saved. */
   const savedName = useRef("");
   const inFlight = useRef<Promise<void> | null>(null);
@@ -94,7 +102,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     if (i < 0) queue.current.push(job);
     else {
       const waiting = queue.current[i].patch;
-      queue.current[i] = { ...job, patch: under ? { ...job.patch, ...waiting } : { ...waiting, ...job.patch } };
+      queue.current[i] = { ...job, patch: under ? { ...job.patch, ...waiting } : { ...waiting, ...job.patch } } as Job;
     }
   };
   /** Sends every waiting save, one at a time; resolves when the queue is empty or a save is left to retry. */
@@ -104,9 +112,20 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const job = queue.current.shift();
     if (!job) return;
     let retry = false;
+    sending.current = job;
     inFlight.current = (async () => {
       if (mounted.current) setStatus("saving");
       try {
+        if (job.of !== undefined) {
+          await updateRelationship(job.timeline, job.of, job.id, job.patch);
+          refused.current = false;
+          failed.current.delete(job.id);
+          if (mounted.current) {
+            setSaveError(null);
+            setSaves((n) => n + 1);
+          }
+          return;
+        }
         const saved = await updateEntry(job.timeline, job.id, job.patch);
         refused.current = false;
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
@@ -122,14 +141,16 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
           savedName.current = name;
           // Text typed since the save left still has the old name in those links.
-          const waiting = queue.current.find((j) => sameTarget(j, job))?.patch;
+          const waiting = queue.current.find((j) => sameTarget(j, job))?.patch as EntryPatch | undefined;
           if (waiting?.body_md) waiting.body_md = renamed(waiting.body_md);
           setDraft((d) => (d && d.id === job.id ? { ...d, links, body_md: newer ? renamed(d.body_md) : body_md } : d));
         }
         savedRef.current(saved.entry);
+        if (mounted.current) setSaves((n) => n + 1);
       } catch (err) {
         if (!transient(err)) {
-          refused.current = true;
+          if (job.of !== undefined) failed.current.set(job.id, { patch: job.patch, message: errorMessage(err) });
+          else refused.current = true;
           if (mounted.current) setSaveError(errorMessage(err));
           return;
         }
@@ -140,6 +161,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     })();
     await inFlight.current;
     inFlight.current = null;
+    sending.current = null;
     if (retry) {
       if (mounted.current) {
         setStatus("error");
@@ -172,6 +194,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     setSaveError(null);
     setStatus("idle");
     refused.current = false;
+    failed.current.clear();
     savedName.current = entry?.name ?? "";
     shown.current = entry ? { timeline, id: entry.id, patch: {} } : null;
     if (!entry) return;
@@ -225,9 +248,28 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     if (!draft) return;
     setDraft((d) => (d ? { ...d, ...view } : d));
     enqueue({ timeline, id: draft.id, patch });
+    later();
+  };
+  const later = () => {
     setStatus("saving");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_DELAY);
+  };
+  /** A change to one of the page's relationships, saved as the entry's own are. */
+  const changeRelationship = (id: string, patch: RelationshipPatch) => {
+    if (!draft) return;
+    enqueue({ timeline, id, of: draft.id, patch: { ...failed.current.get(id)?.patch, ...patch } });
+    later();
+  };
+  /** What of a relationship is typed and not yet saved: it stands over what the core last said. */
+  const typed = (id: string): RelationshipPatch => {
+    const part = (job: Job | null | undefined) => (job?.of !== undefined && job.id === id && job.timeline === timeline ? job.patch : {});
+    return { ...failed.current.get(id)?.patch, ...part(sending.current), ...part(queue.current.find((j) => j.id === id && j.timeline === timeline)) };
+  };
+  /** A relationship that is being taken out of this timeline has nothing left to save. */
+  const forget = (id: string) => {
+    queue.current = queue.current.filter((j) => j.id !== id);
+    failed.current.delete(id);
   };
   const setName = (name: string) => {
     if (!draft) return;
@@ -256,8 +298,8 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
   /** Whether a change still waits to be saved or couldn't be. */
-  const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current;
-  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+  const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current || failed.current.size > 0;
+  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -449,7 +491,7 @@ function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alia
 const flagged = (id: string, bad: unknown) => (bad ? { "aria-invalid": true, "aria-describedby": `${id}-problem` } : {});
 
 /** One end of a date: the entry's own, or of the field `of`, which it names for a screen reader. `problem`: id of the core's message about that field. */
-function DateInput({ id, label, of, end, dates, onChange, ed, required, problem }: { id: string; label: string; of?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; ed: Editor; required?: boolean; problem?: string }) {
+function DateInput({ id, label, of, end, dates, onChange, ed, required, problem }: { id: string; label: string; of?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; ed: Pick<Editor, "yearDays">; required?: boolean; problem?: string }) {
   const entered = String(dates[end]?.entered ?? "");
   const [text, setText] = useState(entered);
   // Undo changes the date from outside; while typing, only spaces around it differ.
@@ -497,8 +539,8 @@ function datesOf(value: unknown, yearDays: number): Dates {
   return entered ? { from: { entered, ticks: plainTicks(entered, yearDays) } } : {};
 }
 
-function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Editor; bad: boolean }) {
-  const id = `field-${f.key}`;
+export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDef; value: unknown; ed: Pick<Editor, "yearDays" | "setField" | "targets">; bad: boolean; prefix?: string }) {
+  const id = `${prefix}-${f.key}`;
   const box = { id, "aria-required": f.required || undefined, ...flagged(id, bad) };
   const set = (v: unknown) => ed.setField(f.key, v);
   switch (f.kind) {

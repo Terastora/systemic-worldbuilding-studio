@@ -275,6 +275,7 @@ export default function EntryHistory({
               ? T.history.adds
               : T.history.addsOwn(timelineName)}
             {timelineName && T.history.onlyTimeline(timelineName)}
+            {saves?.some((s) => s.changes.includes(T.relationships.change)) && ` ${T.history.relationshipsStay}`}
           </small>
           <button type="button" className="primary" aria-disabled={busy || !past || (!values.length && !changed)} onClick={() => (values.length || changed) && restore()}>
             <RotateCcw size={14} aria-hidden="true" /> {busy ? T.history.restoring : T.history.restoreThis}
