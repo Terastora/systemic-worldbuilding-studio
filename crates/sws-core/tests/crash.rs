@@ -19,7 +19,9 @@ fn child_writer() {
     let ty = u.create_type("Characters", None).unwrap();
     let e = u.create_entry(&ty.id, "canon", "Ilse").unwrap();
     println!("ENTRY {}", e.id);
-    for n in 1.. {
+    let mut n = 0u64;
+    loop {
+        n += 1;
         u.update_entry(
             "canon",
             &e.id,

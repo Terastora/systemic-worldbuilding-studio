@@ -4,6 +4,10 @@ import { listen } from "@tauri-apps/api/event";
 import type { Category } from "./bindings/Category";
 import type { CoreErrorDto } from "./bindings/CoreErrorDto";
 import type { ChangeOp } from "./bindings/ChangeOp";
+import type { DeleteOutcome } from "./bindings/DeleteOutcome";
+import type { EntryPatch } from "./bindings/EntryPatch";
+import type { FieldError } from "./bindings/FieldError";
+import type { SavedEntry } from "./bindings/SavedEntry";
 import type { CoreEvent } from "./bindings/CoreEvent";
 import type { FieldDef } from "./bindings/FieldDef";
 import type { FieldKind } from "./bindings/FieldKind";
@@ -14,7 +18,7 @@ import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 
-export type { ChangeOp, FieldDef, FieldKind, TypeInfo };
+export type { ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, TimelineInfo, UniverseInfo, UniverseSummary };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
@@ -49,6 +53,19 @@ export const previewTypeChange = (id: string, fields: FieldDef[], baseVersion: n
   invoke<ChangeOp[]>("preview_type_change", { id, fields, baseVersion });
 export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   invoke<TypeInfo>("apply_type_change", { id, fields, baseVersion });
+
+// Entries (#9). Saves go to one timeline; aliases, tags and archiving are shared by all timelines.
+export const createEntry = (typeId: string, timeline: string, name: string) =>
+  invoke<Entry>("create_entry", { typeId, timeline, name });
+export const updateEntry = (timeline: string, id: string, patch: EntryPatch) =>
+  invoke<SavedEntry>("update_entry", { timeline, id, patch });
+export const setAliases = (id: string, aliases: string[]) => invoke<void>("set_aliases", { id, aliases });
+export const setTags = (id: string, tags: string[]) => invoke<void>("set_tags", { id, tags });
+export const archiveEntry = (id: string) => invoke<void>("archive_entry", { id });
+export const restoreEntry = (id: string) => invoke<void>("restore_entry", { id });
+export const listArchived = (timeline: string, typeId: string) =>
+  invoke<EntrySummary[]>("list_archived", { timeline, typeId });
+export const deleteEntry = (id: string) => invoke<DeleteOutcome>("delete_entry", { id });
 
 export const onCoreEvent = (cb: (event: CoreEvent) => void): Promise<() => void> =>
   listen<CoreEvent>("core-event", (e) => cb(e.payload));

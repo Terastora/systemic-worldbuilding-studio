@@ -33,7 +33,11 @@ const ilse: Entry = {
   canon_label: "Canon",
   attributes: '{"title": "Queen"}',
   dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}',
-  linked_from: [{ id: "salt", name: "Saltmarch", summary: "" }],
+  linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }],
+  archived: false,
+  own_version: true,
+  aliases: [],
+  tags: [],
 };
 const salt: Entry = { ...ilse, id: "salt", type_id: "place", type_name: "Places", name: "Saltmarch", summary: "A drowned kingdom", body_md: "", attributes: "{}", dates_meta: "{}", linked_from: [] };
 
@@ -46,10 +50,10 @@ beforeEach(() => {
   ];
   entries = {
     person: [
-      { id: "ilse", name: "Ilse Varn", summary: "Queen of Saltmarch" },
-      { id: "oren", name: "Oren the Elder", summary: "" },
+      { id: "ilse", name: "Ilse Varn", summary: "Queen of Saltmarch", aliases: [] },
+      { id: "oren", name: "Oren the Elder", summary: "", aliases: [] },
     ],
-    place: [{ id: "salt", name: "Saltmarch", summary: "A drowned kingdom" }],
+    place: [{ id: "salt", name: "Saltmarch", summary: "A drowned kingdom", aliases: [] }],
   };
   localStorage.clear();
   invoke.mockReset();

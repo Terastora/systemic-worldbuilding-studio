@@ -7,8 +7,9 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use sws_core::{
-    Category, ChangeOp, CoreError, CoreEvent, Entry, EntrySummary, EventSink, FieldDef, Session,
-    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
+    Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry, EntryPatch, EntrySummary,
+    EventSink, FieldDef, SavedEntry, Session, TimelineInfo, TypeInfo, UniverseInfo,
+    UniverseSummary,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -134,6 +135,66 @@ fn get_entry(
     session(&state).with_current(|u| u.entry(&timeline, &id))
 }
 
+// Entries (#9).
+
+#[tauri::command(async)]
+fn create_entry(
+    state: State<'_, AppState>,
+    type_id: String,
+    timeline: String,
+    name: String,
+) -> Result<Entry, CoreError> {
+    session(&state).with_current(|u| u.create_entry(&type_id, &timeline, &name))
+}
+
+#[tauri::command(async)]
+fn update_entry(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+    patch: EntryPatch,
+) -> Result<SavedEntry, CoreError> {
+    session(&state).with_current(|u| u.update_entry(&timeline, &id, &patch))
+}
+
+#[tauri::command(async)]
+fn set_aliases(
+    state: State<'_, AppState>,
+    id: String,
+    aliases: Vec<String>,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.set_aliases(&id, &aliases))
+}
+
+#[tauri::command(async)]
+fn set_tags(state: State<'_, AppState>, id: String, tags: Vec<String>) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.set_tags(&id, &tags))
+}
+
+#[tauri::command(async)]
+fn archive_entry(state: State<'_, AppState>, id: String) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.archive_entry(&id))
+}
+
+#[tauri::command(async)]
+fn restore_entry(state: State<'_, AppState>, id: String) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.restore_entry(&id))
+}
+
+#[tauri::command(async)]
+fn list_archived(
+    state: State<'_, AppState>,
+    timeline: String,
+    type_id: String,
+) -> Result<Vec<EntrySummary>, CoreError> {
+    session(&state).with_current(|u| u.archived_entries(&timeline, &type_id))
+}
+
+#[tauri::command(async)]
+fn delete_entry(state: State<'_, AppState>, id: String) -> Result<DeleteOutcome, CoreError> {
+    session(&state).with_current(|u| u.delete_entry(&id))
+}
+
 // Entity types (#8).
 
 #[tauri::command(async)]
@@ -214,7 +275,15 @@ fn main() {
             set_type_parent,
             delete_type,
             preview_type_change,
-            apply_type_change
+            apply_type_change,
+            create_entry,
+            update_entry,
+            set_aliases,
+            set_tags,
+            archive_entry,
+            restore_entry,
+            list_archived,
+            delete_entry
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");
