@@ -1,0 +1,438 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Filing } from "./bindings/Filing";
+import Workspace from "./Workspace";
+
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+
+const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 7, created_at: "2026-12-21T00:00:00Z", archived: false };
+
+type F = { id: string; name: string; parent_id: string | null };
+let folders: F[];
+let names: Record<string, string>;
+let filed: Record<string, string | null>;
+/** The entries the "alt" timeline lacks. */
+let notInAlt: string[];
+/** Answers to hold back, by command. */
+let held: Record<string, (() => void)[]>;
+let hold: string | null;
+
+const lives = (timeline: string) => Object.keys(names).filter((id) => timeline !== "alt" || !notInAlt.includes(id));
+const summary = (id: string) => ({ id, name: names[id], summary: "", aliases: [] });
+const inside = (id: string): string[] => [id, ...folders.filter((f) => f.parent_id === id).flatMap((f) => inside(f.id))];
+const byName = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+const refuse = (message: string, kind = "Refused") => Promise.reject({ kind, message });
+
+/** A change as the core describes it, and its application: enough of folders.rs to undo. */
+function apply(f: Filing): Filing {
+  for (const c of f.folders) {
+    folders = folders.filter((x) => x.id !== c.id);
+    if (c.after) folders.push({ id: c.id, ...c.after });
+  }
+  for (const e of f.entries) filed[e.id] = e.after;
+  return f;
+}
+const change = (id: string, after: F | null) => {
+  const before = folders.find((f) => f.id === id);
+  return { id, before: before ? { name: before.name, parent_id: before.parent_id } : null, after: after && { name: after.name, parent_id: after.parent_id } };
+};
+let made = 0;
+
+function answer(cmd: string, a: any): unknown {
+  const timeline = a?.timeline ?? "canon";
+  switch (cmd) {
+    case "list_timelines":
+      return [{ id: "canon", name: "Canon", parent_id: null }, { id: "alt", name: "Alt", parent_id: "canon" }];
+    case "list_categories":
+      return [{ type_id: "person", key: "person", name: "People", count: lives(timeline).length }];
+    case "list_entries":
+      return lives(timeline).map(summary);
+    case "get_entry":
+      return names[a.id] ? { ...summary(a.id), type_id: "person", type_name: "People", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, tags: [] } : null;
+    case "create_entry":
+      names.new = a.name;
+      return { ...(answer("get_entry", { id: "new" }) as object) };
+    case "archive_entry":
+      delete names[a.id];
+      return null;
+    case "folders": {
+      const here = lives(timeline);
+      return {
+        folders: [...folders].sort((x, y) => byName(x.name, y.name)).map((f) => ({ ...f, count: here.filter((id) => inside(f.id).includes(filed[id]!)).length })),
+        unfiled: here.filter((id) => !filed[id]).length,
+      };
+    }
+    case "folder_entries":
+      return lives(timeline).filter((id) => (filed[id] ?? null) === a.folder).map(summary).sort((x, y) => byName(x.name, y.name));
+    case "filter_filed": {
+      const has = (s: string) => s.toLowerCase().includes(a.text.trim().toLowerCase());
+      const found = lives(timeline).filter((id) => has(names[id]));
+      return { folders: folders.filter((f) => has(f.name)).map((f) => f.id), entries: found.slice(0, 200).map((id) => ({ entry: summary(id), folder_id: filed[id] ?? null })), more: found.length > 200 };
+    }
+    case "create_folder": {
+      if (!a.name.trim()) return refuse("a folder needs a name");
+      if (folders.some((f) => f.parent_id === a.parent && f.name.toLowerCase() === a.name.toLowerCase())) return refuse(`there is already a folder named ${a.name} there`);
+      const id = `new${++made}`;
+      return apply({ folders: [change(id, { id, name: a.name, parent_id: a.parent })], entries: [] });
+    }
+    case "rename_folder": {
+      const now = folders.find((f) => f.id === a.id)!;
+      if (folders.some((f) => f.id !== a.id && f.parent_id === now.parent_id && f.name.toLowerCase() === a.name.toLowerCase())) return refuse(`there is already a folder named ${a.name} there`);
+      return apply({ folders: now.name === a.name ? [] : [change(a.id, { ...now, name: a.name })], entries: [] });
+    }
+    case "move_to_folder":
+      return apply({
+        folders: a.folders.map((id: string) => change(id, { ...folders.find((f) => f.id === id)!, parent_id: a.to })),
+        entries: a.entries.filter((id: string) => (filed[id] ?? null) !== a.to).map((id: string) => ({ id, before: filed[id] ?? null, after: a.to })),
+      });
+    case "delete_folder": {
+      const up = folders.find((f) => f.id === a.id)!.parent_id;
+      return apply({
+        folders: [...folders.filter((f) => f.parent_id === a.id).map((f) => change(f.id, { ...f, parent_id: up })), change(a.id, null)],
+        entries: Object.keys(filed).filter((id) => filed[id] === a.id).map((id) => ({ id, before: a.id, after: up })),
+      });
+    }
+    case "undo_filing": {
+      const f = a.filing as Filing;
+      if (f.entries.some((e) => (filed[e.id] ?? null) !== e.after)) return refuse("the folders have changed in the meantime, so nothing was done", "Stale");
+      return apply({ folders: f.folders.map((c) => ({ id: c.id, before: c.after, after: c.before })), entries: f.entries.map((e) => ({ id: e.id, before: e.after, after: e.before })) });
+    }
+    case "list_archived":
+      return [];
+    default:
+      return undefined;
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  made = 0;
+  folders = [
+    { id: "crown", name: "The Crown", parent_id: null },
+    { id: "claim", name: "Claimants", parent_id: "crown" },
+    { id: "river", name: "The river country", parent_id: null },
+  ];
+  names = { robin: "Robin Vail", orren: "House Orren", ford: "Vailford", hob: "Hob Miller" };
+  filed = { robin: "claim", orren: "crown", ford: "river" };
+  notInAlt = [];
+  held = {};
+  hold = null;
+  invoke.mockReset();
+  invoke.mockImplementation((cmd: string, args: unknown) => {
+    const result = answer(cmd, args);
+    if (cmd !== hold) return Promise.resolve(result);
+    return new Promise((done) => (held[cmd] ??= []).push(() => done(result)));
+  });
+});
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(window, "matchMedia");
+});
+
+const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+const sidebar = () => screen.getByRole("navigation", { name: "Encyclopedia" });
+const row = (name: string | RegExp) => within(sidebar()).getByRole("button", { name });
+const no = (name: string | RegExp) => expect(within(sidebar()).queryByRole("button", { name })).toBeNull();
+const click = async (e: Element) => {
+  (e as HTMLElement).focus();
+  fireEvent.click(e);
+  await settle();
+};
+const start = async () => {
+  const view = render(<Workspace universe={vael} onClose={() => {}} />);
+  await settle();
+  return view;
+};
+const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.replace("F2", "").trim());
+const menu = async (on: Element) => {
+  (on as HTMLElement).focus?.();
+  fireEvent.contextMenu(on);
+  await settle();
+};
+const pick = async (on: Element, item: string) => {
+  await menu(on);
+  await click(screen.getByRole("menuitem", { name: new RegExp(`^${item}`) }));
+};
+const key = async (k: string, on: Element = document.activeElement!, more = {}) => {
+  fireEvent.keyDown(on, { key: k, ...more });
+  await settle();
+};
+const ctrlZ = () => key("z", document.body, { ctrlKey: true });
+const toast = () => document.querySelector(".toast");
+const undoButton = () => toast() && within(toast() as HTMLElement).queryByRole("button", { name: "Undo" });
+const nameBox = () => within(sidebar()).getByRole<HTMLInputElement>("textbox", { name: "Folder name" });
+const type = async (text: string, then = "Enter") => {
+  fireEvent.change(nameBox(), { target: { value: text } });
+  await key(then, nameBox());
+};
+const choose = async (place: string | RegExp) => {
+  fireEvent.click(screen.getByRole("option", { name: place }));
+  await settle();
+};
+
+test("a universe without folders opens by type, one with folders by folder, and the choice is remembered", async () => {
+  folders = [];
+  const first = await start();
+  expect(row("Types").getAttribute("aria-pressed")).toBe("true");
+  expect(row(/^People/)).toBeTruthy();
+  await click(row("Folders"));
+  expect(row(/^Not in a folder/)).toBeTruthy();
+  first.unmount();
+  folders = [{ id: "crown", name: "The Crown", parent_id: null }];
+  localStorage.clear();
+  const second = await start();
+  expect(row("Folders").getAttribute("aria-pressed")).toBe("true");
+  await click(row("Types"));
+  second.unmount();
+  await start();
+  expect(row("Types").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("folders start closed, load when opened, and Not in a folder stands last", async () => {
+  await start();
+  const rows = () => [...sidebar().querySelectorAll("[data-row]")].map((r) => r.textContent!.trim());
+  expect(rows()).toEqual(["The Crown 2", "The river country 1", "Not in a folder 1"]);
+  expect(invoke).not.toHaveBeenCalledWith("folder_entries", expect.anything());
+  await click(row(/^The Crown/));
+  expect(rows()).toEqual(["The Crown 2", "Claimants 1", "House Orren", "The river country 1", "Not in a folder 1"]);
+  await click(row(/^Not in a folder/));
+  expect(row("Hob Miller")).toBeTruthy();
+  await click(row("Hob Miller"));
+  expect(row("Hob Miller").getAttribute("aria-current")).toBe("page");
+});
+
+test("10000 entries without a folder show 200 at a time", async () => {
+  for (let i = 0; i < 10000; i++) names[`n${i}`] = `Entry ${i}`;
+  await start();
+  await click(row(/^Not in a folder/));
+  const leaves = () => sidebar().querySelectorAll(".leaf").length;
+  expect(leaves()).toBe(200);
+  await click(row("Show 200 more"));
+  expect(leaves()).toBe(400);
+});
+
+test("arrows open, close and move", async () => {
+  await start();
+  row(/^The Crown/).focus();
+  await key("ArrowRight");
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("true");
+  await key("ArrowRight");
+  expect(document.activeElement).toBe(row(/^Claimants/));
+  await key("ArrowDown");
+  expect(document.activeElement).toBe(row("House Orren"));
+  await key("ArrowLeft");
+  expect(document.activeElement).toBe(row(/^The Crown/));
+  await key("ArrowLeft");
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("the filter asks the core and shows matches inside their folders", async () => {
+  await start();
+  fireEvent.change(within(sidebar()).getByLabelText("Filter entries"), { target: { value: "vail" } });
+  await settle();
+  expect(row("Robin Vail")).toBeTruthy();
+  expect(row("Vailford")).toBeTruthy();
+  expect(row(/^Claimants/).textContent).toBe("Claimants 1");
+  no("House Orren");
+  no(/^Not in a folder/);
+  expect(invoke).not.toHaveBeenCalledWith("list_entries", expect.anything());
+  // A folder's own name is found too, and can be opened.
+  fireEvent.change(within(sidebar()).getByLabelText("Filter entries"), { target: { value: "river" } });
+  await settle();
+  await click(row(/^The river country/));
+  expect(row("Vailford")).toBeTruthy();
+});
+
+test("right-click lists everything for an entry, a folder and empty space", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await menu(row("House Orren"));
+  expect(items()).toEqual(["Open", "Edit", "Archive (can be restored)", "Move to folder…", "Take out of its folder", "Show in the list by type", "Choose a picture…"]);
+  await key("Escape");
+  await menu(row(/^The Crown/));
+  expect(items()).toEqual(["New entry in this folder…", "New folder inside", "Rename", "Move to folder…", "Open everything inside", "Close all folders", "Delete folder, keep its entries"]);
+  await key("Escape");
+  expect(document.activeElement).toBe(row(/^The Crown/));
+  await menu(sidebar());
+  expect(items()).toContain("New folder");
+  expect(items()).toContain("Close universe");
+});
+
+test("the dots open the same list", async () => {
+  await start();
+  await click(row("Actions for The Crown"));
+  expect(items()).toContain("Rename");
+});
+
+test("Move to folder lists the places, moves, keeps the focus and offers undo", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await click(row(/^Claimants/));
+  await pick(row("Robin Vail"), "Move to folder…");
+  const dialog = screen.getByRole("dialog", { name: "Move Robin Vail to…" });
+  expect(within(dialog).getAllByRole("option").map((o) => o.textContent!.trim())).toEqual(["The Crown", "The river country", "Not in a folder", "New folder…"]);
+  await choose("The river country");
+  expect(filed.robin).toBe("river");
+  expect(toast()!.textContent).toBe("Moved Robin Vail to The river country Undo");
+  expect(document.activeElement).toBe(row("Robin Vail"));
+  await click(undoButton()!);
+  expect(filed.robin).toBe("claim");
+  expect(toast()!.textContent).toBe("Undone: Moved Robin Vail to The river country");
+});
+
+test("Ctrl+Z takes back the folder change and Ctrl+Y does it again", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await pick(row("House Orren"), "Take out of its folder");
+  expect(filed.orren).toBeNull();
+  await ctrlZ();
+  expect(filed.orren).toBe("crown");
+  await key("y", document.body, { ctrlKey: true });
+  expect(filed.orren).toBeNull();
+});
+
+test("New folder in the move list makes it and moves there, undone as one", async () => {
+  await start();
+  await click(row(/^Not in a folder/));
+  await pick(row("Hob Miller"), "Move to folder…");
+  await choose("New folder…");
+  await type("Commoners");
+  expect(filed.hob).toBe("new1");
+  await click(undoButton()!);
+  expect(filed.hob).toBeNull();
+  expect(folders.some((f) => f.id === "new1")).toBe(false);
+});
+
+test("a new folder is named in place; Enter keeps, Esc leaves", async () => {
+  await start();
+  await click(row("New folder"));
+  expect(nameBox().value).toBe("New folder");
+  await key("Escape", nameBox());
+  expect(invoke).not.toHaveBeenCalledWith("create_folder", expect.anything());
+  await pick(row(/^The Crown/), "New folder inside");
+  await type("Heirs");
+  expect(invoke).toHaveBeenCalledWith("create_folder", { name: "Heirs", parent: "crown" });
+  expect(document.activeElement).toBe(row(/^Heirs/));
+  expect(toast()!.textContent).toBe("Made folder Heirs Undo");
+});
+
+test("F2 renames, and a refusal is shown with the name still there", async () => {
+  await start();
+  row(/^The Crown/).focus();
+  await key("F2");
+  await type("The river country");
+  expect(within(sidebar()).getByRole("alert").textContent).toBe("there is already a folder named The river country there");
+  expect(nameBox().value).toBe("The river country");
+  expect(toast()).toBeNull();
+  await type("The Throne");
+  expect(document.activeElement).toBe(row(/^The Throne/));
+  expect(toast()!.textContent).toBe("Renamed The Crown to The Throne Undo");
+});
+
+test("an unchanged name shows no undo line", async () => {
+  await start();
+  row(/^The Crown/).focus();
+  await key("F2");
+  await key("Enter", nameBox());
+  expect(toast()).toBeNull();
+});
+
+test("deleting a folder keeps its entries and puts the focus next to it", async () => {
+  await start();
+  await pick(row(/^The Crown/), "Delete folder");
+  expect(filed.orren).toBeNull();
+  expect(document.activeElement).toBe(row(/^The river country/));
+  expect(toast()!.textContent).toBe("Deleted folder The Crown Undo");
+});
+
+test("an undo that no longer fits is refused and says why", async () => {
+  await start();
+  await pick(row(/^The Crown/), "Delete folder");
+  filed.orren = "river";
+  await ctrlZ();
+  expect(screen.getByRole("alert").textContent).toBe("the folders have changed in the meantime, so nothing was done");
+});
+
+test("any other change takes the undo line away, and Ctrl+Z leaves the folders alone", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await pick(row("House Orren"), "Move to folder…");
+  await choose("The river country");
+  expect(undoButton()).toBeTruthy();
+  await click(row("Vailford"));
+  expect(undoButton()).toBeTruthy(); // looking is no change
+  await click(screen.getByRole("button", { name: "Archive" }));
+  expect(undoButton()).toBeNull();
+  invoke.mockClear();
+  await ctrlZ();
+  expect(invoke).not.toHaveBeenCalledWith("undo_filing", expect.anything());
+});
+
+test("an open entry's row moves with it, and a timeline without an entry doesn't show it", async () => {
+  notInAlt = ["orren"];
+  await start();
+  await click(row(/^The Crown/));
+  await click(row("House Orren"));
+  await pick(row("House Orren"), "Move to folder…");
+  await choose("The river country");
+  expect(row("House Orren").getAttribute("data-filed")).toBe("river");
+  expect(row("House Orren").getAttribute("aria-current")).toBe("page");
+  fireEvent.change(screen.getByLabelText("Timeline"), { target: { value: "alt" } });
+  await settle();
+  no("House Orren");
+  expect(row(/^The river country/).textContent).toBe("The river country 1");
+});
+
+test("a late answer for another timeline is dropped", async () => {
+  notInAlt = ["orren"];
+  await start();
+  hold = "folder_entries";
+  await click(row(/^The Crown/));
+  hold = null;
+  fireEvent.change(screen.getByLabelText("Timeline"), { target: { value: "alt" } });
+  await settle();
+  held.folder_entries.forEach((go) => go());
+  await settle();
+  no("House Orren");
+});
+
+test("new entry in a folder asks for the type and puts it there", async () => {
+  await start();
+  await pick(row(/^The Crown/), "New entry in this folder…");
+  await choose("People");
+  expect(invoke).toHaveBeenCalledWith("create_entry", { typeId: "person", timeline: "canon", name: "Untitled entry" });
+  expect(filed.new).toBe("crown");
+  expect(undoButton()).toBeNull();
+});
+
+test("Show in the list by type goes to the row there", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await pick(row("House Orren"), "Show in the list by type");
+  expect(row("Types").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(row("House Orren"));
+});
+
+test("open everything inside and close all folders", async () => {
+  await start();
+  await pick(row(/^The Crown/), "Open everything inside");
+  expect(row("Robin Vail")).toBeTruthy();
+  await pick(row(/^The Crown/), "Close all folders");
+  no("Robin Vail");
+  no(/^Claimants/);
+});
+
+test("indent stops growing in deep folders", async () => {
+  folders = Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, name: `Level ${i}`, parent_id: i ? `d${i - 1}` : null }));
+  await start();
+  await pick(row(/^Level 0/), "Open everything inside");
+  const deepest = row(/^Level 19/).closest("ul")!;
+  expect(deepest.classList.contains("flat")).toBe(true);
+});
+
+test("moving a folder leaves out itself, what is inside and where it is", async () => {
+  await start();
+  await pick(row(/^The Crown/), "Move to folder…");
+  expect(within(screen.getByRole("dialog")).getAllByRole("option").map((o) => o.textContent!.trim())).toEqual(["The river country", "New folder…"]);
+});

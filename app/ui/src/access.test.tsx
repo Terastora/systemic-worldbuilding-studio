@@ -35,9 +35,12 @@ const reigns = [1, 2, 3, 4].map((n) => ({
   claimed_by: null, own_version: true, removed: n === 4, problems: n === 2 ? [{ key: "dates", message: "Too long" }] : [],
 }));
 let refused = false;
+/** A universe with a folder opens its sidebar by folder. */
+let withFolders = false;
 beforeEach(() => {
   localStorage.clear();
   refused = false;
+  withFolders = false;
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
     const entry = { ilse, salt }[args.id as string];
@@ -45,6 +48,7 @@ beforeEach(() => {
       list_universes: [{ path: vael.path, last_opened: "2026-12-22T10:00:00Z", info: vael, problem: null }, { path: "F:/Gone", last_opened: "2026-12-20T10:00:00Z", info: null, problem: "F:/Gone is not a universe" }],
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }],
       list_categories: [{ type_id: "person", key: "person", name: "People", count: 2 }],
+      folders: { folders: withFolders ? [{ id: "crown", name: "Crown", parent_id: null, count: 1 }] : [], unfiled: 1 }, folder_entries: [salt],
       list_entries: [ilse, salt], list_archived: [{ ...salt, id: "old", name: "Oren" }],
       get_entry: entry && { ...entry }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
       calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 0, bytes: 0 },
@@ -95,6 +99,11 @@ const editText = async () => (await openIlse(), fireEvent.click(button("Edit")),
 const atWidth = (width: number) => {
   window.matchMedia = ((query: string) => ({ matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 };
+const openFolder = async () => {
+  withFolders = true;
+  await universe();
+  await use(button("Crown 1"));
+};
 const screens: Record<string, () => Promise<unknown>> = {
   "the start page": async () => void render(<App />),
   "the overview": universe,
@@ -141,6 +150,11 @@ const screens: Record<string, () => Promise<unknown>> = {
   },
   "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
   "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),
+  "the folders": async () => (await openFolder()),
+  "a folder's menu": async () => (await openFolder(), fireEvent.contextMenu(button("Crown 1"))),
+  "a folder being named": async () => (await openFolder(), await use(button("New folder"))),
+  "the places to move to": async () => (await openFolder(), fireEvent.contextMenu(button("Saltmarch")), await use(screen.getByRole("menuitem", { name: "Move to folder…" }))),
+  "the folders in a drawer": async () => (atWidth(480), (withFolders = true), await universe(), await use(button("Sidebar"))),
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),
 };
 for (const [name, show] of Object.entries(screens))

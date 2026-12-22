@@ -1,17 +1,21 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X } from "lucide-react";
-import { useEffect, useRef, useState, useCallback, useLayoutEffect } from "react";
+import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
+import { useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   archiveEntry,
   beforeClose,
   type Category,
+  changes,
   createEntry,
   createType,
   deleteRelationshipType,
   type Entry,
   type EntrySummary,
   errorMessage,
+  type Filing,
   getEntry,
+  listFolders,
+  moveToFolder,
   listCategories,
   listArchived,
   listEntries,
@@ -22,11 +26,13 @@ import {
   type TimelineInfo,
   type UniverseInfo,
   type UnusedFiles,
+  undoFiling,
   unusedFiles,
 } from "./api";
 import Backups from "./Backups";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
 import Export from "./Export";
+import FolderTree, { type FolderActions } from "./Folders";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
@@ -68,13 +74,41 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
   const [filter, setFilter] = useState("");
   const [searching, setSearching] = useState(false);
+  // Types until the universe has its first folder, then the view used last, remembered per universe.
+  const VIEW = `sws.sidebar.${universe.id}`;
+  const [picked, setPicked] = useState<"folders" | "types" | null>(null);
+  const view = picked ?? (localStorage.getItem(VIEW) === "folders" ? "folders" : "types");
+  const setView = (to: "folders" | "types") => {
+    localStorage.setItem(VIEW, to);
+    setPicked(to);
+  };
+  useEffect(() => {
+    let live = true;
+    listFolders("canon")
+      .then((f) => live && setPicked((p) => p ?? (f?.folders.length && localStorage.getItem(VIEW) !== "types" ? "folders" : "types")))
+      .catch(() => live && setPicked((p) => p ?? "types"));
+    return () => {
+      live = false;
+    };
+  }, [universe.id]);
+  const folderActions = useRef<FolderActions>(null);
+  /** The entry whose row in the list by type gets the focus once it is there. */
+  const [shownByType, setShownByType] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"palette" | "shortcuts" | null>(null);
   const shortcuts = useShortcuts();
   /** What was just undone or redone, for a few seconds. */
-  const [notice, setNotice] = useState<{ text: string; at: number; undo?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; at: number; undo?: boolean; filed?: number } | null>(null);
   const say = (text: string, undo?: boolean) => setNotice({ text, at: Date.now(), undo });
   /** An offer to undo is only good while what it speaks of is the last change. */
-  const stale = () => setNotice((n) => (n?.undo ? null : n));
+  const stale = () => setNotice((n) => (n?.undo && n.filed === undefined ? null : n));
+  /** The last change to the folders (or, `undone`, its undoing), good while nothing was written since (`at`). */
+  const [filed, setFiled] = useState<{ filing: Filing; text: string; at: number; undone?: boolean } | null>(null);
+  // Followed only while something depends on it, so that writing renders nothing anew otherwise.
+  const began = useSyncExternalStore(changes.subscribe, () => (filed || notice?.filed !== undefined ? changes.began() : 0));
+  const onFiled = (filing: Filing, text: string, at: number) => {
+    setFiled({ filing, text, at });
+    setNotice({ text, at: Date.now(), undo: true, filed: at });
+  };
   const lineActions = useRef<RelationshipActions>(null);
   useEffect(() => {
     if (!notice) return;
@@ -155,7 +189,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 
   // Entry lists are cached per timeline and type; `loading` stops a list being asked for twice.
   const needle = filter.trim().toLowerCase();
-  const wanted = needle ? (categories ?? []).map((c) => c.type_id) : expanded;
+  const wanted = needle && view === "types" ? (categories ?? []).map((c) => c.type_id) : expanded;
   const loading = useRef(new Set<string>());
   const listOf = (typeId: string) => entries[`${timeline}|${typeId}`];
   useEffect(() => {
@@ -197,6 +231,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   });
   useEffect(() => stale(), [active, timeline]);
   useEffect(() => {
+    setFiled(null);
+    setNotice((n) => (n?.filed === undefined ? n : null));
+  }, [timeline]);
+  useEffect(() => {
     if (ed.status === "saving") stale();
   }, [ed.status]);
   // Closing the window waits for the waiting save (see onCloseRequest).
@@ -227,8 +265,25 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
 
   const step = useUndo();
+  /** Whether undo (1) or redo (-1) is the folders' turn: what was done with them was the last thing done. */
+  const foldersNext = (by: 1 | -1) => !!filed && filed.at === changes.began() && (by > 0) !== !!filed.undone && !ed.unsaved();
+  const undoFolders = () => {
+    if (!filed || filed.at !== changes.began()) return;
+    const { filing, text, undone } = filed;
+    setFiled(null);
+    setNotice(null);
+    const answer = undoFiling(filing);
+    const at = changes.began();
+    answer
+      .then((back) => {
+        setFiled({ filing: back, text, at, undone: !undone });
+        say(undone ? T.folders.redone(text) : T.folders.undone(text));
+      })
+      .catch(fail);
+  };
   /** Undoes (1) or redoes (-1) the last saved change to the open entry. */
   const undo = async (by: 1 | -1) => {
+    if (foldersNext(by)) return undoFolders();
     if (!entry) return;
     const id = entry.id;
     const words = by > 0 ? T.workspace.undo : T.workspace.redo;
@@ -300,6 +355,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const typeDeleted = (typeId: string) => dropPages((t) => t.id === TYPE + typeId || t.id === EDIT + typeId);
   const askNewType = () => {
     setNewType((t) => t ?? { name: "", parent: "" });
+    setView("types");
     if (slim) setDrawer(true);
   };
   const openKind = (id: string, name: string) => open({ id: KIND + id, name: id ? T.workspace.editNamed(name) : T.kinds.newKind });
@@ -324,9 +380,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setPos(pos - history.slice(0, pos).filter((x) => x.id === gone).length);
     setRevision((r) => r + 1);
   };
-  const newEntry = (typeId: string) =>
+  const newEntry = (typeId: string, folder?: string) =>
     createEntry(typeId, timeline, T.common.untitled)
-      .then((e) => {
+      .then(async (e) => {
+        // Where it can't be put, it is still made and opened.
+        if (folder) await moveToFolder([e.id], [], folder).catch(fail);
         editOnLoad.current = e.id;
         setEntries({});
         setRevision((r) => r + 1);
@@ -349,6 +407,22 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       })
       .catch(fail);
   };
+  const showByType = (id: string) =>
+    getEntry(timeline, id)
+      .then((e) => {
+        if (!e) return;
+        setView("types");
+        setFilter("");
+        setExpanded((x) => (x.includes(e.type_id) ? x : [...x, e.type_id]));
+        setShownByType(id);
+      })
+      .catch(fail);
+  useEffect(() => {
+    const row = shownByType && sidebarRef.current?.querySelector<HTMLElement>(`[data-picture="entry:${shownByType}"]`);
+    if (!row) return;
+    row.focus();
+    setShownByType(null);
+  }, [shownByType, entries, expanded, view]);
   const matches = (e: EntrySummary) => [e.name, ...e.aliases].some((n) => n.toLowerCase().includes(needle));
   const visible = (list: EntrySummary[]) => (needle ? list.filter(matches) : list);
   /** Back and forward reopen a page's tab if it was closed since. */
@@ -433,10 +507,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const reload = (change: Promise<unknown>) => void change.then(reloadEntry).catch(fail);
     const types = [...(categories ?? [])].sort((a, b) => Number(b.type_id === typeHere) - Number(a.type_id === typeHere));
     return [
+      ...(here || foldersNext(1) ? ([{ id: "undo", label: T.workspace.undoIt, icon: <Undo2 {...icon} />, run: () => void undo(1) }] as Command[]) : []),
+      ...(here || foldersNext(-1) ? ([{ id: "redo", label: T.workspace.redoIt, icon: <Redo2 {...icon} />, run: () => void undo(-1) }] as Command[]) : []),
       ...(here
         ? ([
-            { id: "undo", label: T.workspace.undoIt, icon: <Undo2 {...icon} />, run: () => void undo(1) },
-            { id: "redo", label: T.workspace.redoIt, icon: <Redo2 {...icon} />, run: () => void undo(-1) },
             ...(ed.editing
               ? [{ id: "edit", label: T.workspace.doneEditing, icon: <Check {...icon} />, run: ed.done }]
               : entry.archived
@@ -477,6 +551,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const shared = (change: Promise<unknown>) =>
       void change.then(() => (id === active ? reloadEntry() : (setEntries({}), setRevision((r) => r + 1)))).catch(fail);
     const own: MenuItem[] = [];
+    if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
+    const filing = at.filed === undefined ? [] : (folderActions.current?.entry(id, at.name, at.filed) ?? []);
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
       if (isCard) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
@@ -524,7 +600,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       );
       if (line.own) ofLine.push({ label: T.relationships.backToParent, icon: <RotateCcw size={15} aria-hidden="true" />, run: does((a) => a.inherit(line.id)) });
     }
-    if (isCard) return [own, ofLine, kind ? [{ label: T.relationships.editKind(kind.name), icon: <Waypoints size={15} aria-hidden="true" />, run: () => openKind(kind.id, kind.name) }] : []];
+    if (isCard) return [own, filing, ofLine, kind ? [{ label: T.relationships.editKind(kind.name), icon: <Waypoints size={15} aria-hidden="true" />, run: () => openKind(kind.id, kind.name) }] : []];
     return [
       own,
       [
@@ -539,6 +615,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         { label: T.workspace.allCommands, keys: shortcuts.palette, icon: <SquareChevronRight size={15} aria-hidden="true" />, run: () => setDialog("palette") },
         { label: T.workspace.search, keys: shortcuts.search, icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
         { label: T.workspace.newType, icon: <Plus size={15} aria-hidden="true" />, run: askNewType },
+        ...(at.within === "folders" ? [{ label: T.folders.newFolder, icon: <FolderPlus size={15} aria-hidden="true" />, run: () => folderActions.current?.newFolder() }] : []),
       ],
       [
         { label: theme === "dark" ? T.common.lightMode : T.common.darkMode, keys: shortcuts.theme, icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
@@ -573,10 +650,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
-      <p aria-live="polite" className={notice ? "toast" : "sr-only"}>
-        {notice && <span key={notice.at}>{notice.text}</span>}
-        {notice?.undo && (
-          <button type="button" className="ghost" onClick={() => (toPage(), void undo(1))}>
+      <p aria-live="polite" className={notice && (notice.filed ?? began) === began ? "toast" : "sr-only"}>
+        {notice && (notice.filed ?? began) === began && <span key={notice.at}>{notice.text}</span>}
+        {notice?.undo && (notice.filed ?? began) === began && (
+          <button type="button" className="ghost" onClick={() => (toPage(), notice.filed === undefined ? void undo(1) : undoFolders())}>
             <Undo2 size={14} aria-hidden="true" /> {T.workspace.undoIt}
           </button>
         )}
@@ -641,6 +718,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       <nav
         ref={sidebarRef}
         className="sidebar"
+        data-menu={view === "folders" ? "folders" : undefined}
         aria-label={T.workspace.encyclopedia}
         onKeyDown={(e) => {
           if (!drawer) return;
@@ -648,16 +726,32 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           keepFocus(e);
         }}
       >
+        <div className="views">
+          <span className="switch" role="group" aria-label={T.folders.view}>
+            {(["folders", "types"] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+                {v === "folders" ? T.folders.folders : T.folders.types}
+              </button>
+            ))}
+          </span>
+          {view === "folders" && (
+            <button type="button" className="ghost icon" aria-label={T.folders.newFolder} title={T.folders.newFolder} onClick={() => folderActions.current?.newFolder()}>
+              <FolderPlus size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {view === "types" && (<>
         <div className="side-heading with-action">
           <h2>{T.workspace.encyclopedia}</h2>
           <button ref={newTypeButton} type="button" className="ghost icon" aria-label={T.workspace.newType} title={T.workspace.newType} onClick={() => setNewType(newType ? null : { name: "", parent: "" })}>
             <Plus size={14} aria-hidden="true" />
           </button>
         </div>
-        {!!categories?.length && (
+        </>)}
+        {(view === "folders" || !!categories?.length) && (
           <input className="side-filter" aria-label={T.workspace.filter} placeholder={T.workspace.filterHow} value={filter} onChange={(e) => setFilter(e.target.value)} />
         )}
-        {newType && (
+        {view === "types" && newType && (
           <form
             className="new-type"
             onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), cancelNewType())}
@@ -685,9 +779,25 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             </div>
           </form>
         )}
-        {categories?.length === 0 && <p className="side-empty">{T.workspace.noTypes}</p>}
+        <FolderTree
+          actions={folderActions}
+          visible={view === "folders"}
+          universe={universe.id}
+          timeline={timeline}
+          revision={revision}
+          filter={filter}
+          active={active}
+          types={(categories ?? []).map((c) => ({ id: c.type_id, name: c.name }))}
+          onFiled={onFiled}
+          onError={setError}
+          onOpen={open}
+          onNewEntry={(type, folder) => void newEntry(type, folder)}
+          onShowByType={(id) => void showByType(id)}
+          onClearFilter={() => setFilter("")}
+        />
+        {view === "types" && categories?.length === 0 && <p className="side-empty">{T.workspace.noTypes}</p>}
         <ul className="tree">
-          {categories?.map((c) => {
+          {view === "types" && categories?.map((c) => {
             const isOpen = expanded.includes(c.type_id) || !!needle;
             const shown = visible(listOf(c.type_id) ?? []);
             if (needle && shown.length === 0) return null;
