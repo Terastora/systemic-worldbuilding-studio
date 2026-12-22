@@ -70,7 +70,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
         </ul>
         <p className="search-foot" role="status">
           {T.commands.count(shown.length)}
-          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.commands.choose} <kbd>Enter</kbd> {T.commands.run} <kbd>Esc</kbd> {T.commands.close}</span>
+          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.commands.choose} <kbd>{T.common.enterKey}</kbd> {T.commands.run} <kbd>{T.common.escKey}</kbd> {T.commands.close}</span>
         </p>
       </div>
     </div>

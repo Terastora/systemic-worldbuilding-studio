@@ -308,10 +308,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     document.querySelector(".tab.active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
   const toPage = () => page.current?.focus({ preventScroll: true });
-  // When what had the focus is gone with the last page (a card, a closed page, a button), the new one gets it.
+  // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
   useEffect(() => {
     if (document.activeElement === document.body && !document.querySelector("[aria-modal]")) toPage();
-  }, [active, ed.editing, tabs.length]);
+  }, [active, ed.draft, ed.editing, tabs.length, showDetails]);
+  /** The page just opened, said aloud unless the focus went there, which says it too. */
+  const [opened, setOpened] = useState("");
+  useEffect(() => setOpened(document.activeElement === page.current ? "" : T.workspace.shown(history[pos].name)), [active]);
   /** Counts pages opened from the search, which go to the page rather than back to the search button. */
   const [found, setFound] = useState(0);
   useEffect(() => {
@@ -431,7 +434,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
       <p aria-live="polite" className={notice ? "toast" : "sr-only"}>{notice && <span key={notice.at}>{notice.text}</span>}</p>
-      <p aria-live="polite" className="sr-only">{T.workspace.shown(history[pos].name)}</p>
+      <p aria-live="polite" className="sr-only">{opened}</p>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
@@ -617,6 +620,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onRestore={(id) => restoreEntry(id).then(() => {
                 setEntries({});
                 setRevision((r) => r + 1);
+                toPage();
               }).catch(fail)}
             />
           ) : entry === null ? (
@@ -721,11 +725,10 @@ function Overview({
                     className="card-button"
                     data-picture={TYPE + c.type_id}
                     data-name={c.name}
-                    aria-label={T.workspace.cardOf(c.name, c.count)}
                     onClick={() => onOpen(c)}
                   >
                     <Terrain owner={TYPE + c.type_id} seed={c.type_id} zoom={110} />
-                    <span className="stat">{c.count}</span>
+                    <span className="stat">{c.count}</span>{" "}
                     <span className="muted">{c.name}</span>
                   </button>
                 </li>

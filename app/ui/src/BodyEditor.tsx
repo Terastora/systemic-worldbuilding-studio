@@ -103,7 +103,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   const picked = useRef(new Map<string, LinkTarget>());
   const find = (id: string) => links.find((l) => l.id === id) ?? picked.current.get(id);
   const [finding, setFinding] = useState<Finding | null>(null);
-  const [link, setLink] = useState<{ href: string; pos: number; rect: Rect } | null>(null);
+  const [link, setLink] = useState<{ href: string; pos: number; rect: Rect; byKey: boolean } | null>(null);
   const keys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   /** Where Esc closed the finder; it stays closed for that `[[`. */
   const dismissed = useRef<number | null>(null);
@@ -186,7 +186,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   const startLink = () => {
     const { from, to, empty } = editor.state.selection;
     const inside = empty && editor.isActive("link") && editor.view.domAtPos(from).node.parentElement?.closest("[data-href]");
-    if (inside) return activate(inside, false);
+    if (inside) return activate(inside, false, true);
     setLink(null);
     setFinding({ from, to, query: editor.state.doc.textBetween(from, to, " ").trim(), rect: editor.view.coordsAtPos(from), typed: null });
   };
@@ -212,13 +212,13 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     setFinding(null);
     if (!finding?.typed) editor.commands.focus();
   };
-  const activate = (el: Element, follow: boolean) => {
+  const activate = (el: Element, follow: boolean, byKey = false) => {
     const href = el.getAttribute("data-href") ?? "";
     const id = entityId(href);
     const target = id ? find(id) : undefined;
     if (follow) {
       if (target) onOpen({ id: target.id, name: nameOf(target) });
-    } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect() });
+    } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect(), byKey });
   };
   const linkTarget = link && (entityId(link.href) ? find(entityId(link.href)!) : undefined);
 
@@ -249,9 +249,9 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       {link && (
         <Popup
           rect={link.rect}
-          onClose={() => {
+          onClose={(esc) => {
             setLink(null);
-            editor.view.focus();
+            if (esc) editor.view.focus();
           }}
           className="link-popup"
         >
@@ -268,7 +268,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           <button
             type="button"
             className="ghost"
-            autoFocus={!linkTarget}
+            autoFocus={!linkTarget && link.byKey} // a click may be there to edit the link's text
             onClick={() => {
               setLink(null);
               editor.chain().focus().setTextSelection(link.pos).extendMarkRange("link", { href: link.href }).unsetMark("link").run();
@@ -434,12 +434,12 @@ function SizeGrid({ rect, onPick, onClose }: { rect: Rect; onPick: (columns: num
 }
 
 /** A small panel beside the text; it closes when the page scrolls under it. */
-function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: () => void; className: string; children: ReactNode }) {
+function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: (esc: boolean) => void; className: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    const scrolled = (e: Event) => !ref.current?.contains(e.target as globalThis.Node) && close.current();
+    const scrolled = (e: Event) => !ref.current?.contains(e.target as globalThis.Node) && close.current(false);
     window.addEventListener("scroll", scrolled, true);
     return () => window.removeEventListener("scroll", scrolled, true);
   }, []);
@@ -449,7 +449,7 @@ function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: ()
       ref={ref}
       className={`popup ${className}`}
       style={{ left: Math.max(8, Math.min(rect.left, window.innerWidth - 350)), ...(below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }) }}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onKeyDown={(e) => e.key === "Escape" && onClose(true)}
     >
       {children}
     </div>

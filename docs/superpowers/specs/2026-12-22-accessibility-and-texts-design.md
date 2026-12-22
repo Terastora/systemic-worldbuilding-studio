@@ -5,14 +5,15 @@
 ## Keyboard
 Everything a mouse can do has a way by keyboard. What was missing:
 
-- "Skip to the page", the first thing Tab reaches in a universe, goes past the sidebar.
+- "Skip to the page", before the top bar and the sidebar, goes past both. Opening a universe starts in the page already.
 - When a page replaces the one the author was in (a card opened, a tab closed, editing ended), the focus moves to the new page instead of being lost. Opening from the sidebar leaves it in the sidebar.
-- Every dialog takes the focus, keeps it, closes with Esc and gives it back. Deleting an entry and reviewing a type's changes didn't.
+- Every dialog takes the focus, keeps it, closes with Esc and gives it back. The question before deleting an entry didn't. The review of a type's changes is a part of its page: it does the same but doesn't hold the focus.
 - Home and End work in the right-click menu. Esc in a link's popup returns to the text.
 
 ## Screen readers
 - The open pages are a list with the current one marked. They were marked up as tabs, which can't hold close buttons and promise arrow keys.
 - The current entry in the sidebar and the chosen field in the type editor are marked, not only coloured.
+- Links in an article are underlined, not only coloured, and buttons are read out with the words they show.
 - A page is announced when it opens. A box with a problem says so and reads its message; required fields say they are.
 - The headings in the sidebar and details panel are real headings.
 

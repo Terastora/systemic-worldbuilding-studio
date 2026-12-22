@@ -71,7 +71,7 @@ Editable built-in templates for the brief's 26 categories; civilisation, polity,
 
 ### M5: Maps and geographical organisation *(Essential; historical map states Recommended)*
 Map documents with imported images (local tiling of large images); markers/lines/regions bound to entities; user-defined layers; hierarchical drill-down; historical map states via valid time; alternate-timeline borders.
-**Acceptance:** a map feature without an entity cannot be saved; deleting an entity with map features is handled by the reference rules; 20k-pixel image tiles and pans smoothly on all three OS; time slider shows the correct territorial owner per the as-of semantics.
+**Acceptance:** a map feature without an entity cannot be saved; deleting an entity with map features is handled by the reference rules; 20k-pixel image tiles and pans smoothly on Windows and Linux (macOS best-effort per D12); time slider shows the correct territorial owner per the as-of semantics.
 
 ### M6: Narrative Studio and import → R1 Worldbuilding 1.0 *(Essential)*
 Manuscripts/chapters/scenes and other document kinds; entity mentions and dated references; contextual side panel; continuity hints (e.g. a character mentioned at a date outside their lifespan); document revision history; export (Markdown, HTML; PDF via print); import pipeline (Markdown/Obsidian vault, CSV, JSON) with preview, duplicate detection and approval; optional chronicle report from authored events. **R1 release:** packaging, signing per decision D11, user documentation, backup verification, security review of import paths.

@@ -77,6 +77,7 @@ const use = async (b: HTMLElement) => {
   await settle();
 };
 
+const editText = async () => (await openIlse(), fireEvent.click(button("Edit")), fireEvent.click(button("Visual"))); // an entry may still be in Markdown from an earlier test
 const screens: Record<string, () => Promise<unknown>> = {
   "the start page": async () => void render(<App />),
   "the overview": universe,
@@ -92,7 +93,16 @@ const screens: Record<string, () => Promise<unknown>> = {
     fireEvent.blur(screen.getByLabelText("Name"));
   },
   "an entry as Markdown": async () => (await openIlse(), fireEvent.click(button("Edit")), fireEvent.click(button("Markdown"))),
-  "the history": async () => (await openIlse(), fireEvent.click(button("History"))),
+  "the history": async () => (await openIlse(), fireEvent.click(button("History")), await screen.findByRole("dialog", { name: /^History/ })),
+  "the question before deleting": async () => {
+    ilse.archived = true;
+    await openIlse().finally(() => (ilse.archived = false));
+    fireEvent.click(button("Delete permanently"));
+    screen.getByRole("dialog");
+  },
+  "a link's popup": async () => (await editText(), fireEvent.click(document.querySelector(".doc [data-href]")!), screen.getByRole("button", { name: "Unlink" })),
+  "the link finder": async () => (await editText(), fireEvent.click(button("Link")), screen.getByLabelText("Link to")),
+  "the table size": async () => (await editText(), fireEvent.click(within(screen.getByRole("group", { name: "Formatting" })).getByRole("button", { name: "Table" })), screen.getByRole("group", { name: "Table size" })),
   "the search": async () => (await universe(), keys("F"), await settle(), fireEvent.change(screen.getByRole("combobox", { name: "Search everything" }), { target: { value: "salt" } }), await waitFor(() => screen.getByRole("option", { name: /Saltmarch/ }))),
   "the command list": async () => (await universe(), keys("P")),
   "the shortcuts": async () => (await universe(), keys("P"), fireEvent.click(screen.getByRole("option", { name: "Keyboard shortcuts" })), await settle()),
@@ -118,6 +128,42 @@ test("the_page_gets_the_focus_when_what_had_it_is_gone", async () => {
   expect(document.activeElement).toBe(page());
   await use(button("Close People"));
   expect(document.activeElement).toBe(page());
+});
+
+test("the_focus_is_not_lost_between_entries_or_with_a_used_button", async () => {
+  await openIlse();
+  await use(screen.getAllByRole("button", { name: "Saltmarch" }).at(-1)!); // under Linked from
+  expect(page().getAttribute("aria-label")).toBe("Saltmarch");
+  expect(document.activeElement).toBe(page());
+  await use(button("Edit"));
+  await use(button("Remove alias Owl"));
+  expect(document.activeElement).toBe(screen.getByLabelText("Add alias"));
+  await use(button("Remove Saltmarch"));
+  expect(document.activeElement).toBe(screen.getByLabelText("friends"));
+  await use(button("Done"));
+  salt.archived = true;
+  try {
+    await use(button("Archive"));
+    expect(button("Delete permanently")).toBeTruthy();
+    expect(document.activeElement).toBe(page());
+  } finally {
+    salt.archived = false;
+  }
+});
+
+test("a_link_popup_takes_no_focus_from_someone_typing", async () => {
+  ilse.body_md += "\n\nAlso [the site](https://example.org).";
+  await editText();
+  screen.getByLabelText("Name").focus();
+  const before = document.activeElement;
+  fireEvent.click([...document.querySelectorAll(".doc [data-href]")].at(-1)!);
+  expect(button("Unlink")).toBeTruthy();
+  expect(document.activeElement).toBe(before);
+  const name = screen.getByLabelText<HTMLInputElement>("Name");
+  name.focus();
+  fireEvent.scroll(page());
+  expect(screen.queryByRole("button", { name: "Unlink" })).toBeNull();
+  expect(document.activeElement).toBe(name);
 });
 
 test("opening_from_the_sidebar_keeps_the_focus_there_and_says_what_opened", async () => {

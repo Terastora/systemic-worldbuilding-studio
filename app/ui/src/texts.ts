@@ -31,6 +31,8 @@ export const T = {
     lightMode: "Light mode",
     darkMode: "Dark mode",
     loading: "Loading…",
+    enterKey: "Enter",
+    escKey: "Esc",
     /** What a new entry is called until its author names it. */
     untitled: "Untitled entry",
     count: entries,
@@ -222,7 +224,6 @@ export const T = {
     noKinds: "No entity types yet",
     noKindsHow: "Types are the kinds of things your world has: characters, places, factions, or whatever it needs. Defining types and writing entries comes next.",
     total: (n: number, types: number) => `${entries(n)} across ${count(types, "type", "types")}.`,
-    cardOf: (type: string, n: number) => `${n} ${type}`,
     created: (date: string, version: number) => `Created ${date} · Format version ${version} ·`,
     unused: (n: number, bytes: number) => ` · ${count(n, "unused file", "unused files")} (${(bytes / 1e6).toFixed(1)} MB) in its assets folder`,
     noEntries: "No entries of this type in this timeline yet.",

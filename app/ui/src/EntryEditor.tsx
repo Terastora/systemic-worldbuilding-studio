@@ -396,6 +396,7 @@ export function EntryArticle({
 
 function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alias; items: string[]; onChange: (v: string[]) => void; editing: boolean }) {
   const [text, setText] = useState("");
+  const adding = useRef<HTMLInputElement>(null);
   if (!editing && items.length === 0) return null;
   return (
     <div className="chips">
@@ -403,7 +404,7 @@ function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alia
         <span key={a} className="chip">
           {a}
           {editing && (
-            <button type="button" className="chip-remove" aria-label={words.remove(a)} onClick={() => onChange(items.filter((x) => x !== a))}>
+            <button type="button" className="chip-remove" aria-label={words.remove(a)} onClick={() => (onChange(items.filter((x) => x !== a)), adding.current?.focus())}>
               <X size={11} aria-hidden="true" />
             </button>
           )}
@@ -411,6 +412,7 @@ function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alia
       ))}
       {editing && (
         <input
+          ref={adding}
           aria-label={words.add}
           placeholder={words.ask}
           value={text}
@@ -513,7 +515,7 @@ function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Ed
           {ids.map((t) => (
             <span key={t} className="chip">
               {names.get(t) ?? t}
-              <button type="button" className="chip-remove" aria-label={T.entry.remove(names.get(t) ?? t)} onClick={() => set(ids.filter((x) => x !== t))}>
+              <button type="button" className="chip-remove" aria-label={T.entry.remove(names.get(t) ?? t)} onClick={() => (set(ids.filter((x) => x !== t)), document.getElementById(id)?.focus())}>
                 <X size={11} aria-hidden="true" />
               </button>
             </span>

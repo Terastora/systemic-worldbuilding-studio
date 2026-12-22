@@ -261,7 +261,7 @@ export default function Search({
               : results.more
                 ? T.search.first(hits.length)
                 : T.search.count(hits.length))}
-          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.search.choose} <kbd>Enter</kbd> {T.search.open} <kbd>Esc</kbd> {T.search.close}</span>
+          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.search.choose} <kbd>{T.common.enterKey}</kbd> {T.search.open} <kbd>{T.common.escKey}</kbd> {T.search.close}</span>
         </p>
       </div>
     </div>

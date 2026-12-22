@@ -101,6 +101,10 @@ select,
 textarea {
   border-color: var(--edge);
 }
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 button {
   cursor: pointer;
   display: inline-flex;
@@ -1958,6 +1962,14 @@ button.primary.danger {
 }
 /* Windows' high-contrast themes drop backgrounds and shadows: what is chosen, and where a panel ends, need lines. */
 @media (forced-colors: active) {
+  input:focus,
+  textarea:focus {
+    outline: 2px solid Highlight !important;
+  }
+  .workspace > .backdrop,
+  .start > .backdrop {
+    display: none;
+  }
   [aria-current]:not([aria-current="false"]),
   [aria-selected="true"],
   [aria-pressed="true"],
