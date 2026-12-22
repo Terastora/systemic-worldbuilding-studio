@@ -2870,6 +2870,10 @@ button.primary.danger {
   background: var(--panel);
   box-shadow: var(--shadow);
 }
+/* The right-click menu is in the top bar and must cover the drawer. */
+.slim.drawer .topbar {
+  z-index: 9;
+}
 .scrim-drawer {
   position: fixed;
   z-index: 7;
