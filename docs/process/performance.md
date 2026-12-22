@@ -8,6 +8,9 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 |---|--:|--:|--:|
 | Open, with the sidebar | 2 s | 1 s | 80 to 115 ms |
 | An entry's page | 50 ms | 20 ms | 1 to 3 ms |
+| An entry's relationships | 50 ms | 10 ms | 1 to 3 ms (2026-12-23) |
+| A thousand relationships of one entry | 50 ms | 50 ms | 13 to 37 ms (2026-12-23) |
+| The kinds of relationship, with how often each is used | none | 100 ms | 27 to 44 ms (2026-12-23) |
 | The entries of a type | 50 ms | 40 ms | 3 to 4 ms |
 | Search: one entry | 100 ms | 50 ms | 2 to 4 ms |
 | Search: a type only | 100 ms | 30 ms | 3 to 5 ms |

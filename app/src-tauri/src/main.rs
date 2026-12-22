@@ -12,8 +12,8 @@ use std::time::Duration;
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
     EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, HistoryInfo, LinkTarget, PastEntry,
-    Picture, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo,
-    UniverseInfo, UniverseSummary, UnusedFiles,
+    Picture, Related, RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery,
+    SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -239,8 +239,88 @@ fn find_entries(
     state: State<'_, AppState>,
     timeline: String,
     text: String,
+    types: Option<Vec<String>>,
 ) -> Result<Vec<LinkTarget>, CoreError> {
-    session(&state).with_current(|u| u.find_entries(&timeline, &text))
+    session(&state)
+        .with_current(|u| u.find_entries(&timeline, &text, types.as_deref().unwrap_or_default()))
+}
+
+// Kinds of relationship and relationships (#21).
+
+#[tauri::command(async)]
+fn relationship_types(state: State<'_, AppState>) -> Result<Vec<RelationshipType>, CoreError> {
+    session(&state).with_current(|u| u.relationship_types())
+}
+
+#[tauri::command(async)]
+fn save_relationship_type(
+    state: State<'_, AppState>,
+    kind: RelationshipType,
+) -> Result<RelationshipType, CoreError> {
+    session(&state).with_current(|u| u.save_relationship_type(&kind))
+}
+
+#[tauri::command(async)]
+fn preview_relationship_type(
+    state: State<'_, AppState>,
+    kind: RelationshipType,
+) -> Result<Vec<ChangeOp>, CoreError> {
+    session(&state).with_current(|u| u.preview_relationship_type(&kind))
+}
+
+#[tauri::command(async)]
+fn delete_relationship_type(state: State<'_, AppState>, id: String) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.delete_relationship_type(&id))
+}
+
+#[tauri::command(async)]
+fn relationships(
+    state: State<'_, AppState>,
+    timeline: String,
+    entry: String,
+) -> Result<Vec<Related>, CoreError> {
+    session(&state).with_current(|u| u.relationships(&timeline, &entry))
+}
+
+#[tauri::command(async)]
+fn add_relationship(
+    state: State<'_, AppState>,
+    timeline: String,
+    entry: String,
+    kind: String,
+    inverse: bool,
+    other: String,
+) -> Result<Related, CoreError> {
+    session(&state).with_current(|u| u.add_relationship(&timeline, &entry, &kind, inverse, &other))
+}
+
+#[tauri::command(async)]
+fn update_relationship(
+    state: State<'_, AppState>,
+    timeline: String,
+    entry: String,
+    id: String,
+    patch: RelationshipPatch,
+) -> Result<Related, CoreError> {
+    session(&state).with_current(|u| u.update_relationship(&timeline, &entry, &id, &patch))
+}
+
+#[tauri::command(async)]
+fn remove_relationship(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.remove_relationship(&timeline, &id))
+}
+
+#[tauri::command(async)]
+fn inherit_relationship(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.inherit_relationship(&timeline, &id))
 }
 
 #[tauri::command(async)]
@@ -558,6 +638,15 @@ fn main() {
             delete_entry,
             list_link_targets,
             find_entries,
+            relationship_types,
+            save_relationship_type,
+            preview_relationship_type,
+            delete_relationship_type,
+            relationships,
+            add_relationship,
+            update_relationship,
+            remove_relationship,
+            inherit_relationship,
             search,
             list_tags,
             entry_history,

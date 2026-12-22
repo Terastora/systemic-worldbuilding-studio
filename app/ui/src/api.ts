@@ -20,6 +20,9 @@ import type { EntrySummary } from "./bindings/EntrySummary";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
 import type { PastEntry } from "./bindings/PastEntry";
+import type { Related } from "./bindings/Related";
+import type { RelationshipPatch } from "./bindings/RelationshipPatch";
+import type { RelationshipType } from "./bindings/RelationshipType";
 import type { Revision } from "./bindings/Revision";
 import type { SearchHit } from "./bindings/SearchHit";
 import type { SearchQuery } from "./bindings/SearchQuery";
@@ -31,7 +34,7 @@ import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -80,13 +83,31 @@ export const listArchived = (timeline: string, typeId: string) =>
 export const deleteEntry = (id: string) => invoke<DeleteOutcome>("delete_entry", { id });
 export const listLinkTargets = (timeline: string, typeId: string | null) =>
   invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
-/** Entries to link to, by name or alias (#20). */
-export const findEntries = (timeline: string, text: string) => invoke<LinkTarget[]>("find_entries", { timeline, text });
+/** Entries to link to, by name or alias (#20); with `types`, only of those types and their child types. */
+export const findEntries = (timeline: string, text: string, types: string[] = []) =>
+  invoke<LinkTarget[]>("find_entries", { timeline, text, types });
 /** Search (#11): every word must be found, and every filter given must hold. */
 export const search = (timeline: string, query: SearchQuery) => invoke<SearchResults>("search", { timeline, query });
 export const listTags = () => invoke<string[]>("list_tags");
 export const calendarYearDays = () => invoke<number>("calendar_year_days");
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
+
+// Kinds of relationship (#21): shared by all timelines. An empty id saves a new one.
+export const relationshipTypes = () => invoke<RelationshipType[]>("relationship_types");
+export const saveRelationshipType = (kind: RelationshipType) => invoke<RelationshipType>("save_relationship_type", { kind });
+/** What would be pointed out if it were saved; refuses what saving would refuse. */
+export const previewRelationshipType = (kind: RelationshipType) => invoke<ChangeOp[]>("preview_relationship_type", { kind });
+export const deleteRelationshipType = (id: string) => invoke<void>("delete_relationship_type", { id });
+// Relationships as they read from one entry's page. Changes go to one timeline.
+export const relationships = (timeline: string, entry: string) => invoke<Related[]>("relationships", { timeline, entry });
+/** `inverse`: the other entry is the source ("ruled by"). */
+export const addRelationship = (timeline: string, entry: string, kind: string, inverse: boolean, other: string) =>
+  invoke<Related>("add_relationship", { timeline, entry, kind, inverse, other });
+export const updateRelationship = (timeline: string, entry: string, id: string, patch: RelationshipPatch) =>
+  invoke<Related>("update_relationship", { timeline, entry, id, patch });
+export const removeRelationship = (timeline: string, id: string) => invoke<void>("remove_relationship", { timeline, id });
+/** Back to the parent timeline's version; also brings back one that was removed here. */
+export const inheritRelationship = (timeline: string, id: string) => invoke<void>("inherit_relationship", { timeline, id });
 
 // Pictures (#24), by owner; see pictures.tsx.
 export const listPictures = () => invoke<Record<string, string>>("list_pictures");

@@ -144,6 +144,28 @@ fn opening(bench: &mut Bench, dir: &Path) {
                 .count()
         });
     }
+    for (what, limit, timeline, entry) in [
+        ("an entry's relationships", 10.0, "canon", 42),
+        (
+            "an entry's relationships, alternate timeline",
+            10.0,
+            "alt",
+            42,
+        ),
+        (
+            "a thousand relationships of one entry, alternate timeline",
+            50.0,
+            "alt",
+            0,
+        ),
+    ] {
+        bench.time(what, limit, RUNS, || {
+            u.relationships(timeline, &entry_id(entry)).unwrap().len()
+        });
+    }
+    bench.time("the kinds of relationship", 100.0, RUNS, || {
+        u.relationship_types().unwrap().len()
+    });
     bench.time("the entries of a type", 40.0, RUNS, || {
         u.entries("canon", &type_id(3)).unwrap().len()
     });

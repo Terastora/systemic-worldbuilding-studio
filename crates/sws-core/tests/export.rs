@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sws_core::{CoreError, Picture, Universe, backup, export, import, restore};
+use sws_core::{CoreError, Picture, Related, Universe, backup, export, import, restore};
 
 fn picture() -> Picture {
     let mut out = std::io::Cursor::new(Vec::new());
@@ -44,10 +44,12 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
         UPDATE entity_version SET attributes =
           '{{"z": 1.10, "a": 12345678901234567890123,  "e": [1e3, null, "\u00e9"]}}', exists_from_lo = -7,
           exists_from_hi = 9007199254740993, body_md = '[x](swu://entity/{ash})' WHERE entity_id = '{salt}';
-        INSERT INTO relationship_type(id, key, forward_label, inverse_label) VALUES ('rt', 'near', 'near', 'near');
-        INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id, strength, source_ref)
-          VALUES ('l1', 'canon', 'rt', '{salt}', '{ash}', 0.1, 'a "book"'),
-                 ('l2', 'alt', 'rt', '{ash}', '{salt}', 2.0, NULL);
+        INSERT INTO relationship_type(id, key, forward_label, inverse_label, name, wording, max_sources)
+          VALUES ('rt', 'near', 'near', 'near', 'Nearness', '{{"forward_past": "was  near"}}', 2);
+        INSERT INTO relationship(lineage_id, timeline_id, type_id, source_id, target_id, strength, source_ref, status, notes)
+          VALUES ('l1', 'canon', 'rt', '{salt}', '{ash}', 0.1, 'a "book"', 'secret', 'a
+note'),
+                 ('l2', 'alt', 'rt', '{ash}', '{salt}', 2.0, NULL, '', '');
         INSERT INTO assertion(lineage_id, timeline_id, entity_id, field_key, value, perspective_id)
           VALUES ('a1', 'canon', '{salt}', 'people', '4000.0', '{ash}');
         INSERT INTO reference VALUES ('entity_version', '1', '{ash}', 'body_link', '');
@@ -112,7 +114,7 @@ fn an_export_read_into_an_empty_universe_exports_the_same_again() {
         assert_eq!(text.contains("\"revisions\""), history);
         let u = Universe::open(Path::new(&made.path)).unwrap();
         assert!(u.picture_file("universe").unwrap().is_file());
-        assert_eq!(u.find_entries("canon", "zout").unwrap().len(), 1);
+        assert_eq!(u.find_entries("canon", "zout", &[]).unwrap().len(), 1);
         assert!(!made.path.contains("partial"));
     }
     assert_eq!(std::fs::read_dir(dir.join("exports")).unwrap().count(), 2);
@@ -170,6 +172,92 @@ fn every_table_and_column_is_in_the_export_and_the_published_schema_describes_it
     assert_eq!(exported, stored);
 }
 
+/// The fixture is a real export from before format 2, with its history.
+#[test]
+fn an_export_from_before_format_2_still_loads_with_defaults() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-1");
+    let text = json(&old);
+    assert!(text.contains("\"format_version\": 1"));
+    let tmp = tempfile::tempdir().unwrap();
+    let info = import(&old, tmp.path()).unwrap();
+    let dir = Path::new(&info.path);
+    assert_eq!(
+        sws_core::validate(dir).unwrap().damage,
+        Vec::<String>::new()
+    );
+    let u = Universe::open(dir).unwrap();
+    let kind = u.relationship_types().unwrap().remove(0);
+    assert_eq!(
+        (kind.name.as_str(), kind.forward_label.as_str()),
+        ("taught", "taught")
+    );
+    assert_eq!(
+        (kind.wording, kind.max_sources, kind.max_targets),
+        Default::default()
+    );
+    assert_eq!((kind.fields.len(), kind.acyclic, kind.used), (1, true, 1));
+    let tove = u.find_entries("canon", "tove", &[]).unwrap()[0].id.clone();
+    let r = u.relationships("canon", &tove).unwrap().remove(0);
+    assert_eq!(
+        (r.phrase.as_str(), r.other.name.as_str()),
+        ("learned from", "Ida")
+    );
+    assert_eq!(
+        (r.status.as_str(), r.notes.as_str(), r.source.as_str()),
+        ("", "", "A letter")
+    );
+    assert_eq!(
+        (r.from.as_str(), r.from_lo, r.from_hi),
+        ("between year 2 and year 3", Some(730), Some(1095))
+    );
+    // Written again it is format 2 with everything it had, the old history as it was.
+    let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
+    let before: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(again["format_version"], 2);
+    for (list, rows) in before.as_object().unwrap() {
+        let Some(rows) = rows.as_array() else {
+            continue;
+        };
+        for (n, row) in rows.iter().enumerate() {
+            for (column, value) in row.as_object().unwrap() {
+                assert_eq!(&again[list][n][column], value, "{list} {n} {column}");
+            }
+        }
+        assert_eq!(again[list].as_array().unwrap().len(), rows.len(), "{list}");
+    }
+    // Its old log rows, without status and notes, can still be undone to.
+    let conn = Connection::open(dir.join("universe.sqlite")).unwrap();
+    conn.execute(
+        "UPDATE revision SET changed_at = '2026-12-01T00:00:00.000Z'",
+        [],
+    )
+    .unwrap();
+    let was = u.entry_history("canon", &tove).unwrap()[0].seq;
+    u.remove_relationship("canon", &r.id).unwrap();
+    assert!(u.relationships("canon", &tove).unwrap().is_empty());
+    u.restore_revision("canon", &tove, was, true).unwrap();
+    let back = u.relationships("canon", &tove).unwrap().remove(0);
+    let json = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    assert_eq!(json(&back.metadata), json(&r.metadata));
+    assert_eq!(
+        back,
+        Related {
+            metadata: back.metadata.clone(),
+            ..r
+        }
+    );
+    let gone = conn.query_row(
+        "SELECT tombstone FROM relationship WHERE timeline_id = 'alt'",
+        [],
+        |r| r.get::<_, i64>(0),
+    );
+    assert_eq!(
+        gone.unwrap(),
+        1,
+        "the branch still says that it isn't there"
+    );
+}
+
 #[test]
 fn a_restored_backup_exports_exactly_like_the_original() {
     let (_tmp, dir) = universe();
@@ -213,7 +301,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     };
     refuse(&good[..good.len() / 2], "can't be read");
     refuse(
-        &good.replace("\"format_version\": 1", "\"format_version\": 2"),
+        &good.replace("\"format_version\": 2", "\"format_version\": 3"),
         "newer version",
     );
     refuse(
@@ -265,7 +353,7 @@ fn a_picture_record_that_leads_elsewhere_is_never_followed() {
 fn what_the_author_took_away_only_leaves_with_the_history() {
     let (_tmp, dir) = universe();
     let u = Universe::open(&dir).unwrap();
-    let id = u.find_entries("canon", "zout").unwrap()[0].id.clone();
+    let id = u.find_entries("canon", "zout", &[]).unwrap()[0].id.clone();
     let owner = format!("entry:{id}");
     let mut other = std::io::Cursor::new(Vec::new());
     image::RgbImage::new(3, 3)

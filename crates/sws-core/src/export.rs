@@ -22,7 +22,7 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
@@ -71,6 +71,7 @@ const JSON: &[&str] = &[
     "allowed_source_types",
     "allowed_target_types",
     "metadata_schema_json",
+    "wording",
     "attributes",
     "dates_meta",
     "metadata",
@@ -233,7 +234,7 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
                 // The history of the universe itself, not of this import.
                 tx.execute("DELETE FROM revision", [])?;
             }
-            insert(&tx, table, rows.get())?;
+            insert(&tx, table, rows.get(), version)?;
         }
         tx.commit()
             .map_err(|_| refused("a record refers to one that isn't there"))?;
@@ -380,7 +381,17 @@ fn value(column: &str, stored: ValueRef) -> Option<String> {
     })
 }
 
-fn insert(conn: &Connection, table: &str, rows: &str) -> Result<(), CoreError> {
+/// What a column that came with format 2 holds for a record from format 1, as migration 0006 fills it in.
+fn before_format_2(table: &str, column: &str) -> Option<Value> {
+    Some(match (table, column) {
+        ("relationship", "status" | "notes") => Value::Text(String::new()),
+        ("relationship_type", "wording") => Value::Text("{}".into()),
+        ("relationship_type", "max_sources" | "max_targets") => Value::Null,
+        _ => return None,
+    })
+}
+
+fn insert(conn: &Connection, table: &str, rows: &str, version: u32) -> Result<(), CoreError> {
     let columns: Vec<String> = conn
         .prepare(&format!("SELECT * FROM {table}"))?
         .column_names()
@@ -393,7 +404,17 @@ fn insert(conn: &Connection, table: &str, rows: &str) -> Result<(), CoreError> {
     ))?;
     for mut row in parse::<Vec<BTreeMap<String, &RawValue>>>(rows)? {
         let mut values = vec![];
+        if version < 2 && table == "relationship_type" {
+            let label = row.get("forward_label").copied();
+            row.extend(label.map(|label| ("name".to_string(), label)));
+        }
         for column in &columns {
+            if version < 2
+                && let Some(value) = before_format_2(table, column)
+            {
+                values.push(value);
+                continue;
+            }
             let raw = row
                 .remove(column)
                 .ok_or_else(|| refused(format!("a {table} has no '{column}'")))?;

@@ -318,9 +318,10 @@ impl Universe {
                    SELECT id, key, name, parent_type_id, schema_json, schema_version, builtin FROM tpl.entity_type;
                  INSERT INTO relationship_type(id, key, forward_label, inverse_label, directed, acyclic,
                      source_must_exist, target_must_exist, allowed_source_types, allowed_target_types,
-                     metadata_schema_json)
+                     metadata_schema_json, name, wording, max_sources, max_targets)
                    SELECT id, key, forward_label, inverse_label, directed, acyclic, source_must_exist,
-                     target_must_exist, allowed_source_types, allowed_target_types, metadata_schema_json
+                     target_must_exist, allowed_source_types, allowed_target_types, metadata_schema_json,
+                     name, wording, max_sources, max_targets
                    FROM tpl.relationship_type;",
             )?;
             tx.commit()?;

@@ -30,7 +30,8 @@ The author says how entries belong together ("Edda ruled Orrenmark, year 1077 to
 ## Storage: migration 0006
 - `relationship_type`: `name` (filled from the forward label), `wording` (JSON, `{}`), `max_sources`, `max_targets` (NULL = any number).
 - `relationship`: `status` and `notes` (text, empty).
-- The six triggers are made anew with these columns. Two indexes on `revision` by `state ->> 'source_id'` and `'target_id'`, for relationship rows only, so that a page's history finds removed ones.
+- The six triggers are made anew with these columns. Two indexes on `revision` by `state ->> 'source_id'` and `'target_id'`, for relationship rows only, so that a page's history finds removed ones. One more on `relationship(type_id, lineage_id)`: without it, counting how often a kind is used, following a kind for circles and deleting a kind read the whole table.
+- The names are filled in while the triggers are off: an upgrade isn't a change by the author.
 - `wording`: `{"forward_past": "ruled", "inverse_past": "was ruled by", "by_field": {"field": "<field id>", "words": {"f": {"forward": "mother of", "inverse": "daughter of"}}}}`.
 - **Export format 2:** the new columns, the published schema and `copy_structure`. `insert` (`export.rs:383`) refuses a missing column, so a format 1 file is read with the defaults filled in; otherwise every existing export would stop loading. The seven worlds are exported again.
 
@@ -49,15 +50,17 @@ pub fn inherit_relationship(&self, timeline: &str, id: &str) -> Result<()>   // 
 ```
 - `id` is the `lineage_id`. `Related` is seen from `entry`: `id`, `kind`, `inverse`, `phrase`, the other entry (id, name, type, archived), `from` and `to` as typed, their bounds (null = open), strength, status, canon status, source, notes, metadata, who claims it, `own_version`, `removed`, and `problems`.
 - `RelationshipPatch`: optional `from`, `to` (text; the core alone turns it into days), strength, status, canon status, source, notes, metadata. Kind and entries don't change: remove and add instead.
+- `problems` have a key each: `type`, `limit`, `from`, `to`, `dates` (start after end, or outside a life) or `metadata.<field key>`.
 - `find_entries` gets an optional list of types, child types included, for choosing who.
 
 ## Rules
 - **Refused:** an entry of a type that isn't allowed (an empty list allows all; child types count); an entry that isn't in the timeline; a circle in a kind that forbids them.
-- **Circles:** after the write and before the commit, the core walks from the target along that kind, in this timeline and every timeline below it, because a change in Canon can close a circle in a branch. If it arrives at the source, everything is rolled back and the message names the way round. Dates and canon status don't matter: ancestors at different times are still ancestors. Claims are left out. An entry linked to itself is a circle of one. `inherit_relationship` and undo run the same check. A circle that came with an import stays editable and removable. Switching the rule on for a kind that has a circle is refused, naming it.
+- **Circles:** after the write and before the commit, the core walks from the target along that kind, in this timeline and every timeline below it, because a change in Canon can close a circle in a branch. If it arrives at the source, everything is rolled back and the message names the way round. Dates and canon status don't matter: ancestors at different times are still ancestors. Claims are left out. An entry linked to itself is a circle of one. `inherit_relationship` and undo run the same check. A circle that came with an import stays editable and removable: only what the write newly shows, in this timeline or below, is checked. Switching the rule on for a kind that has a circle is refused, naming it.
 - **Pointed out, but saved:** more than allowed at one moment (compared over the time each certainly lasted, so a reign that starts on the day another ends is fine; claims left out); outside the life of an entry that must exist (an open end isn't compared, KI-010); a date that can't be read; a start after the end; a kind's own field with a wrong value; a type no longer allowed. These are worked out on reading, so nothing goes stale, and shown in reading too.
-- **Direction:** `directed = 0` means the same from both sides: one wording, one list of types, never together with "no circles". One from an entry to itself is listed once.
+- **Direction:** `directed = 0` means the same from both sides: one wording, one list of types, never together with "no circles". What is saved for the source side counts for both, and "how many sources" counts from either side. One from an entry to itself is listed once.
 - **Wording:** the word for the entry's field value; else the past form if it has an end; else the plain label. A missing field or word falls back, it is never an error. Nothing about sex or grammar is built in.
-- **Dates:** "year N", "year N day D", or "between A and B". Stored through `plain_count_ticks` only, so KI-033 (days or seconds) is decided in one place; if it becomes seconds, that migration must include this table. Text that can't be read is kept and that end stays open; a start after the end keeps the last good dates (as `entries.rs:330-351`).
+- **A kind's own fields:** no links; the key and the sort can't change once a relationship has a value for them. Taking a field away keeps its values, unseen (the preview says so).
+- **Dates:** "year N", "year N day D", or "between A and B". Stored through `plain_count_ticks` only, so KI-033 (days or seconds) is decided in one place; if it becomes seconds, that migration must include this table. Text that can't be read is kept and that end stays open; a start after the end keeps the last good dates (as `entries.rs:330-351`). An uncertain start that could be later than the end is cut off at the latest end.
 - **Canon status** starts as that of the open entry and is shown only where it differs from it. **Status** is a short text ("secret", "in name only"), offered again once used. **Strength** is any number.
 
 ## On screen
@@ -69,14 +72,14 @@ pub fn inherit_relationship(&self, timeline: &str, id: &str) -> Result<()>   // 
 ## Timelines
 - The first change in a branch copies the row under the same `lineage_id`; Canon stays as it is.
 - Removing one that is only inherited writes a tombstone; it is listed as "not in this timeline" with **Bring back**. Removing one that is the timeline's own and inherits nothing deletes the row.
-- When a row goes and nothing above it is left, tombstones below it go too. Otherwise they would block deleting the entry for good, with no screen to remove them.
+- A tombstone goes when no timeline above it has a version left that isn't one itself. Otherwise they would block deleting the entry for good, with no screen to remove them.
 
 ## History, undo, search, deletion
-- **History:** both entries' pages list "Relationships" among what a save touched. **Restore this version** leaves relationships as they are and says so: they belong to two pages (as archiving does today).
-- **Undo** (`restore_revision` with `archiving`, `history.rs:220`) does put them back, by `lineage_id`, because row numbers are reused. It must then write only what differs: today it always calls `write_entry`, which would give a branch its own copy of the entry. The "not here" guard (`Workspace.tsx:180`) needs the same care. Removing asks nothing and shows **Undo**.
+- **History:** both entries' pages list "Relationships" among what a save touched. A timeline's page lists only that timeline's own changes, because only those can be undone there. **Restore this version** leaves relationships as they are and says so: they belong to two pages (as archiving does today).
+- **Undo** (`restore_revision` with `archiving`, `history.rs:220`) does put them back, by `lineage_id`, because row numbers are reused. Bringing back one that was removed also brings back the "not in this timeline" of the branches below that went with it. It is refused if it would close a circle, or if the kind or an entry has been deleted for good. One whose beginning is no longer in the shortened history is left as it is. It must then write only what differs: today it always calls `write_entry`, which would give a branch its own copy of the entry. The "not here" guard (`Workspace.tsx:180`) needs the same care. Removing asks nothing and shows **Undo**.
 - **Search** doesn't look into relationships yet. **Duplicating** a universe and templates work once the new columns are copied.
-- **Deleting** an entry keeps its refusal; the list uses the phrase. `delete_type` is refused while a kind names the type: dropping the id could turn "only Laws" into "anything".
-- `sws validate` also reports circles and types that aren't allowed.
+- **Deleting** an entry keeps its refusal; the list uses the plain label from the other entry's side. `delete_type` is refused while a kind names the type: dropping the id could turn "only Laws" into "anything".
+- `sws validate` also reports circles (the first for each kind and timeline) and types that aren't allowed, among the problems of entries: the app can save them, so they are no damage.
 
 ## Tests for each criterion
 | Criterion | Automated | By hand |

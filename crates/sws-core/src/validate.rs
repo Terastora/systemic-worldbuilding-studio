@@ -18,7 +18,8 @@ use crate::{CoreError, FieldDef, Universe};
 pub struct Validation {
     /// What the app never does itself: broken storage, records or pictures.
     pub damage: Vec<String>,
-    /// What the app lets an author save and points out: empty required fields, values outside their limits.
+    /// What the app lets an author save and points out: empty required fields, values outside their
+    /// limits, relationships that run in a circle or join types their kind doesn't allow.
     pub entry_problems: Vec<EntryProblem>,
     pub entries_checked: u32,
     pub pictures_checked: u32,
@@ -158,6 +159,23 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
                 timeline: timeline.clone(),
                 problem,
             }));
+    }
+
+    match universe.relationship_problems(&mut found.damage) {
+        Ok(problems) => {
+            let problems = problems.into_iter();
+            found
+                .entry_problems
+                .extend(problems.map(|[id, name, timeline, problem]| EntryProblem {
+                    id,
+                    name,
+                    timeline,
+                    problem,
+                }));
+        }
+        Err(e) => found
+            .damage
+            .push(format!("the relationships can't be checked: {e}")),
     }
 
     for path in asset_paths(&tx, false)? {

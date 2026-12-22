@@ -191,6 +191,7 @@ fn only_the_contradictory_world_has_problems_and_all_of_them_are_found() {
                 ": Name is required",
                 "Bert: Motto is required",
                 "The North: Code doesn't match its pattern",
+                "Anna: parent of runs in a circle: Anna parent of Bert, Bert parent of (no name), (no name) parent of Anna",
             ],
             _ => &[],
         };

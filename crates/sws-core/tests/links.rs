@@ -244,14 +244,14 @@ fn entries_are_found_by_name_or_alias_in_the_timeline() {
     u.archive_entry(&gone).unwrap();
     write(&u, "canon", &tide, "Mentions Ilse only in its text.");
     let find = |tl: &str, text: &str| -> Vec<String> {
-        let found = u.find_entries(tl, text).unwrap();
+        let found = u.find_entries(tl, text, &[]).unwrap();
         found.into_iter().map(|t| t.name).collect()
     };
     assert_eq!(find("canon", "il"), ["Ilse Varn"]);
     assert_eq!(find("canon", "VAR"), ["Ilse Varn"]);
     assert_eq!(find("canon", "the ni"), ["Tide Council"]);
     assert_eq!(find("alt", "ilse"), ["Ilse of Alt", "Ilse Varn"]);
-    let hit = &u.find_entries("canon", "nine").unwrap()[0];
+    let hit = &u.find_entries("canon", "nine", &[]).unwrap()[0];
     assert_eq!(
         (hit.id.as_str(), hit.type_name.as_str()),
         (tide.as_str(), "Pages")

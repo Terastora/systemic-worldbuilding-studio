@@ -103,9 +103,25 @@ pub struct FieldError {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct Schema {
+pub(crate) struct Schema {
     #[serde(default)]
-    fields: Vec<FieldDef>,
+    pub(crate) fields: Vec<FieldDef>,
+}
+
+impl Schema {
+    /// `what` has this schema, for the message.
+    pub(crate) fn read(json: &str, what: &str) -> Result<Self, CoreError> {
+        let schema: Schema = serde_json::from_str(json)
+            .map_err(|e| CoreError::Db(format!("{what} has a damaged schema: {e}")))?;
+        // Stored keys reach SQL in migrations, so a hand-edited or imported schema is checked here.
+        if let Some(f) = schema.fields.iter().find(|f| !key_ok(&f.key)) {
+            return Err(CoreError::Db(format!(
+                "{what} has a damaged schema: the key '{}' isn't valid",
+                f.key
+            )));
+        }
+        Ok(schema)
+    }
 }
 
 /// Keys reach SQL (JSON paths, index names), so they are held to this shape before any use.
@@ -134,7 +150,7 @@ fn slug(name: &str) -> String {
     s.trim_end_matches('_').to_string()
 }
 
-fn bad(msg: impl Into<String>) -> CoreError {
+pub(crate) fn bad(msg: impl Into<String>) -> CoreError {
     CoreError::InvalidType(msg.into())
 }
 
@@ -204,11 +220,22 @@ impl Universe {
         if let Some(p) = parent {
             self.type_row(p)?;
         }
+        let key = self.free_key("entity_type", name)?;
+        let id = uuid::Uuid::now_v7().to_string();
+        self.conn.execute(
+            "INSERT INTO entity_type(id, key, name, parent_type_id) VALUES (?1, ?2, ?3, ?4)",
+            params![id, key, name, parent],
+        )?;
+        self.type_info(&id)
+    }
+
+    /// A key made from `name` that no row of `table` has yet.
+    pub(crate) fn free_key(&self, table: &str, name: &str) -> Result<String, CoreError> {
         let base = slug(name);
         let mut key = base.clone();
         for n in 2.. {
             let taken: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM entity_type WHERE key = ?1)",
+                &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE key = ?1)"),
                 [&key],
                 |r| r.get(0),
             )?;
@@ -217,12 +244,7 @@ impl Universe {
             }
             key = format!("{base}_{n}");
         }
-        let id = uuid::Uuid::now_v7().to_string();
-        self.conn.execute(
-            "INSERT INTO entity_type(id, key, name, parent_type_id) VALUES (?1, ?2, ?3, ?4)",
-            params![id, key, name, parent],
-        )?;
-        self.type_info(&id)
+        Ok(key)
     }
 
     pub fn type_info(&self, id: &str) -> Result<TypeInfo, CoreError> {
@@ -331,6 +353,23 @@ impl Universe {
         }
         if info.entry_count > 0 {
             return Err(bad(format!("{} still has entries", info.name)));
+        }
+        // Without it, a list with only this type would allow every type.
+        let named_by: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT coalesce(nullif(name, ''), forward_label) FROM relationship_type
+                 WHERE EXISTS (SELECT 1 FROM json_each(allowed_source_types) WHERE value = ?1)
+                    OR EXISTS (SELECT 1 FROM json_each(allowed_target_types) WHERE value = ?1) LIMIT 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(kind) = named_by {
+            return Err(bad(format!(
+                "the kind of relationship {kind} names {}; take it out there first",
+                info.name
+            )));
         }
         self.conn
             .execute("DELETE FROM entity_type WHERE id = ?1", [id])?;
@@ -602,15 +641,7 @@ impl Universe {
             .optional()?;
         let (key, name, parent, version, json) =
             row.ok_or_else(|| CoreError::NotFound(format!("type {id}")))?;
-        let schema: Schema = serde_json::from_str(&json)
-            .map_err(|e| CoreError::Db(format!("type {name} has a damaged schema: {e}")))?;
-        // Stored keys reach SQL in migrations, so a hand-edited or imported schema is checked here.
-        if let Some(f) = schema.fields.iter().find(|f| !key_ok(&f.key)) {
-            return Err(CoreError::Db(format!(
-                "type {name} has a damaged schema: the key '{}' isn't valid",
-                f.key
-            )));
-        }
+        let schema = Schema::read(&json, &format!("type {name}"))?;
         Ok((key, name, parent, version, schema))
     }
 
@@ -671,12 +702,7 @@ impl Universe {
             .collect();
         let mut ids = HashSet::new();
         for f in fields {
-            if !key_ok(&f.key) {
-                return Err(bad(format!(
-                    "'{}' isn't a valid key: use lowercase letters, digits and _, starting with a letter",
-                    f.key
-                )));
-            }
+            self.check_field(f)?;
             if !keys.insert(f.key.clone()) || below.contains(&f.key) {
                 return Err(bad(format!(
                     "the field key '{}' is already used in this type's family",
@@ -685,36 +711,6 @@ impl Universe {
             }
             if f.id.is_empty() || !ids.insert(f.id.as_str()) {
                 return Err(bad("every field needs its own id"));
-            }
-            if f.label.trim().is_empty() {
-                return Err(bad(format!("the field '{}' needs a label", f.key)));
-            }
-            if let (Some(lo), Some(hi)) = (f.min, f.max)
-                && lo > hi
-            {
-                return Err(bad(format!("{}: min is greater than max", f.label)));
-            }
-            if let Some(p) = &f.pattern {
-                Regex::new(p)
-                    .map_err(|e| bad(format!("{}: the pattern doesn't work: {e}", f.label)))?;
-            }
-            if f.kind == FieldKind::Enum {
-                let mut seen = HashSet::new();
-                if f.options.is_empty()
-                    || f.options
-                        .iter()
-                        .any(|o| o.key.trim().is_empty() || !seen.insert(o.key.trim()))
-                {
-                    return Err(bad(format!(
-                        "{}: a choice field needs at least one option, each with its own key",
-                        f.label
-                    )));
-                }
-            }
-            if let Some(t) = &f.target_type
-                && self.type_row(t).is_err()
-            {
-                return Err(bad(format!("{}: the target type doesn't exist", f.label)));
             }
             if let Some(old) = info.fields.iter().find(|o| o.id == f.id)
                 && old.kind != f.kind
@@ -727,6 +723,47 @@ impl Universe {
             }
         }
         Ok(info)
+    }
+
+    /// What must hold for a field by itself, whatever has it.
+    pub(crate) fn check_field(&self, f: &FieldDef) -> Result<(), CoreError> {
+        if !key_ok(&f.key) {
+            return Err(bad(format!(
+                "'{}' isn't a valid key: use lowercase letters, digits and _, starting with a letter",
+                f.key
+            )));
+        }
+        if f.label.trim().is_empty() {
+            return Err(bad(format!("the field '{}' needs a label", f.key)));
+        }
+        if let (Some(lo), Some(hi)) = (f.min, f.max)
+            && lo > hi
+        {
+            return Err(bad(format!("{}: min is greater than max", f.label)));
+        }
+        if let Some(p) = &f.pattern {
+            Regex::new(p)
+                .map_err(|e| bad(format!("{}: the pattern doesn't work: {e}", f.label)))?;
+        }
+        if f.kind == FieldKind::Enum {
+            let mut seen = HashSet::new();
+            if f.options.is_empty()
+                || f.options
+                    .iter()
+                    .any(|o| o.key.trim().is_empty() || !seen.insert(o.key.trim()))
+            {
+                return Err(bad(format!(
+                    "{}: a choice field needs at least one option, each with its own key",
+                    f.label
+                )));
+            }
+        }
+        if let Some(t) = &f.target_type
+            && self.type_row(t).is_err()
+        {
+            return Err(bad(format!("{}: the target type doesn't exist", f.label)));
+        }
+        Ok(())
     }
 
     fn value_problem(&self, f: &FieldDef, v: &Value) -> Result<Option<String>, CoreError> {
