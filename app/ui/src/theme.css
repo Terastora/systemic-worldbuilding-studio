@@ -732,7 +732,21 @@ button.search {
   font: 19px/1.5 var(--serif);
   color: var(--fg);
   max-width: 62ch;
-  margin: 0.5rem 0 2rem;
+  margin: 0.5rem 0 0;
+}
+p.lede {
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--accent);
+}
+/* Name, type and summary lie on the map; the article starts below it, whatever their length. */
+.entry-head {
+  min-height: 190px;
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--edge);
+}
+.entry-head:has(.edit) {
+  border-color: transparent; /* the boxes have lines of their own */
 }
 .stat-grid {
   list-style: none;
