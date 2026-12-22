@@ -312,63 +312,65 @@ export function EntryArticle({
         </div>
       )}
       {ed.editing && !isCanon && <div className="banner notice">{T.entry.onlyHere(timelineName)}</div>}
-      <div className="title-row">
-        {ed.editing ? (
-          <input
-            ref={nameRef}
-            className="title edit"
-            {...flagged("name", nameProblem)}
-            aria-label={T.common.name}
-            onBlur={() => void ed.flush()}
-            autoFocus
-            value={e.name}
-            onChange={(x) => ed.setName(x.target.value)}
-          />
-        ) : (
-          <h1 className="title">{e.name}</h1>
-        )}
-        <span className="save-status" aria-live="polite">
-          {ed.saveError ? T.entry.notSaved(ed.saveError) : STATUS_TEXT[ed.status]}
-        </span>
-        {ed.editing ? (
-          <button type="button" className="primary" onClick={ed.done}>
-            <Check size={14} aria-hidden="true" /> {T.common.done}
-          </button>
-        ) : (
-          <span className="title-actions">
-            {!e.archived && (
-              <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
-                <Pencil size={14} aria-hidden="true" /> {T.entry.edit}
-              </button>
-            )}
-            <button type="button" className="ghost" title={T.entry.historyHow} onClick={onHistory}>
-              <FileClock size={14} aria-hidden="true" /> {T.common.history}
-            </button>
-            {!e.archived && (
-              <button type="button" className="ghost" title={T.entry.archiveHow} onClick={onArchive}>
-                <Archive size={14} aria-hidden="true" /> {T.common.archive}
-              </button>
-            )}
+      <div className="entry-head">
+        <div className="title-row">
+          {ed.editing ? (
+            <input
+              ref={nameRef}
+              className="title edit"
+              {...flagged("name", nameProblem)}
+              aria-label={T.common.name}
+              onBlur={() => void ed.flush()}
+              autoFocus
+              value={e.name}
+              onChange={(x) => ed.setName(x.target.value)}
+            />
+          ) : (
+            <h1 className="title">{e.name}</h1>
+          )}
+          <span className="save-status" aria-live="polite">
+            {ed.saveError ? T.entry.notSaved(ed.saveError) : STATUS_TEXT[ed.status]}
           </span>
+          {ed.editing ? (
+            <button type="button" className="primary" onClick={ed.done}>
+              <Check size={14} aria-hidden="true" /> {T.common.done}
+            </button>
+          ) : (
+            <span className="title-actions">
+              {!e.archived && (
+                <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
+                  <Pencil size={14} aria-hidden="true" /> {T.entry.edit}
+                </button>
+              )}
+              <button type="button" className="ghost" title={T.entry.historyHow} onClick={onHistory}>
+                <FileClock size={14} aria-hidden="true" /> {T.common.history}
+              </button>
+              {!e.archived && (
+                <button type="button" className="ghost" title={T.entry.archiveHow} onClick={onArchive}>
+                  <Archive size={14} aria-hidden="true" /> {T.common.archive}
+                </button>
+              )}
+            </span>
+          )}
+        </div>
+        {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
+        <p className="subtitle">
+          {e.type_name} · <span className="tag">{e.canon_label}</span>
+        </p>
+        {ed.editing ? (
+            <textarea
+              className="lede edit"
+              aria-label={T.common.summary}
+              onBlur={() => void ed.flush()}
+              rows={2}
+              placeholder={T.entry.summaryHow}
+              value={e.summary}
+              onChange={(x) => ed.change({ summary: x.target.value }, { summary: x.target.value })}
+            />
+        ) : (
+          e.summary && <p className="lede">{e.summary}</p>
         )}
       </div>
-      {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
-      <p className="subtitle">
-        {e.type_name} · <span className="tag">{e.canon_label}</span>
-      </p>
-      {ed.editing ? (
-          <textarea
-            className="lede edit"
-            aria-label={T.common.summary}
-            onBlur={() => void ed.flush()}
-            rows={2}
-            placeholder={T.entry.summaryHow}
-            value={e.summary}
-            onChange={(x) => ed.change({ summary: x.target.value }, { summary: x.target.value })}
-          />
-      ) : (
-        e.summary && <p className="lede">{e.summary}</p>
-      )}
       {ed.editing || e.body_md.trim() ? (
         <BodyEditor
           key={`${timeline}|${e.id}`}
