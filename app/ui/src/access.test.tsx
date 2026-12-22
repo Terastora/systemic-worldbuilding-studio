@@ -24,6 +24,16 @@ const ilse = {
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
 };
 const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [] };
+const kinds = [{
+  id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "", inverse_past: "", by_field: { field: "f-rank", words: {} } },
+  directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,
+  fields: [field("seat", "text")], used: 4,
+}];
+const reigns = [1, 2, 3, 4].map((n) => ({
+  id: `r${n}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id: "salt", name: "Saltmarch", type_name: "People", archived: n === 1 },
+  from: `year ${n}`, to: `year ${n + 1}`, from_lo: n * 365, from_hi: n * 365, to_lo: (n + 1) * 365, to_hi: (n + 1) * 365, strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",
+  claimed_by: null, own_version: true, removed: n === 4, problems: n === 2 ? [{ key: "dates", message: "Too long" }] : [],
+}));
 let refused = false;
 beforeEach(() => {
   localStorage.clear();
@@ -44,11 +54,15 @@ beforeEach(() => {
       past_entry: { ...ilse, name: "Ilse", body_md: "Old." }, find_entries: [], preview_type_change: [{ description: "Rename motto", entries_affected: 1 }],
       search: { hits: [{ id: "salt", name: "Saltmarch", type_name: "People", canon_label: "Canon", alias: null, excerpt: "" }], more: false },
       delete_entry: { deleted: !refused, referrers: [{ id: "salt", name: "Saltmarch", via: "home" }] },
+      relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
       update_entry: { entry: ilse, problems: [{ key: "motto", message: "motto is required" }] },
     }[cmd];
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  Reflect.deleteProperty(window, "matchMedia");
+});
 
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 /** What the checker finds, one line each. */
@@ -78,6 +92,9 @@ const use = async (b: HTMLElement) => {
 };
 
 const editText = async () => (await openIlse(), fireEvent.click(button("Edit")), fireEvent.click(button("Visual"))); // an entry may still be in Markdown from an earlier test
+const atWidth = (width: number) => {
+  window.matchMedia = ((query: string) => ({ matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+};
 const screens: Record<string, () => Promise<unknown>> = {
   "the start page": async () => void render(<App />),
   "the overview": universe,
@@ -106,6 +123,12 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the search": async () => (await universe(), keys("F"), await settle(), fireEvent.change(screen.getByRole("combobox", { name: "Search everything" }), { target: { value: "salt" } }), await waitFor(() => screen.getByRole("option", { name: /Saltmarch/ }))),
   "the command list": async () => (await universe(), keys("P")),
   "the shortcuts": async () => (await universe(), keys("P"), fireEvent.click(screen.getByRole("option", { name: "Keyboard shortcuts" })), await settle()),
+  "a kind's page": async () => (await universe(), await use(button("Reign 4")), await use(button("Add a field"))),
+  "a new kind's page": async () => (await universe(), await use(button("New kind of relationship"))),
+  "a kind's review": async () => (await universe(), await use(button("New kind of relationship")), await use(button("Review and apply"))),
+  "a relationship's menu": async () => (await openIlse(), fireEvent.contextMenu(screen.getByRole("region", { name: "Relationships" }).querySelector("li.rel")!)),
+  "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
+  "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),
 };
 for (const [name, show] of Object.entries(screens))
@@ -216,6 +239,14 @@ test("deleting_keeps_the_focus_inside_and_esc_gives_it_back", async () => {
 
 test("the_review_of_a_type_takes_the_focus_and_esc_gives_it_back", async () => {
   await screens["a type's review"]();
+  expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Review changes" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(button("Review and apply"));
+});
+
+test("a_kinds_review_takes_the_focus_and_esc_gives_it_back", async () => {
+  await screens["a kind's review"]();
   expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Review changes" }));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();

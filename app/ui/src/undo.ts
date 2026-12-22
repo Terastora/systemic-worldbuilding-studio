@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { type Entry, entryHistory, type Revision, restoreRevision, type SavedEntry } from "./api";
+import { T } from "./texts";
 
 /** The saves as they were at the first undo, newest first, and which of them the entry is at. */
 type Trail = { steps: Revision[]; at: number; head: number | undefined };
@@ -13,7 +14,7 @@ const ONE_SAVE = 550;
 export function useUndo() {
   const trails = useRef(new Map<string, Trail>());
   const last = useRef<Promise<unknown>>(Promise.resolve());
-  const step = async (timeline: string, entry: Entry, by: 1 | -1): Promise<{ saved: SavedEntry; changes: string[] } | null> => {
+  const step = async (timeline: string, entry: Entry, by: 1 | -1, relationshipsOnly = false): Promise<{ saved: SavedEntry; changes: string[] } | "elsewhere" | null> => {
     const key = `${timeline}|${entry.id}`;
     const list = await entryHistory(timeline, entry.id);
     let t = trails.current.get(key);
@@ -24,14 +25,17 @@ export function useUndo() {
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     }
     const to = t.at + by;
+    const changes = t.steps[by > 0 ? t.at : to]?.changes;
+    // Anything else would give this timeline its own version of an entry it only shows.
+    if (relationshipsOnly && changes?.join() !== T.relationships.change) return "elsewhere";
     // Keeping less history may have deleted the step.
     if (!list.some((r) => r.seq === t.steps[to]?.seq)) return null;
     const saved = await restoreRevision(timeline, entry.id, t.steps[to].seq, true);
     const head = (await entryHistory(timeline, entry.id))[0]?.seq;
     trails.current.set(key, { ...t, at: to, head });
     // A save that only followed a change to the type has nothing to take back: go on to the next.
-    if (JSON.stringify(saved.entry) === JSON.stringify(entry)) return step(timeline, entry, by);
-    return { saved, changes: t.steps[by > 0 ? t.at : to].changes };
+    if (!saved.relationships_changed && JSON.stringify(saved.entry) === JSON.stringify(entry)) return step(timeline, entry, by, relationshipsOnly);
+    return { saved, changes: changes! };
   };
   /** `by`: 1 undoes, -1 redoes; one after another. Answers null when there is nothing to do. */
   return (...args: Parameters<typeof step>) => {

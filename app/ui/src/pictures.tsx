@@ -26,7 +26,17 @@ export const usePicture = (owner: string): string | undefined =>
 /** Changes whenever any choice does. */
 export const useAllPictures = () => useSyncExternalStore((changed) => (listeners.add(changed), () => void listeners.delete(changed)), () => chosen);
 
-export type Target = { owner: string; name: string; archived?: boolean; /** Has no picture to choose. */ bare?: boolean };
+export type Target = {
+  owner: string;
+  name: string;
+  archived?: boolean;
+  /** Has no picture to choose. */
+  bare?: boolean;
+  /** The menu's heading, where the name alone says too little. */
+  title?: string;
+  /** A relationship's line: its kind. */
+  kind?: { id: string; name: string };
+};
 export type MenuItem = { label: string; icon: ReactNode; keys?: string; run: () => void };
 
 /** Places where a right-click keeps its usual meaning (copy, paste, spelling). */
@@ -93,7 +103,10 @@ export function PageMenu({
       // The keyboard's menu key gives no pointer position.
       const at = el.getBoundingClientRect();
       const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [at.left + 16, at.top + 16];
-      if (card) openAt({ owner: card.dataset.picture!, name: card.dataset.name!, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
+      if (card) {
+        const { picture, name, title, kind, kindName } = card.dataset;
+        openAt({ owner: picture!, name: name!, title, kind: kind ? { id: kind, name: kindName! } : undefined, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
+      }
       else openAt(pageRef.current, "page", x, y);
     };
     window.addEventListener("contextmenu", onMenu);
@@ -125,7 +138,7 @@ export function PageMenu({
     : [];
   return (
     <>
-      <button
+      {!page.bare && <button
         type="button"
         className="ghost icon"
         aria-label={T.pictures.page}
@@ -138,7 +151,7 @@ export function PageMenu({
         }}
       >
         <ImagePlus size={16} aria-hidden="true" />
-      </button>
+      </button>}
       <input
         ref={file}
         type="file"
@@ -157,7 +170,7 @@ export function PageMenu({
           key={`${menu.owner} ${menu.x} ${menu.y}`}
           ref={box}
           role="menu"
-          aria-label={named(menu.name)}
+          aria-label={menu.title ?? named(menu.name)}
           className="popup page-menu"
           style={{ left: menu.x, top: menu.y }}
           // WebKit doesn't focus a pressed button, so the press itself must not take the focus away.
@@ -177,7 +190,7 @@ export function PageMenu({
             }
           }}
         >
-          <small aria-hidden="true">{named(menu.name)}</small>
+          <small aria-hidden="true">{menu.title ?? named(menu.name)}</small>
           {groups.map((group, g) => (
             <Fragment key={group[0].label}>
               {g > 0 && <hr />}

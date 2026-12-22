@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 
 ### Added (M2)
 
+- Relationships can be read and their kinds edited (#21): an entry's page lists them under the article, with a time line where three or more are dated; the sidebar lists the kinds of relationship, and each opens in its own editor. Adding and changing relationships comes next.
 - Relationships, the part without screens (#21): kinds of relationship with their own words, rules and fields; relationships with dates, a status and notes in every timeline; circles refused where a kind forbids them; undo. Opening a universe upgrades it to schema version 6 (a backup is made first); exports are now format 2, and older ones still load. Design: `docs/superpowers/specs/2026-12-23-relationships-design.md`.
 
 ### Added (M1)

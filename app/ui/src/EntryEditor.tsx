@@ -1,5 +1,5 @@
 import { Archive, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   calendarYearDays,
   type CanonStatus,
@@ -261,6 +261,9 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
+/** For the title's size: a long name is set smaller (theme.css). */
+const lengthOf = (name: string) => ({ "--long": Math.max(name.length, 1) }) as CSSProperties;
+
 const STATUS_TEXT: Record<Status, string> = { idle: "", saving: T.entry.saving, saved: T.entry.saved, error: T.entry.retrying };
 
 /** Entries whose text is edited as Markdown, remembered until the app closes. */
@@ -276,7 +279,10 @@ export function EntryArticle({
   onHistory,
   timeline,
   onOpen,
+  children,
 }: {
+  /** What stands under the article. */
+  children?: ReactNode;
   ed: Editor;
   timeline: string;
   onOpen: (e: { id: string; name: string }) => void;
@@ -319,6 +325,7 @@ export function EntryArticle({
               ref={nameRef}
               className="title edit"
               {...flagged("name", nameProblem)}
+              style={lengthOf(e.name)}
               aria-label={T.common.name}
               onBlur={() => void ed.flush()}
               autoFocus
@@ -326,7 +333,7 @@ export function EntryArticle({
               onChange={(x) => ed.setName(x.target.value)}
             />
           ) : (
-            <h1 className="title">{named(e.name)}</h1>
+            <h1 className="title" style={lengthOf(named(e.name))}>{named(e.name)}</h1>
           )}
           <span className="save-status" aria-live="polite">
             {ed.saveError ? T.entry.notSaved(ed.saveError) : STATUS_TEXT[ed.status]}
@@ -392,6 +399,7 @@ export function EntryArticle({
       ) : (
         !e.summary && <p className="muted">{T.entry.empty}</p>
       )}
+      {children}
     </article>
   );
 }
