@@ -221,3 +221,18 @@ test("a_preview_that_comes_after_more_typing_opens_nothing", async () => {
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("a_refused_review_is_brought_into_view_and_focused", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: unknown) => (cmd === "preview_type_change" ? Promise.reject({ kind: "InvalidType", message: "every field needs a label" }) : base(cmd, args)));
+  render(<TypeEditor {...props} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "" } });
+  (screen.getByRole("button", { name: "Review and apply" }) as HTMLElement).focus();
+  fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
+  await screen.findByRole("alert");
+  expect(scroll.mock.contexts).toContain(screen.getByRole("alert"));
+  expect(document.activeElement).toBe(screen.getByLabelText("Label"));
+});

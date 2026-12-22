@@ -162,3 +162,10 @@ test("keeping_less_asks_before_it_deletes", async () => {
   await pick("");
   expect(calls("set_history_days")).toEqual([{ days: 90 }, { days: 365 }, { days: null }]);
 });
+
+test("says_that_restoring_leaves_relationships_as_they_are", async () => {
+  const before = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (c: string) => (c === "entry_history" ? [{ seq: 1, changed_at: "2026-01-01T00:00:00Z", changes: ["Relationships"] }] : before(c)));
+  render(<EntryHistory ed={{ fields: [], targets: {} } as never} now={now} timeline="canon" timelineName={null} onClose={() => {}} onRestored={() => {}} />);
+  expect(await screen.findByText(/leaves relationships as they are/)).toBeTruthy();
+});

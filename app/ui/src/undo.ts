@@ -19,7 +19,11 @@ export function useUndo() {
     const list = await entryHistory(timeline, entry.id);
     let t = trails.current.get(key);
     if (!t || t.head !== list[0]?.seq) {
-      t = { steps: list, at: 0, head: list[0]?.seq };
+      // What is changed after an undo goes on from where that stood, as in an editor: what was undone there, and
+      // the undoing of it, are no steps.
+      const since = t?.head;
+      const newer = since === undefined ? [] : list.filter((r) => r.seq > since);
+      t = { steps: newer.length ? [...newer, ...t!.steps.slice(t!.at)] : list, at: 0, head: list[0]?.seq };
       // Right after a save, the undo would count as part of it, and what is undone would never be listed.
       const wait = Math.min(ONE_SAVE, Date.parse(list[0]?.changed_at) + ONE_SAVE - Date.now());
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));

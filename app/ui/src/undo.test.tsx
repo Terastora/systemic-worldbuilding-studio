@@ -41,6 +41,30 @@ test("undo_and_redo_walk_the_saves_and_a_new_change_ends_redo", async () => {
   worlds.i.unshift({ seq: worlds.i[0].seq + 1, state: "d" });
   expect(await go(-1)).toBeNull();
   expect(await go(1)).toEqual(["b", "to d"]);
+  // What was undone before "d", and its undoing, are passed over.
+  expect(await go(1)).toEqual(["a", "to b"]);
+});
+
+test("the_same_change_undone_twice_is_not_done_again_by_a_third_undo", async () => {
+  const step = renderHook(() => useUndo()).result.current;
+  const go = async () => nameOf(await step("canon", entry, 1));
+  const again = () => worlds.i.unshift({ seq: worlds.i[0].seq + 1, state: "c" });
+  expect(await go()).toBe("b");
+  again();
+  expect(await go()).toBe("b");
+  again();
+  expect(await go()).toBe("b");
+  expect(await go()).toBe("a");
+  expect(await go()).toBeUndefined();
+});
+
+test("a_step_deleted_after_a_new_change_still_ends_undo", async () => {
+  const step = renderHook(() => useUndo()).result.current;
+  await step("canon", entry, 1);
+  worlds.i.unshift({ seq: worlds.i[0].seq + 1, state: "d" });
+  worlds.i = worlds.i.filter((s) => s.state !== "a");
+  expect(nameOf(await step("canon", entry, 1))).toBe("b");
+  expect(await step("canon", entry, 1)).toBeNull();
 });
 
 test("quick_presses_are_done_one_after_another", async () => {

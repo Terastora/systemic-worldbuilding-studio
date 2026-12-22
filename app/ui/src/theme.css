@@ -2135,6 +2135,171 @@ button.primary.danger {
   grid-column: 2 / -1;
   margin: 0.1rem 0 0;
 }
+/* Editing: a line has its two buttons, and one line at a time is a sentence with its blanks. */
+.rel-do {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  justify-self: end;
+}
+.rels.editing .rel {
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+}
+.rels.editing .rel.open {
+  display: block;
+  grid-column: 1 / -1;
+  padding: 0;
+  margin: 0;
+  background: none;
+}
+.sentence {
+  margin: 0.4rem 0 0.7rem;
+  padding: 1rem 1.15rem 1.1rem;
+  border-radius: 16px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.sentence .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+  font: 600 21px/1.6 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sentence .line .who {
+  color: var(--link);
+}
+.sentence .line .word {
+  font-weight: 400;
+  color: var(--muted);
+}
+.sentence .blank {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+}
+.sentence .line input {
+  field-sizing: content;
+  min-width: 6.5rem;
+  max-width: 100%;
+  padding: 0 0.1rem;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+  border-radius: 0;
+  background: transparent;
+  font: 600 19px/1.5 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+}
+.sentence .line input[role="combobox"] {
+  min-width: min(14rem, 100%);
+}
+.sentence .line input:focus {
+  border-color: var(--accent);
+}
+.sentence .hint {
+  margin: 0.35rem 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.sentence .more {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  align-items: start;
+  gap: 0.7rem 0.9rem;
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+.sentence .more label,
+.sentence .kind-field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.sentence .more input:not([type="checkbox"]),
+.sentence .more select,
+.sentence .more textarea {
+  width: 100%;
+  font: 14.5px var(--sans);
+}
+.sentence .more input[type="checkbox"] {
+  justify-self: start;
+}
+.sentence .more dl {
+  margin: 0;
+}
+.sentence .more dd {
+  margin: 0;
+}
+.sentence .more .wide {
+  grid-column: 1 / -1;
+}
+.sentence .more textarea {
+  padding: 0.45rem 0.7rem;
+  color: var(--fg);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  font-family: var(--serif);
+}
+.sentence footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+.phrases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.2rem 0 0.6rem;
+}
+.phrases button {
+  padding: 0.3rem 0.85rem;
+  font-size: 15px;
+  background: transparent;
+}
+.phrases button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.phrases .new {
+  border-style: dashed;
+  color: var(--link);
+}
+/* The matches stand under the blank, not over the page. */
+.finder.matches {
+  width: auto;
+  max-width: 340px;
+  margin-top: 0.5rem;
+}
+.finder.matches li {
+  align-items: center;
+}
+.finder.matches .seal {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.rel-add {
+  margin-top: 0.7rem;
+}
+.gone-here button {
+  margin-left: auto;
+}
+.toast button {
+  margin-left: 0.8rem;
+}
 /* A block's bars, on one scale. Decoration: the years say the same. Shown only where there is room (below). */
 .track,
 .axis {
@@ -2191,6 +2356,7 @@ button.primary.danger {
 }
 .gone-here {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   padding: 0.4rem 0.6rem;
@@ -2314,6 +2480,9 @@ button.primary.danger {
   font-size: 18px;
   margin-bottom: 0.5rem;
 }
+.kind-cols * + h2 {
+  margin-top: 1.4rem;
+}
 .kind-cols .form {
   margin-top: 0.8rem;
 }
@@ -2409,6 +2578,12 @@ button.primary.danger {
     grid-column: 3;
     text-align: right;
   }
+  .rels.editing .rel {
+    grid-template-columns: 26px minmax(0, 1fr) auto auto;
+  }
+  .rel-do {
+    grid-column: 4;
+  }
 }
 @container rels (min-width: 560px) {
   .rel-group {
@@ -2438,6 +2613,16 @@ button.primary.danger {
   }
   .rel-table .axis {
     display: flex;
+  }
+  /* The buttons take their room from the bars, so that these stay. */
+  .rels.editing .rel-table {
+    grid-template-columns: 26px fit-content(14rem) minmax(100px, 1fr) auto auto;
+  }
+  .rels.editing .rel-table .rel:not(.open) {
+    grid-template-columns: subgrid;
+  }
+  .rel-table .rel-do {
+    grid-column: 5;
   }
 }
 .kind-editor {
@@ -2649,6 +2834,7 @@ button.primary.danger {
   .history-dialog,
   .card-button,
   .toast,
+  .sentence,
   .pole,
   .kind-cols > section,
   .way::after,

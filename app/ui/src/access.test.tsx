@@ -127,6 +127,18 @@ const screens: Record<string, () => Promise<unknown>> = {
   "a new kind's page": async () => (await universe(), await use(button("New kind of relationship"))),
   "a kind's review": async () => (await universe(), await use(button("New kind of relationship")), await use(button("Review and apply"))),
   "a relationship's menu": async () => (await openIlse(), fireEvent.contextMenu(screen.getByRole("region", { name: "Relationships" }).querySelector("li.rel")!)),
+  "a relationship being edited": async () => {
+    await openIlse();
+    await use(button("Edit"));
+    await use(screen.getAllByRole("button", { name: /^Edit: ruled by/ })[0]);
+  },
+  "adding a relationship": async () => {
+    await openIlse();
+    await use(button("Edit"));
+    await use(button("Add a relationship"));
+    await use(screen.getByRole("group", { name: "How is it related?" }).querySelector("button")!);
+    fireEvent.change(screen.getByRole("combobox", { name: "Who?" }), { target: { value: "sa" } });
+  },
   "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
   "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),

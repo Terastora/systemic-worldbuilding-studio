@@ -245,3 +245,31 @@ test("damaged_values_from_an_import_do_not_break_the_page", async () => {
   expect(value("How many at most, other side")).toBe("40");
   expect(value("Choose a field")).toBe("gone");
 });
+
+test("a_refused_review_is_brought_into_view_and_the_empty_box_gets_the_focus", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  const before = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: Record<string, string>) => {
+    if (cmd === "preview_relationship_type") throw { kind: "Refused", message: "Parentage: say how it reads from each side" };
+    return before(cmd, args);
+  });
+  await show();
+  fireEvent.change(screen.getByLabelText("From the other side"), { target: { value: "" } });
+  await click("Review and apply");
+  expect(screen.getByRole("alert").textContent).toContain("say how it reads");
+  expect(scroll.mock.contexts).toContain(screen.getByRole("alert"));
+  expect(document.activeElement).toBe(screen.getByLabelText("From the other side"));
+});
+
+test("the_review_of_a_new_kind_says_that_it_is_new", async () => {
+  const before = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: Record<string, string>) => (cmd === "preview_relationship_type" ? [] : before(cmd, args)));
+  await show("");
+  fireEvent.change(screen.getByLabelText("From the first side"), { target: { value: "sworn enemy of" } });
+  fireEvent.change(screen.getByLabelText("From the other side"), { target: { value: "hated by" } });
+  await click("Review and apply");
+  const review = screen.getByRole("dialog");
+  expect(review.textContent).toContain("A new kind: sworn enemy of / hated by");
+  expect(review.textContent).not.toContain("Nothing will be pointed out");
+});

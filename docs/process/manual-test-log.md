@@ -430,3 +430,24 @@ A release build with its own identifier and profile, with the seven test worlds 
 | 6 | Dark, light, and high contrast (emulated) | Pass, by eye |
 
 Not run: Linux by hand; a screen reader; undo of a relationship (part 3 has the first screens that change one); a damaged kind in the app.
+
+## 2026-12-23: adding, changing and removing relationships (#21, part 3), Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, on scratch copies of The Crown of Orrenmark and The Unbuilt Canal, driven with real mouse and key events. Steps 1 to 6 were run before the fixes of the review, 7 to 10 after them.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Add "holds Vailford" to Maud with the keyboard; dates, notes, then Done at once | Pass: saved, and Vailford's page shows it |
+| 2 | "sometime" as an end | Pass: pointed out, the words stay in the box |
+| 3 | Right-click on the line: change, remove | Pass: full menu; the cursor is in "From" |
+| 4 | Undo by the button and by Ctrl+Z | Pass, but the third Ctrl+Z **failed**: it removed the relationship again. Fixed, see 8 |
+| 5 | In the timeline "The vote fails": change, back to the parent's version, remove, bring back | Pass; Canon is unchanged after each |
+| 6 | The open sentence at 480, 760, 1100 and 1900 pixels, and adding at 480 and 760 | Pass, nothing cut off |
+| 7 | Strength typed key by key: 0.05, 1.05, 100.01, -0.5 | Pass, kept and saved |
+| 8 | Remove, undo, remove, undo, undo, redo | Pass: the third undo goes one step further back |
+| 9 | "Edda parent of Aldric I" | Pass: refused, naming the circle |
+| 10 | Remove, and open another page before the answer | Pass: no Undo offered there |
+
+Also run for part 2, after its merge request was written: a half-typed tag stays when the window crosses 1000 pixels; a new kind made in the editor is saved and listed; one without words is refused (the reason was out of sight; part 3 scrolls to it, covered by a test only).
+
+Not run: Linux by hand; a screen reader; a slow or failing disk (the lost-text fixes are covered by tests only).
