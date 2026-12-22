@@ -84,6 +84,10 @@ impl From<std::io::Error> for CoreError {
 
 impl From<rusqlite::Error> for CoreError {
     fn from(e: rusqlite::Error) -> Self {
-        Self::Db(e.to_string())
+        Self::Db(match e {
+            // Its own text ends with the whole statement, which can be a migration of hundreds of lines.
+            rusqlite::Error::SqlInputError { msg, .. } => msg,
+            e => e.to_string(),
+        })
     }
 }

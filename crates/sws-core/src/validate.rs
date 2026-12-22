@@ -6,6 +6,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::archive::copy_hashed;
 use crate::export::asset_paths;
@@ -74,59 +75,80 @@ pub fn try_migration(dir: &Path) -> Result<MigrationTrial, CoreError> {
     })
 }
 
-/// `dir` holds the pictures: for a trial, `universe` is a copy without them.
+/// Goes on after a bad record, so that one doesn't hide the rest. `dir` holds the pictures: for a trial,
+/// `universe` is a copy without them.
 fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
     let mut found = Validation::default();
     // One transaction, so that every check sees the same moment.
     let tx = universe.conn.unchecked_transaction()?;
-    let storage = strings(&tx, "PRAGMA integrity_check").unwrap_or_else(|e| vec![e.to_string()]);
-    if storage != ["ok"] {
-        found.damage = storage;
+    let storage = strings(&tx, "PRAGMA integrity_check", &mut found.damage);
+    if storage != ["ok"] || !found.damage.is_empty() {
+        found.damage.splice(0..0, storage);
         return Ok(found); // nothing read from it can be trusted
     }
-    found.damage = strings(
-        &tx,
+    for sql in [
         "SELECT \"table\" || ': ' || count(*) || ' record(s) refer to a missing ' || parent
          FROM pragma_foreign_key_check GROUP BY \"table\", parent",
-    )?;
+        "SELECT 'entry ' || id || ' has no content in any timeline' FROM entity
+         WHERE id NOT IN (SELECT entity_id FROM entity_version)",
+    ] {
+        let bad = strings(&tx, sql, &mut found.damage);
+        found.damage.extend(bad);
+    }
 
-    // Per type: its fields, or `None` if they can't be read.
-    let mut fields: HashMap<String, Option<Vec<FieldDef>>> = HashMap::new();
-    for id in strings(&tx, "SELECT id FROM entity_type ORDER BY name, id")? {
-        let read = universe.effective_fields(&id);
-        if let Err(e) = &read {
-            found.damage.push(e.to_string());
+    // The fields of each type that can be read.
+    let mut fields: HashMap<String, Vec<FieldDef>> = HashMap::new();
+    let types = "SELECT id FROM entity_type ORDER BY name, id";
+    for id in strings(&tx, types, &mut found.damage) {
+        match universe.effective_fields(&id) {
+            Ok(read) => _ = fields.insert(id, read),
+            Err(e) => {
+                let e = e.to_string();
+                // A damaged type is met again through each of its child types.
+                if !found.damage.contains(&e) {
+                    found.damage.push(e);
+                }
+            }
         }
-        fields.insert(id, read.ok());
     }
 
     let mut query = tx.prepare(
-        "SELECT v.entity_id, v.name, v.timeline_id, e.type_id, v.attributes
+        "SELECT v.vid, v.entity_id, v.name, v.timeline_id, e.type_id, v.attributes
          FROM entity_version v JOIN entity e ON e.id = v.entity_id
-         WHERE v.tombstone = 0 ORDER BY v.name COLLATE NOCASE, v.vid",
+         WHERE v.tombstone = 0 ORDER BY v.vid",
     )?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
-        let (id, name, timeline): (String, String, String) =
-            (row.get(0)?, row.get(1)?, row.get(2)?);
-        let (type_id, attributes): (String, String) = (row.get(3)?, row.get(4)?);
+    let rows = query.query_map([], |r| {
+        let vid: i64 = r.get(0)?;
+        let text = |i| r.get::<_, String>(i);
+        let columns = (|| Ok((text(1)?, text(2)?, text(3)?, text(4)?, text(5)?)))();
+        Ok((vid, columns.map_err(|e: rusqlite::Error| e.to_string())))
+    })?;
+    for row in rows {
         found.entries_checked += 1;
+        let (vid, columns) = row?;
+        let (id, name, timeline, type_id, attributes) = match columns {
+            Ok(columns) => columns,
+            Err(e) => {
+                found.damage.push(format!("entity_version {vid}: {e}"));
+                continue;
+            }
+        };
         let mut problems = vec![];
         if name.trim().is_empty() {
             problems.push("Name is required".to_string());
         }
-        if let Some(Some(fields)) = fields.get(&type_id) {
-            match serde_json::from_str(&attributes) {
-                Ok(values) => problems.extend(
-                    universe
-                        .field_errors(fields, &values)?
-                        .into_iter()
-                        .map(|e| e.message),
-                ),
-                Err(e) => found
-                    .damage
-                    .push(format!("{name} ({id}): unreadable values: {e}")),
+        match serde_json::from_str::<Value>(&attributes) {
+            Ok(values) if values.is_object() => {
+                if let Some(fields) = fields.get(&type_id) {
+                    match universe.field_errors(fields, &values) {
+                        Ok(errors) => problems.extend(errors.into_iter().map(|e| e.message)),
+                        Err(e) => found.damage.push(format!("{name} ({id}): {e}")),
+                    }
+                }
             }
+            _ => found
+                .damage
+                .push(format!("{name} ({id}): its values can't be read")),
         }
         found
             .entry_problems
@@ -138,29 +160,42 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
             }));
     }
 
-    match asset_paths(&tx, false) {
-        Err(e) => found.damage.push(e.to_string()),
-        Ok(paths) => {
-            for path in paths {
-                found.pictures_checked += 1;
-                let sum = File::open(dir.join(&path))
-                    .map_err(CoreError::from)
-                    .and_then(|f| copy_hashed(f, &mut std::io::sink(), CoreError::from));
-                match sum {
-                    Err(e) => found.damage.push(format!("{path}: {e}")),
-                    Ok((_, sha)) if !path.contains(&format!("/{sha}.")) => found
-                        .damage
-                        .push(format!("{path}: the picture doesn't match its checksum")),
-                    Ok(_) => {}
-                }
-            }
+    for path in asset_paths(&tx, false)? {
+        found.pictures_checked += 1;
+        if let Err(e) = path.and_then(|path| check_picture(dir, &path)) {
+            found.damage.push(e.to_string());
         }
     }
     Ok(found)
 }
 
-fn strings(conn: &Connection, sql: &str) -> Result<Vec<String>, CoreError> {
-    let mut query = conn.prepare(sql)?;
-    let rows = query.query_map([], |r| r.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+fn check_picture(dir: &Path, path: &str) -> Result<(), CoreError> {
+    let (_, sha) = File::open(dir.join(path))
+        .map_err(CoreError::from)
+        .and_then(|f| copy_hashed(f, &mut std::io::sink(), CoreError::from))
+        .map_err(|e| CoreError::Refused(format!("{path}: {e}")))?;
+    match path.contains(&format!("/{sha}.")) {
+        true => Ok(()),
+        false => Err(CoreError::Refused(format!(
+            "{path} doesn't match its checksum"
+        ))),
+    }
+}
+
+/// The rows of a one-column query. One that can't be read goes to `damage` instead.
+fn strings(conn: &Connection, sql: &str, damage: &mut Vec<String>) -> Vec<String> {
+    let mut read = vec![];
+    let mut all = || -> rusqlite::Result<()> {
+        for row in conn.prepare(sql)?.query_map([], |r| r.get(0))? {
+            match row {
+                Ok(text) => read.push(text),
+                Err(e) => damage.push(e.to_string()),
+            }
+        }
+        Ok(())
+    };
+    if let Err(e) = all() {
+        damage.push(e.to_string());
+    }
+    read
 }

@@ -19,9 +19,9 @@
 
 ## Validate
 
-Reads only, and one moment of the data. Two lists:
+Reads only, and one moment of the data (SQLite may leave its empty `-wal` and `-shm` files beside the database). One bad record doesn't stop the rest from being checked. Two lists:
 
-- **`damage`** (exit code 1): what the app never does itself. SQLite's own integrity check, records that refer to missing ones, types whose fields can't be read, and pictures in use whose file is gone or doesn't match its checksum.
+- **`damage`** (exit code 1): what the app never does itself. SQLite's own integrity check, records that refer to missing ones, entries without content or with unreadable values, types whose fields can't be read, and pictures in use whose file is gone or doesn't match its checksum.
 - **`entry_problems`** (exit code 0): required fields left empty and values outside their field's limits. The app saves such entries and says so, so they are the author's to decide.
 
 An older universe is refused with the advice to migrate; `migrate --dry-run` checks it after the upgrade.

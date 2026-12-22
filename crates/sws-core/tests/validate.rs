@@ -130,7 +130,8 @@ fn a_damaged_database_file_is_found() {
     let start = ((page - 1) * size) as usize;
     bytes[start..start + size as usize].fill(0xAB);
     std::fs::write(&file, bytes).unwrap();
-    assert!(!validate(tmp.path()).unwrap().damage.is_empty());
+    let damage = validate(tmp.path()).unwrap().damage;
+    assert!(damage.iter().any(|d| d.contains("page")), "{damage:?}");
 }
 
 #[test]
@@ -142,10 +143,13 @@ fn nothing_changes_in_the_universe() {
             .query_row("SELECT max(seq) FROM revision", [], |r| r.get(0))
             .unwrap()
     };
-    let before = revisions();
+    let file = || std::fs::read(tmp.path().join("universe.sqlite")).unwrap();
+    let before = (revisions(), file());
     validate(tmp.path()).unwrap();
-    try_migration(tmp.path()).unwrap();
-    assert_eq!(revisions(), before);
+    // The copy has no pictures of its own: these are looked for in the universe.
+    let after = try_migration(tmp.path()).unwrap().after;
+    assert_eq!((after.pictures_checked, after.damage), (1, vec![]));
+    assert!((revisions(), file()) == before);
     assert!(!tmp.path().join("backups").exists());
 }
 
@@ -194,4 +198,65 @@ fn a_newer_universe_and_an_empty_folder_are_refused() {
             "{refused:?}"
         );
     }
+}
+
+#[test]
+fn every_timeline_is_checked_but_not_what_was_removed_from_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (people, _) = world(tmp.path());
+    db(tmp.path())
+        .execute_batch(&format!(
+            "INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 0);
+             INSERT INTO entity(id, type_id) VALUES ('oren', '{people}'), ('gone', '{people}');
+             INSERT INTO entity_version(entity_id, timeline_id, name, tombstone) VALUES
+               ('oren', 'alt', '', 0), ('gone', 'alt', 'Gone', 1);"
+        ))
+        .unwrap();
+    let v = validate(tmp.path()).unwrap();
+    assert_eq!((v.damage, v.entries_checked), (vec![], 2));
+    let alt: Vec<_> = v
+        .entry_problems
+        .iter()
+        .filter(|p| p.timeline == "alt")
+        .collect();
+    let problems: Vec<_> = alt
+        .iter()
+        .map(|p| (p.id.as_str(), p.problem.as_str()))
+        .collect();
+    assert_eq!(
+        problems,
+        [("oren", "Name is required"), ("oren", "Motto is required")]
+    );
+}
+
+#[test]
+fn one_bad_record_does_not_hide_the_others() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (people, file) = world(tmp.path());
+    std::fs::remove_file(file).unwrap();
+    let odd = "X".repeat(64);
+    db(tmp.path())
+        .execute_batch(&format!(
+            "UPDATE entity_type SET schema_json = '{{\"fields\": 3}}' WHERE id = '{people}';
+             INSERT INTO entity_type(id, key, name, parent_type_id) VALUES ('k1', 'k1', 'K1', '{people}'), ('k2', 'k2', 'K2', '{people}');
+             INSERT INTO entity(id, type_id) VALUES ('blob', '{people}'), ('list', '{people}'), ('empty', '{people}');
+             INSERT INTO entity_version(entity_id, timeline_id, name, attributes) VALUES
+               ('blob', 'canon', CAST(x'C328' AS TEXT), '{{}}'), ('list', 'canon', 'List', '[1, 2]');
+             INSERT INTO asset(sha256, ext, filename, bytes, width, height) VALUES ('{odd}', 'png', 'x', 1, 1, 1);
+             INSERT INTO picture(owner, sha256) VALUES ('entry:list', '{odd}');"
+        ))
+        .unwrap();
+    let v = validate(tmp.path()).unwrap();
+    for part in [
+        "entity_version",              // a name with broken text
+        "List (list): its values",     // values that aren't fields
+        "empty has no content",        // an entry without a version
+        "picture's record is damaged", // a picture with an impossible name
+        ": file error",                // the missing picture
+        "People has a damaged schema", // once, though two types inherit from it
+    ] {
+        let n = v.damage.iter().filter(|d| d.contains(part)).count();
+        assert_eq!(n, 1, "{part}: {:?}", v.damage);
+    }
+    assert_eq!((v.entries_checked, v.pictures_checked), (3, 2));
 }

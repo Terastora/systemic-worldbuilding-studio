@@ -86,8 +86,11 @@ fn validate_reports_and_fails_only_on_damage() {
             "PRAGMA foreign_keys = OFF; INSERT INTO entity(id, type_id) VALUES ('lost', 'none');",
         )
         .unwrap();
+    let damage = |found: &Value| found["damage"].as_array().unwrap().len();
     let (found, _, code) = sws(tmp.path(), &["validate", "Vael"]);
-    assert_eq!((found["damage"].as_array().unwrap().len(), code), (1, 1));
+    assert_eq!((damage(&found), code), (2, 1), "{found}");
+    let (trial, _, code) = sws(tmp.path(), &["migrate", "Vael", "--dry-run"]);
+    assert_eq!((damage(&trial["after"]), code), (2, 1), "{trial}");
 }
 
 #[test]
@@ -159,6 +162,8 @@ fn what_is_not_understood_does_nothing() {
         &["burn", "Vael"],
         &["init", "New"],
         &["backup", "Vael", "--to"],
+        &["backup", "Vael", "--to", "a", "--to", "b"],
+        &["export", "Vael", "--to", "--history"],
         &["backup", "Vael", "Other"],
         &["backup", "Vael", "--history"],
         &["migrate", "Vael", "--dryrun"],
@@ -170,4 +175,45 @@ fn what_is_not_understood_does_nothing() {
     }
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 1);
     assert!(!tmp.path().join("Vael/backups").exists());
+}
+
+#[test]
+fn a_dry_run_leaves_nothing_in_the_temporary_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (good, bad) = (tmp.path().join("good"), tmp.path().join("bad"));
+    old_world(&good);
+    old_world(&bad);
+    db(&bad).execute_batch("CREATE TABLE entity(id)").unwrap(); // the upgrade makes this table
+    let temp = tmp.path().join("temp");
+    std::fs::create_dir(&temp).unwrap();
+    for (dir, expected) in [(&good, 0), (&bad, 1)] {
+        let out = Command::cargo_bin("sws")
+            .unwrap()
+            .envs(["TEMP", "TMP", "TMPDIR"].map(|k| (k, &temp)))
+            .arg("migrate")
+            .arg(dir)
+            .arg("--dry-run")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(expected), "{stderr}");
+        assert!(stderr.lines().count() <= 1, "{stderr}");
+        assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn help_works_after_a_command_and_a_closed_pipe_is_no_failure() {
+    let tmp = vael();
+    let mut help = Command::cargo_bin("sws").unwrap();
+    let out = help.args(["backup", "--help"]).assert().success();
+    assert!(out.get_output().stdout.starts_with(b"usage:"));
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("sws"))
+        .args(["info", "Vael"])
+        .current_dir(tmp.path())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
 }
