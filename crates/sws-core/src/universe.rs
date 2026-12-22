@@ -145,6 +145,20 @@ impl Universe {
         Self::open_inner(dir, &NoopSink, false)
     }
 
+    /// For looking only: nothing in the universe can change through it.
+    pub(crate) fn open_read_only(dir: &Path) -> Result<Self, CoreError> {
+        let (found, supported) = (Self::peek(dir)?.schema_version, SCHEMA_VERSION);
+        if found > supported {
+            return Err(CoreError::UnsupportedSchema { found, supported });
+        }
+        if found < supported {
+            return Err(CoreError::NeedsUpgrade { found, supported });
+        }
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+        let conn = Connection::open_with_flags(dir.join(DB_FILE), flags)?;
+        Self::finish_open(dir, conn, &NoopSink)
+    }
+
     fn open_inner(dir: &Path, sink: &dyn EventSink, upgrade: bool) -> Result<Self, CoreError> {
         let db = dir.join(DB_FILE);
         if !db.is_file() {

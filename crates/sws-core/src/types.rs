@@ -523,13 +523,22 @@ impl Universe {
         type_id: &str,
         attrs: &Value,
     ) -> Result<Vec<FieldError>, CoreError> {
+        self.field_errors(&self.effective_fields(type_id)?, attrs)
+    }
+
+    /// The type's fields, its ancestors' first.
+    pub(crate) fn effective_fields(&self, type_id: &str) -> Result<Vec<FieldDef>, CoreError> {
         let info = self.type_info(type_id)?;
+        let inherited = info.inherited.into_iter().map(|f| f.field);
+        Ok(inherited.chain(info.fields).collect())
+    }
+
+    pub(crate) fn field_errors(
+        &self,
+        fields: &[FieldDef],
+        attrs: &Value,
+    ) -> Result<Vec<FieldError>, CoreError> {
         let mut errors = Vec::new();
-        let fields = info
-            .inherited
-            .iter()
-            .map(|f| &f.field)
-            .chain(info.fields.iter());
         for f in fields {
             let v = attrs.get(&f.key).filter(|v| !v.is_null());
             let empty = match v {

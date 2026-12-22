@@ -287,7 +287,7 @@ fn in_new_folder<T>(
 
 /// Every stored picture's path inside the universe or export. The names become file paths, and the data may
 /// come from someone else, so anything but our own shape is an error.
-fn asset_paths(conn: &Connection, history: bool) -> Result<Vec<String>, CoreError> {
+pub(crate) fn asset_paths(conn: &Connection, history: bool) -> Result<Vec<String>, CoreError> {
     let mut query = conn.prepare(&format!(
         "SELECT sha256, ext FROM asset {} ORDER BY sha256",
         rows_to_export("asset", history)

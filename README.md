@@ -19,7 +19,7 @@ npm test               # UI tests (from app/)
 
 If the installer build fails with "cannot move the file to a different disk drive", the checkout is on a different drive from `%TEMP%`. Set `TEMP` and `TMP` to a folder on the checkout's drive for that shell.
 
-The command-line tool: `cargo run -p sws-cli -- init <DIR> --name <NAME>` and `cargo run -p sws-cli -- info <DIR>`.
+The command-line tool, `sws`, creates, checks, backs up, restores, exports and upgrades universes without the app: `cargo run -p sws-cli -- --help` lists its commands. Results are JSON; the exit code is 1 when something failed or damage was found.
 
 ## Principles
 
