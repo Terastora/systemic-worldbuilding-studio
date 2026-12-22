@@ -161,6 +161,17 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
             }));
     }
 
+    match crate::folders::circles(&tx) {
+        Ok(names) => found.damage.extend(
+            names
+                .iter()
+                .map(|name| format!("the folder {name} is inside itself")),
+        ),
+        Err(e) => found
+            .damage
+            .push(format!("the folders can't be checked: {e}")),
+    }
+
     match universe.relationship_problems(&mut found.damage) {
         Ok(problems) => {
             let problems = problems.into_iter();

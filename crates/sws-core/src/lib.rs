@@ -6,6 +6,7 @@ mod entries;
 mod error;
 mod events;
 mod export;
+mod folders;
 mod history;
 mod links;
 mod migrate;
@@ -25,6 +26,9 @@ pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};
 pub use export::{ExportInfo, export, import};
+pub use folders::{
+    EntryMove, FiledEntry, FiledMatches, Filing, Folder, FolderChange, FolderPlace, Folders,
+};
 pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
 pub use pictures::{Picture, UnusedFiles};

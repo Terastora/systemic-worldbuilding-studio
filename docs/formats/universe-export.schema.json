@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 2
+      "const": 3
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -419,6 +419,54 @@
         "additionalProperties": false
       }
     },
+    "folders": {
+      "description": "The author's own folders for entries.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder this one is in."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "parent_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "entity_folders": {
+      "description": "Which folder an entry is in, the same in every timeline. An entry that isn't listed is in none.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "folder_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_id",
+          "folder_id"
+        ],
+        "additionalProperties": false
+      }
+    },
     "relationships": {
       "description": "Relationships between entries, per timeline.",
       "type": "array",
@@ -812,6 +860,8 @@
     "entity_aliases",
     "tags",
     "entity_tags",
+    "folders",
+    "entity_folders",
     "relationships",
     "assertions",
     "references",

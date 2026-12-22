@@ -37,6 +37,9 @@ pub fn type_id(n: u32) -> String {
 pub fn entry_id(n: u32) -> String {
     id(2, n)
 }
+pub fn folder_id(n: u32) -> String {
+    id(5, n)
+}
 
 struct Random(u64);
 
@@ -93,6 +96,7 @@ pub fn generate(dir: &Path, size: Size) -> Universe {
 
     let tx = conn.transaction().unwrap();
     entries(&tx, size, r);
+    folders(&tx, size);
     relationships(&tx, size, r);
     assertions(&tx, size, r);
     tx.commit().unwrap();
@@ -176,6 +180,26 @@ fn entries(tx: &Connection, size: Size, r: &mut Random) {
         [],
     )
     .unwrap();
+}
+
+/// A folder for every 20 entries, up to three levels deep. Every entry is in one, but for one in a hundred.
+fn folders(tx: &Connection, size: Size) {
+    let folders = size.entries / 20;
+    let mut folder = tx
+        .prepare("INSERT INTO folder(id, name, parent_id) VALUES (?1, 'Folder ' || ?2, ?3)")
+        .unwrap();
+    for n in 0..folders {
+        let parent = (n >= 10).then(|| folder_id(n / 10));
+        folder.execute(params![folder_id(n), n, parent]).unwrap();
+    }
+    let mut filed = tx
+        .prepare("INSERT INTO entity_folder(entity_id, folder_id) VALUES (?1, ?2)")
+        .unwrap();
+    for n in (0..size.entries).filter(|n| n % 100 != 99) {
+        filed
+            .execute([entry_id(n), folder_id(n % folders)])
+            .unwrap();
+    }
 }
 
 /// A start, sometimes uncertain, and an end up to a hundred years later.
