@@ -320,3 +320,63 @@ fn a_restored_universe_opens_and_can_be_added_to_the_list() {
     assert_eq!(s.list(false)[0].info.as_ref().unwrap(), &back);
     s.open(Path::new(&back.path), &NoopSink).unwrap();
 }
+
+#[test]
+fn a_backup_from_a_wrong_clock_never_pushes_out_real_ones() {
+    let (_tmp, u, dir) = universe();
+    let place = u.categories("canon").unwrap()[0].type_id.clone();
+    let first = auto_backup(&dir, 2, false).unwrap().unwrap();
+    let future = dir.join("backups/auto-20990101T000000Z.swsarchive");
+    std::fs::rename(&first.path, &future).unwrap();
+    let mut made = vec![];
+    for name in ["Ashfen", "Brine"] {
+        u.create_entry(&place, "canon", name).unwrap();
+        made.push(auto_backup(&dir, 2, false).unwrap().unwrap());
+        assert!(auto_backup(&dir, 2, false).unwrap().is_none(), "no change");
+    }
+    assert!(!future.exists());
+    assert!(made.iter().all(|b| Path::new(&b.path).exists()));
+}
+
+#[test]
+fn a_renamed_backup_is_the_authors_even_if_it_still_starts_with_auto() {
+    let (_tmp, _u, dir) = universe();
+    let made = auto_backup(&dir, 2, false).unwrap().unwrap();
+    for name in [
+        "auto-1",
+        "auto-2026-12-22",
+        "auto-20261222T000000Z-",
+        "auto-kept",
+    ] {
+        std::fs::copy(&made.path, dir.join(format!("backups/{name}.swsarchive"))).unwrap();
+    }
+    let automatic = backups(&dir).into_iter().filter(|b| b.automatic);
+    assert_eq!(automatic.count(), 1);
+}
+
+#[test]
+fn pictures_that_cannot_be_read_stop_the_backup() {
+    let (_tmp, _u, dir) = universe();
+    std::fs::remove_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets"), b"not a folder").unwrap();
+    assert!(matches!(backup(&dir, None), Err(CoreError::Io(_))));
+    assert!(names(&dir.join("backups")).is_empty());
+}
+
+#[test]
+fn opening_the_restored_copy_over_the_original_never_reports_it_closed() {
+    struct Log(std::sync::Mutex<Vec<bool>>);
+    impl sws_core::EventSink for Log {
+        fn emit(&self, e: sws_core::CoreEvent) {
+            let opened = matches!(e, sws_core::CoreEvent::UniverseOpened(_));
+            self.0.lock().unwrap().push(opened);
+        }
+    }
+    let (tmp, _u, dir) = universe();
+    let back = restore(Path::new(&backup(&dir, None).unwrap().path), None).unwrap();
+    let mut s = Session::new(tmp.path().join("config").join("recent.json"));
+    let log = Log(Default::default());
+    s.open(&dir, &log).unwrap();
+    s.open(Path::new(&back.path), &log).unwrap();
+    assert_eq!(*log.0.lock().unwrap(), [true, true]);
+}

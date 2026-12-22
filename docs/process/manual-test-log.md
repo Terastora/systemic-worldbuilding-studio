@@ -227,3 +227,10 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 7 | Z | Change something, close the window | Pass: the app ended after 0.5 s and the backup was written |
 
 Not run: the daily backup (covered by an automated test with a file dated yesterday), a large universe, macOS, Linux.
+
+**Build AA** = release build with the review fixes, before they were committed; same setup, new scratch universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 8 | AA | Steps 1 to 6 again | Pass |
+| 9 | AA | Add a 300 MB file to the pictures, close the universe, and close the window while its backup is running | Pass: the window went, the app ended when the 300 MB backup was complete, and no unfinished file stayed |

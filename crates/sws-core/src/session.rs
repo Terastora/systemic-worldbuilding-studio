@@ -109,7 +109,12 @@ impl Session {
     fn switch_to(&mut self, universe: Universe, sink: &dyn EventSink) -> UniverseInfo {
         let info = universe.info();
         if let Some(old) = self.current.replace(universe) {
-            old.close(sink);
+            // A restored copy has the id of its original: "closed" would then seem to mean the new one.
+            if old.info().id == info.id {
+                drop(old);
+            } else {
+                old.close(sink);
+            }
         }
         self.remember(&info.path);
         info

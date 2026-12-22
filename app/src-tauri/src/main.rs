@@ -5,8 +5,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 
 use sws_core::{
@@ -15,6 +15,13 @@ use sws_core::{
     TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+
+/// Read-held while a backup or restore runs: the app waits for it before it ends.
+static WORKING: RwLock<()> = RwLock::new(());
+
+fn working() -> std::sync::RwLockReadGuard<'static, ()> {
+    WORKING.read().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The session (open universe + recent list) lives in sws-core, where it is tested.
 struct AppState(Mutex<Session>);
@@ -87,6 +94,7 @@ fn open_universe(
 
 #[tauri::command(async)]
 fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), CoreError> {
+    let _working = working(); // before the page hears that the universe is closed
     let open = open_folder(&state);
     session(&state).close(&TauriSink(app));
     match open {
@@ -299,6 +307,7 @@ fn list_backups(path: String) -> Result<Vec<BackupInfo>, CoreError> {
 #[tauri::command(async)]
 fn back_up(path: String, folder: Option<String>) -> Result<BackupInfo, CoreError> {
     let folder = folder.as_deref().map(absolute).transpose()?;
+    let _working = working();
     sws_core::backup(absolute(&path)?, folder)
 }
 
@@ -310,6 +319,7 @@ fn restore_backup(
     folder: Option<String>,
 ) -> Result<UniverseInfo, CoreError> {
     let folder = folder.as_deref().map(absolute).transpose()?;
+    let _working = working();
     let info = sws_core::restore(absolute(&archive)?, folder)?;
     session(&state).remember(&info.path);
     Ok(info)
@@ -396,6 +406,8 @@ fn finish_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(),
     {
         eprintln!("automatic backup failed: {e}");
     }
+    // Any other backup or restore still running.
+    let _done = WORKING.write().unwrap_or_else(|e| e.into_inner());
     CLOSING.store(true, Ordering::SeqCst);
     window.close().map_err(|e| e.to_string())
 }
@@ -430,6 +442,7 @@ fn main() {
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_secs(600));
+                    let _working = working();
                     if let Some((dir, keep)) = open_folder(&handle.state())
                         && let Err(e) = sws_core::auto_backup(&dir, keep, true)
                     {

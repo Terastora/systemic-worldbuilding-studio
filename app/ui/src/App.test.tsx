@@ -141,6 +141,8 @@ test("right_clicking_a_universe_or_the_start_page_lists_what_you_can_do", async 
   expect(names()).toEqual(["Open", "Back up now", "Duplicate", "Archive", "Remove from list (keeps the folder)", "Choose a picture…"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("duplicate_universe", { path: "F:/Worlds/Vael" }));
+  fireEvent.contextMenu(screen.getByText(/Gone is not a universe/));
+  expect(names()).toEqual(["Remove from list (keeps the folder)"]);
   fireEvent.contextMenu(screen.getByText("Your universes"));
   expect(names()).toEqual(["New universe", "Open a universe folder", "Show archived universes", "Light mode", "Choose a picture…"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "New universe" }));

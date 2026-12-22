@@ -74,6 +74,8 @@ export default function App() {
 
   const menu = (at: Target, isCard: boolean): MenuItem[][] => {
     const u = isCard && universes.find((x) => `dir:${x.path}` === at.owner);
+    const remove = u && { label: "Remove from list (keeps the folder)", icon: <Trash2 size={15} aria-hidden="true" />, run: () => run(() => forgetUniverse(u.path)) };
+    if (u && !u.info) return [[remove as MenuItem]];
     if (u)
       return [
         [
@@ -88,7 +90,7 @@ export default function App() {
             ? { label: "Unarchive", icon: <ArchiveRestore size={15} aria-hidden="true" />, run: () => run(() => setArchived(u.path, false)) }
             : { label: "Archive", icon: <Archive size={15} aria-hidden="true" />, run: () => run(() => setArchived(u.path, true)) },
         ],
-        [{ label: "Remove from list (keeps the folder)", icon: <Trash2 size={15} aria-hidden="true" />, run: () => run(() => forgetUniverse(u.path)) }],
+        [remove as MenuItem],
       ];
     return [
       [
@@ -110,7 +112,7 @@ export default function App() {
     return (
       <>
         {status}
-        <Workspace key={current.id} universe={current} onClose={() => run(closeUniverse)} />
+        <Workspace key={current.path} universe={current} onClose={() => run(closeUniverse)} />
       </>
     );
 
@@ -148,8 +150,9 @@ export default function App() {
               // The whole card opens the universe for the mouse; keyboard users have the Open button.
               <li
                 key={u.path}
-                data-picture={u.info ? `dir:${u.path}` : undefined}
-                data-name={u.info?.name}
+                data-picture={`dir:${u.path}`}
+                data-name={u.info?.name ?? u.path}
+                data-bare={u.info ? undefined : ""}
                 className={`universe-card${u.info ? " openable" : " unavailable"}`}
                 onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
               >

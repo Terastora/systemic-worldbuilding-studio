@@ -58,13 +58,16 @@ pub struct BackupInfo {
 }
 
 fn damaged(why: impl std::fmt::Display) -> CoreError {
-    CoreError::Refused(format!(
-        "this backup is damaged ({why}); nothing was restored"
-    ))
+    CoreError::Refused(format!("this backup is damaged ({why})"))
 }
+
+/// Held for a whole backup, the check before and the pruning after: the daily one and the one on closing
+/// may meet.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Backs up the universe in `dir` into the folder `to`, or into its own `backups/`.
 pub fn backup(dir: &Path, to: Option<&Path>) -> Result<BackupInfo, CoreError> {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let own = dir.join("backups");
     let name = Universe::peek(dir)?.name;
     let name = folder_name(&name).unwrap_or_else(|_| "Universe".into());
@@ -77,6 +80,7 @@ pub fn auto_backup(dir: &Path, keep: u32, daily: bool) -> Result<Option<BackupIn
     if keep == 0 {
         return Ok(None);
     }
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let own = dir.join("backups");
     if let Some(last) = automatic_ones(&own).pop() {
         // A time in the future counts as old: a wrong clock must not stop backups.
@@ -95,10 +99,11 @@ pub fn auto_backup(dir: &Path, keep: u32, daily: bool) -> Result<Option<BackupIn
     old.retain(|p| p.as_path() != Path::new(&made.path));
     let extra = (old.len() + 1).saturating_sub(keep as usize);
     for path in old.iter().take(extra) {
-        std::fs::remove_file(path)?;
+        // The new backup is made, so a file that is locked now is left for the next time.
+        let _ = std::fs::remove_file(path);
     }
     // What a crash left of an unfinished backup.
-    for path in list(&own) {
+    for path in list(&own).unwrap_or_default() {
         let age = path.metadata().and_then(|m| m.modified());
         if path.extension().is_some_and(|e| e == "partial")
             && age.is_ok_and(|t| t.elapsed().is_ok_and(|a| a > DAY))
@@ -112,6 +117,7 @@ pub fn auto_backup(dir: &Path, keep: u32, daily: bool) -> Result<Option<BackupIn
 /// The backups in the universe's own folder, newest first.
 pub fn backups(dir: &Path) -> Vec<BackupInfo> {
     let mut found: Vec<_> = list(&dir.join("backups"))
+        .unwrap_or_default()
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == EXT))
         .map(|p| describe(&p))
@@ -196,8 +202,10 @@ fn prepare(dir: &Path, manifest: &Manifest) -> Result<(), CoreError> {
 /// Opens an archive and checks everything but the files' contents.
 fn open_archive(path: &Path) -> Result<(ZipArchive<File>, Manifest), CoreError> {
     let file = File::open(path)?;
-    let mut zip =
-        ZipArchive::new(file).map_err(|_| damaged("it isn't a complete .swsarchive file"))?;
+    let mut zip = ZipArchive::new(file).map_err(|e| match e {
+        zip::result::ZipError::Io(e) if e.kind() != std::io::ErrorKind::UnexpectedEof => e.into(),
+        _ => damaged("it isn't a complete .swsarchive file"),
+    })?;
     let manifest: serde_json::Value = {
         let entry = zip
             .by_name(MANIFEST)
@@ -296,9 +304,6 @@ fn copy_hashed(
 
 /// Writes `<to>/<prefix><UTC time>.swsarchive`, reads it back against its manifest, then names it.
 fn write_archive(dir: &Path, to: &Path, prefix: &str) -> Result<BackupInfo, CoreError> {
-    // The daily backup and the one on closing may meet.
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let info = Universe::peek(dir)?;
     if info.schema_version > SCHEMA_VERSION {
         return Err(CoreError::UnsupportedSchema {
@@ -307,18 +312,20 @@ fn write_archive(dir: &Path, to: &Path, prefix: &str) -> Result<BackupInfo, Core
         });
     }
     std::fs::create_dir_all(to)?;
-    let unique = uuid::Uuid::now_v7();
+    // Short, because Windows limits the length of a path.
+    let unique = &uuid::Uuid::now_v7().simple().to_string()[24..];
     let partial = to.join(format!("{unique}.partial"));
-    let db = to.join(format!("{unique}.sqlite.partial"));
+    let db = to.join(format!("{unique}.db.partial"));
     let written = (|| {
         let conn =
             Connection::open_with_flags(dir.join(DB_FILE), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         migrate::snapshot(&conn, &db, info.schema_version)?;
+        // A folder that can't be read stops the backup: one without its pictures must not replace a good one.
         // Listed after the database was copied: a picture's file is always stored before its record.
         let mut files = vec![(DB_FILE.to_string(), db.clone())];
-        for sub in list(&dir.join("assets")) {
-            for file in list(&sub) {
-                let path = [Some("assets"), name_of(&sub), name_of(&file)];
+        for sub in list(&dir.join("assets"))?.iter().filter(|s| s.is_dir()) {
+            for file in list(sub)? {
+                let path = [Some("assets"), name_of(sub), name_of(&file)];
                 let path = path.map(Option::unwrap_or_default).join("/");
                 if is_asset(&path) {
                     files.push((path, file));
@@ -362,11 +369,18 @@ fn write_archive(dir: &Path, to: &Path, prefix: &str) -> Result<BackupInfo, Core
         zip.write_all(&text)?;
         zip.finish().map_err(failed)?.sync_all()?;
 
-        let (mut zip, manifest) = open_archive(&partial)?;
-        for file in &manifest.files {
-            copy_checked(&mut zip, file, &mut std::io::sink())?;
-        }
-        drop(zip);
+        (|| {
+            let (mut zip, manifest) = open_archive(&partial)?;
+            for file in &manifest.files {
+                copy_checked(&mut zip, file, &mut std::io::sink())?;
+            }
+            Ok(())
+        })()
+        .map_err(|e: CoreError| {
+            CoreError::Io(format!(
+                "the new backup could not be read back, so it was not kept: {e}"
+            ))
+        })?;
         let stamp = created_at.replace(['-', ':'], "");
         let path = (1..)
             .map(|n| match n {
@@ -394,24 +408,34 @@ fn describe(path: &Path) -> BackupInfo {
     }
 }
 
-/// `auto-<time>`, exactly: renaming a backup is how the author keeps it.
+/// `auto-<time>` or `auto-<time>-<n>`, exactly: renaming a backup is how the author keeps it.
 fn is_automatic(path: &Path) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let shape = |s: &str| {
+        let (time, n) = s.split_once('-').unwrap_or((s, "1"));
+        let Some((day, clock)) = time.strip_suffix('Z').and_then(|t| t.split_once('T')) else {
+            return false;
+        };
+        digits(n) && digits(day) && day.len() == 8 && digits(clock) && clock.len() == 6
+    };
     path.extension().is_some_and(|e| e == EXT)
         && path
             .file_stem()
             .and_then(|s| s.to_str()?.strip_prefix("auto-"))
-            .is_some_and(|t| {
-                t.bytes()
-                    .all(|b| matches!(b, b'0'..=b'9' | b'T' | b'Z' | b'-'))
-            })
+            .is_some_and(shape)
 }
 
-/// Oldest first: the time is in the name.
+/// Oldest first: the time is in the name. One from the future was made while the clock was wrong. It counts
+/// as the oldest, or it would push out every real one after it.
 fn automatic_ones(folder: &Path) -> Vec<PathBuf> {
-    let mut found = list(folder);
+    let now = format!("auto-{}", now_utc().replace(['-', ':'], ""));
+    let mut found = list(folder).unwrap_or_default();
     found.retain(|p| is_automatic(p));
-    // Without the extension, or `<time>-2` would come before `<time>`.
-    found.sort_by_key(|p| p.file_stem().map(ToOwned::to_owned));
+    found.sort_by_key(|p| {
+        // Without the extension, or `<time>-2` would come before `<time>`.
+        let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+        (stem[..now.len()] <= *now, stem.into_owned())
+    });
     found
 }
 
@@ -427,7 +451,11 @@ fn name_of(path: &Path) -> Option<&str> {
     path.file_name()?.to_str()
 }
 
-fn list(folder: &Path) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten();
-    entries.filter_map(|e| Some(e.ok()?.path())).collect()
+/// A folder that isn't there is empty; one that can't be read is an error.
+fn list(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+    match std::fs::read_dir(folder) {
+        Ok(entries) => entries.map(|e| Ok(e?.path())).collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e),
+    }
 }
