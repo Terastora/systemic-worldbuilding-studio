@@ -1,5 +1,5 @@
-import { ImagePlus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ImagePlus, Map as MapIcon } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { clearPicture, errorMessage, listPictures, setPicture } from "./api";
 
 /** Which picture each page and card shows, by owner: `start`, `dir:<folder>`, `universe`, `type:<id>`, `entry:<id>`. */
@@ -24,20 +24,31 @@ export const usePicture = (owner: string): string | undefined =>
 /** Changes whenever any choice does. */
 export const useAllPictures = () => useSyncExternalStore((changed) => (listeners.add(changed), () => void listeners.delete(changed)), () => chosen);
 
-type Target = { owner: string; name: string };
+export type Target = { owner: string; name: string; archived?: boolean };
+export type MenuItem = { label: string; icon: ReactNode; keys?: string; run: () => void };
 
 /** Places where a right-click keeps its usual meaning (copy, paste, spelling). */
-const TEXT = "input, textarea, select, .doc, .body-source, .popup, .dialog-backdrop, .sidebar, .details";
+const TEXT = "input, textarea, select, [contenteditable=true], .body-source, .popup, .dialog-backdrop";
 
 /**
- * One per screen. Right-clicking anything marked `data-picture`, or the page's own background, offers a picture
- * for it; the button does the same for the page. `reload` changes when the list on screen does.
+ * One per screen: the right-click menu. For anything marked `data-picture`, or for the page's own background, it
+ * lists what `items` gives (in groups), then its picture. The button offers only the page's picture. `reload`
+ * changes when the list on screen does.
  */
-export function PictureMenu({ page, reload, onError }: { page: Target; reload?: unknown; onError: (message: string | null) => void }) {
-  const [menu, setMenu] = useState<(Target & { x: number; y: number }) | null>(null);
+export function PageMenu({
+  page,
+  items,
+  reload,
+  onError,
+}: {
+  page: Target;
+  items: (at: Target, isCard: boolean) => MenuItem[][];
+  reload?: unknown;
+  onError: (message: string | null) => void;
+}) {
+  const [menu, setMenu] = useState<(Target & { x: number; y: number; from: "card" | "page" | "button" }) | null>(null);
   const [busy, setBusy] = useState(false);
   // Read by the right-click handler, which is set up once.
-  const saving = useRef(false);
   const pageRef = useRef(page);
   pageRef.current = page;
   const target = useRef(page);
@@ -47,26 +58,30 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
 
   const run = (action: () => Promise<unknown>) => {
     onError(null);
-    saving.current = true;
     setBusy(true);
     action()
       .then(load)
       .catch((err) => onError(errorMessage(err)))
-      .finally(() => {
-        saving.current = false;
-        setBusy(false);
-      });
+      .finally(() => setBusy(false));
   };
   useEffect(() => {
     load().catch((err) => onError(errorMessage(err)));
   }, [reload]);
   useEffect(() => () => show({}), []);
 
-  const openAt = (at: Target, x: number, y: number) => {
-    if (saving.current) return;
-    opener.current = document.activeElement as HTMLElement | null;
-    setMenu({ ...at, x: Math.max(8, Math.min(x, window.innerWidth - 260)), y: Math.max(8, Math.min(y, window.innerHeight - 150)) });
+  const openAt = (at: Target, from: "card" | "page" | "button", x: number, y: number) => {
+    // A right-click while the menu is open must not make the menu itself the place to return to.
+    if (!box.current) opener.current = document.activeElement as HTMLElement | null;
+    setMenu({ ...at, from, x, y });
   };
+  // Kept inside the window, whatever its length.
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!menu || !box.current) return;
+    const { width, height } = box.current.getBoundingClientRect();
+    box.current.style.left = `${Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))}px`;
+    box.current.style.top = `${Math.max(8, Math.min(menu.y, window.innerHeight - height - 8))}px`;
+  }, [menu]);
   useEffect(() => {
     const onMenu = (e: MouseEvent) => {
       const el = e.target as Element;
@@ -74,9 +89,10 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
       if (!card && (el.closest(TEXT) || !window.getSelection()?.isCollapsed)) return;
       e.preventDefault();
       // The keyboard's menu key gives no pointer position.
-      const box = el.getBoundingClientRect();
-      const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [box.left + 16, box.top + 16];
-      openAt(card ? { owner: card.dataset.picture!, name: card.dataset.name! } : pageRef.current, x, y);
+      const at = el.getBoundingClientRect();
+      const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [at.left + 16, at.top + 16];
+      if (card) openAt({ owner: card.dataset.picture!, name: card.dataset.name!, archived: "archived" in card.dataset }, "card", x, y);
+      else openAt(pageRef.current, "page", x, y);
     };
     window.addEventListener("contextmenu", onMenu);
     return () => window.removeEventListener("contextmenu", onMenu);
@@ -86,6 +102,25 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
     setMenu(null);
     opener.current?.focus();
   };
+  const groups: (MenuItem & { disabled?: boolean })[][] = menu
+    ? [
+        ...(menu.from === "button" ? [] : items(menu, menu.from === "card")),
+        [
+          {
+            label: set ? "Change picture…" : "Choose a picture…",
+            icon: <ImagePlus size={15} aria-hidden="true" />,
+            disabled: busy,
+            run: () => {
+              target.current = menu;
+              file.current!.click();
+            },
+          },
+          ...(set
+            ? [{ label: "Go back to the drawn map", icon: <MapIcon size={15} aria-hidden="true" />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }]
+            : []),
+        ],
+      ].filter((group) => group.length > 0)
+    : [];
   return (
     <>
       <button
@@ -96,8 +131,8 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
         aria-haspopup="menu"
         aria-disabled={busy}
         onClick={(e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          openAt(page, box.left, box.bottom + 6);
+          const at = e.currentTarget.getBoundingClientRect();
+          openAt(page, "button", at.left, at.bottom + 6);
         }}
       >
         <ImagePlus size={16} aria-hidden="true" />
@@ -118,9 +153,10 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
       {menu && (
         <div
           key={`${menu.owner} ${menu.x} ${menu.y}`}
+          ref={box}
           role="menu"
-          aria-label={`Picture for ${menu.name}`}
-          className="popup picture-menu"
+          aria-label={menu.name}
+          className="popup page-menu"
           style={{ left: menu.x, top: menu.y }}
           // WebKit doesn't focus a pressed button, so the press itself must not take the focus away.
           onMouseDown={(e) => e.preventDefault()}
@@ -132,38 +168,36 @@ export function PictureMenu({ page, reload, onError }: { page: Target; reload?: 
             }
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
-              const items = [...e.currentTarget.querySelectorAll("button")];
-              items[(items.indexOf(document.activeElement as HTMLButtonElement) + 1) % items.length].focus();
+              const all = [...e.currentTarget.querySelectorAll("button")];
+              const step = e.key === "ArrowDown" ? 1 : -1;
+              all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].focus();
             }
           }}
         >
           <small>{menu.name}</small>
-          <button
-            type="button"
-            role="menuitem"
-            className="ghost"
-            autoFocus
-            onClick={() => {
-              target.current = menu;
-              close();
-              file.current!.click();
-            }}
-          >
-            <ImagePlus size={15} aria-hidden="true" /> {set ? "Choose another picture…" : "Choose a picture…"}
-          </button>
-          {set && (
-            <button
-              type="button"
-              role="menuitem"
-              className="ghost"
-              onClick={() => {
-                close();
-                run(() => clearPicture(menu.owner));
-              }}
-            >
-              <Trash2 size={15} aria-hidden="true" /> Go back to the drawn map
-            </button>
-          )}
+          {groups.map((group, g) => (
+            <Fragment key={group[0].label}>
+              {g > 0 && <hr />}
+              {group.map((item, i) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  className="ghost"
+                  autoFocus={g === 0 && i === 0}
+                  aria-disabled={item.disabled}
+                  onClick={() => {
+                    if (item.disabled) return;
+                    close();
+                    item.run();
+                  }}
+                >
+                  {item.icon} {item.label}
+                  {item.keys && <kbd>{item.keys}</kbd>}
+                </button>
+              ))}
+            </Fragment>
+          ))}
         </div>
       )}
     </>

@@ -902,6 +902,11 @@ button.danger:hover {
   flex: 1 1 3em;
   max-width: 100%;
 }
+/* Buttons move together. */
+.title-actions {
+  display: flex;
+  gap: 0.5rem;
+}
 .title-row .spacer {
   display: none;
 }
@@ -1306,16 +1311,44 @@ button.primary.danger {
   z-index: 9;
   padding: 0.45rem;
 }
-.picture-menu {
+.page-menu {
   display: grid;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   min-width: 230px;
 }
-.picture-menu small {
+.page-menu small {
   padding: 0.2rem 0.95rem 0.35rem;
 }
-.picture-menu button {
+.page-menu button {
   justify-content: flex-start;
   border-radius: 9px;
+}
+/* One list, not a stack of buttons, also inside the top bar, which draws its own buttons as pills. */
+.page-menu[role] .ghost:not(:hover, :focus) {
+  background: none;
+}
+.page-menu[role] .ghost {
+  backdrop-filter: none;
+}
+.page-menu[role] .ghost:not(:focus-visible) {
+  box-shadow: none;
+}
+.page-menu [aria-disabled="true"] {
+  opacity: 0.5;
+}
+.page-menu hr {
+  width: 100%;
+  margin: 0.35rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.page-menu kbd {
+  margin-left: auto;
+  padding-left: 1.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
 }
 .editor-bar .table-row {
   order: 1;
