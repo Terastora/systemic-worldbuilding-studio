@@ -18,8 +18,13 @@ fn picture() -> Picture {
 /// A universe with at least one record of every kind, and values that are easy to spoil.
 fn universe() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
-    let u = Universe::create_in(tmp.path(), "Vael").unwrap();
+    let mut u = Universe::create_in(tmp.path(), "Vael").unwrap();
     let place = u.create_type("Places", None).unwrap().id;
+    let field = serde_json::json!({"id": "f1", "key": "z", "label": "Z", "kind": "number",
+        "required": false, "indexed": true, "min": null, "max": null, "pattern": null,
+        "options": [], "target_type": null});
+    let field = serde_json::from_value(field).unwrap();
+    u.apply_type_change(&place, &[field], 1).unwrap();
     let town = u.create_type("Towns", Some(&place)).unwrap().id;
     let salt = u.create_entry(&place, "canon", "Saltmarch").unwrap().id;
     let ash = u
@@ -53,6 +58,35 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
     (tmp, dir)
 }
 
+/// Every stored row, without the history and the derived tables.
+fn rows(dir: impl AsRef<Path>) -> Vec<String> {
+    let conn = Connection::open(dir.as_ref().join("universe.sqlite")).unwrap();
+    let names = |sql: &str| -> Vec<String> {
+        let mut query = conn.prepare(sql).unwrap();
+        let found = query.query_map([], |r| r.get(0)).unwrap();
+        found.map(Result::unwrap).collect()
+    };
+    let mut all = names(
+        "SELECT sql FROM sqlite_schema WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+    );
+    assert!(all.iter().any(|sql| sql.contains("attr_")), "{all:#?}");
+    for table in names(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'entity_fts%'
+           AND name NOT LIKE 'sqlite_%' AND name <> 'revision' ORDER BY name",
+    ) {
+        let mut query = conn
+            .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+            .unwrap();
+        let columns = query.column_count();
+        let mut found = query.query([]).unwrap();
+        while let Some(row) = found.next().unwrap() {
+            let values: Vec<_> = (0..columns).map(|i| row.get_ref(i).unwrap()).collect();
+            all.push(format!("{table} {values:?}"));
+        }
+    }
+    all
+}
+
 fn json(folder: impl AsRef<Path>) -> String {
     std::fs::read_to_string(folder.as_ref().join("universe.json")).unwrap()
 }
@@ -66,6 +100,9 @@ fn an_export_read_into_an_empty_universe_exports_the_same_again() {
         let made = import(Path::new(&first.path), &tmp.path().join("new")).unwrap();
         let again = export(Path::new(&made.path), None, history).unwrap();
         assert_eq!(json(&first.path), json(&again.path));
+        // The same loss twice would look equal above.
+        assert_eq!(rows(&dir), rows(&made.path));
+        assert!(json(&first.path).contains("\"exists_from_hi\": 9007199254740993"));
         let text = json(&first.path);
         assert!(
             text.contains(
@@ -222,4 +259,73 @@ fn a_picture_record_that_leads_elsewhere_is_never_followed() {
     conn.execute("UPDATE asset SET ext = '/../../universe.sqlite'", [])
         .unwrap();
     assert!(matches!(export(&dir, None, false), Err(CoreError::Db(_))));
+}
+
+#[test]
+fn what_the_author_took_away_only_leaves_with_the_history() {
+    let (_tmp, dir) = universe();
+    let u = Universe::open(&dir).unwrap();
+    let id = u.find_entries("canon", "zout").unwrap()[0].id.clone();
+    let owner = format!("entry:{id}");
+    let mut other = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(3, 3)
+        .write_to(&mut other, image::ImageFormat::Png)
+        .unwrap();
+    u.set_picture(
+        &owner,
+        &Picture::read("SECRET.png", other.get_ref()).unwrap(),
+    )
+    .unwrap();
+    u.clear_picture(&owner).unwrap();
+    u.set_tags(&id, &["coast".into(), "SECRET-tag".into()])
+        .unwrap();
+    u.set_tags(&id, &["coast".into()]).unwrap();
+    let without = export(&dir, None, false).unwrap();
+    assert!(!json(&without.path).contains("SECRET"));
+    assert!(json(&without.path).contains("coast"));
+    assert_eq!(without.pictures, 1);
+    let with = export(&dir, None, true).unwrap();
+    assert!(json(&with.path).contains("SECRET.png") && json(&with.path).contains("SECRET-tag"));
+    assert_eq!(with.pictures, 2);
+}
+
+#[test]
+fn a_damaged_picture_is_left_out_so_that_the_rest_can_be_read() {
+    let (tmp, dir) = universe();
+    let file = Universe::open(&dir)
+        .unwrap()
+        .picture_file("universe")
+        .unwrap();
+    std::fs::write(file, b"broken").unwrap();
+    let made = export(&dir, None, false).unwrap();
+    assert_eq!((made.pictures, made.missing), (0, 1));
+    import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
+}
+
+#[test]
+fn exports_started_at_the_same_moment_all_succeed() {
+    let (_tmp, dir) = universe();
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..3)
+            .map(|_| s.spawn(|| export(&dir, None, false)))
+            .collect();
+        for made in all {
+            made.join().unwrap().unwrap();
+        }
+    });
+    assert_eq!(std::fs::read_dir(dir.join("exports")).unwrap().count(), 3);
+}
+
+#[test]
+fn a_value_that_cannot_be_exported_is_named() {
+    let (_tmp, dir) = universe();
+    let conn = Connection::open(dir.join("universe.sqlite")).unwrap();
+    conn.execute("UPDATE relationship SET strength = 9e999 WHERE vid = 1", [])
+        .unwrap();
+    let error = export(&dir, None, false).unwrap_err().to_string();
+    assert!(
+        error.contains("strength") && error.contains("relationship"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read_dir(dir.join("exports")).unwrap().count(), 0);
 }

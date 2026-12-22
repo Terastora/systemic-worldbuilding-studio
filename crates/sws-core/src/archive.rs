@@ -156,7 +156,10 @@ pub fn restore(archive: &Path, parent: Option<&Path>) -> Result<UniverseInfo, Co
         let folder = folder_name(&manifest.name).unwrap_or_else(|_| "Restored universe".into());
         let target = unused_folder(parent, &folder, "restored");
         move_folder(&partial, &target)?;
-        Universe::peek(&target)
+        // Fails if the path is now too long for SQLite.
+        Universe::peek(&target).inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&target); // this call created it
+        })
     })();
     if restored.is_err() {
         let _ = std::fs::remove_dir_all(&partial); // this call created it

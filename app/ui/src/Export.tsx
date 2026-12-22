@@ -21,6 +21,10 @@ export default function Export({ path }: { path: string }) {
     <section className="backups" aria-label="Export">
       <h2>Export</h2>
       <small>Everything in this universe as one readable JSON file, with the pictures beside it, for use in other programs. To keep a copy for this app, make a backup instead.</small>
+      <label className="check">
+        <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />
+        Include the change history. It also holds text, tags and pictures you have taken away.
+      </label>
       <form className="backup-form" onSubmit={(e) => e.preventDefault()}>
         <label className="grow">
           Export folder (empty: inside this universe's folder)
@@ -30,10 +34,6 @@ export default function Export({ path }: { path: string }) {
           <FileJson size={14} aria-hidden="true" /> Export
         </button>
       </form>
-      <label className="check">
-        <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />
-        Include the change history. It also holds text you have deleted.
-      </label>
       {(busy || message) && (
         <p role={message?.bad ? "alert" : "status"} className={message?.bad ? "field-problem" : "path"}>
           {busy ? "Exporting…" : message?.text}

@@ -5,6 +5,6 @@
  */
 export type ExportInfo = { path: string, entries: number, pictures: number, 
 /**
- * Pictures whose file is gone from the universe's folder, so they could not be exported.
+ * Pictures whose file is gone or damaged, so they could not be exported.
  */
 missing: number, };

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
+use std::sync::Mutex;
 
 use rusqlite::types::{Value, ValueRef};
 use rusqlite::{Connection, OpenFlags, params_from_iter};
@@ -48,6 +49,22 @@ const LISTS: &[(&str, &str, &str)] = &[
 ];
 const HISTORY: &str = "revisions";
 
+/// Without the history, what the author took away stays out too: these rows outlive their last use.
+const IN_USE: &[(&str, &str)] = &[
+    ("tag", "WHERE id IN (SELECT tag_id FROM entity_tag)"),
+    ("asset", "WHERE sha256 IN (SELECT sha256 FROM picture)"),
+];
+
+fn rows_to_export(table: &str, history: bool) -> &'static str {
+    IN_USE
+        .iter()
+        .find(|(t, _)| !history && *t == table)
+        .map_or("", |(_, only)| only)
+}
+
+/// Two exports in the same second would pick the same folder name.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 /// Columns that hold JSON text; in the file it is part of the JSON, character for character.
 const JSON: &[&str] = &[
     "schema_json",
@@ -78,7 +95,7 @@ pub struct ExportInfo {
     pub path: String,
     pub entries: u32,
     pub pictures: u32,
-    /// Pictures whose file is gone from the universe's folder, so they could not be exported.
+    /// Pictures whose file is gone or damaged, so they could not be exported.
     pub missing: u32,
 }
 
@@ -93,6 +110,7 @@ pub fn export(dir: &Path, to: Option<&Path>, history: bool) -> Result<ExportInfo
     if found < supported {
         return Err(CoreError::NeedsUpgrade { found, supported });
     }
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let own = dir.join("exports");
     let to = to.unwrap_or(&own);
     std::fs::create_dir_all(to)?;
@@ -109,7 +127,7 @@ pub fn export(dir: &Path, to: Option<&Path>, history: bool) -> Result<ExportInfo
         std::fs::write(partial.join("universe.schema.json"), SCHEMA)?;
 
         let (mut pictures, mut missing) = (0, 0);
-        for path in asset_paths(&tx)? {
+        for path in asset_paths(&tx, history)? {
             let from = dir.join(&path);
             if !from.is_file() {
                 missing += 1;
@@ -117,8 +135,20 @@ pub fn export(dir: &Path, to: Option<&Path>, history: bool) -> Result<ExportInfo
             }
             let target = partial.join(&path);
             std::fs::create_dir_all(target.parent().expect("inside the new folder"))?;
-            std::fs::copy(from, target)?;
-            pictures += 1;
+            let mut out = File::create(&target)?;
+            match copy_hashed(File::open(from)?, &mut out, refused) {
+                Ok((_, sha)) if path.contains(&format!("/{sha}.")) => {
+                    out.sync_all()?;
+                    pictures += 1;
+                }
+                // Damaged or unreadable. Reading the export back would refuse it, so it stays out.
+                Ok(_) | Err(CoreError::Refused(_)) => {
+                    drop(out);
+                    std::fs::remove_file(target)?;
+                    missing += 1;
+                }
+                Err(e) => return Err(e),
+            }
         }
         let entries = tx.query_row("SELECT count(*) FROM entity", [], |r| r.get(0))?;
         let name = folder_name(&info.name).unwrap_or_else(|_| "Universe".into());
@@ -153,6 +183,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
     )?;
     if format != FORMAT {
         return Err(refused("it isn't a universe export"));
+    }
+    if version == 0 {
+        return Err(refused("its format version is not valid"));
     }
     if version > FORMAT_VERSION {
         return Err(refused("it was made by a newer version of the app"));
@@ -204,7 +237,7 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
         tx.commit()
             .map_err(|_| refused("a record refers to one that isn't there"))?;
         crate::types::sync_indexes(&universe.conn)?;
-        for path in asset_paths(&universe.conn)? {
+        for path in asset_paths(&universe.conn, true)? {
             let from = folder.join(&path);
             if !from.is_file() {
                 continue; // the export said so when it was made
@@ -222,7 +255,10 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
         let folder = folder_name(name).unwrap_or_else(|_| "Imported universe".into());
         let target = unused_folder(parent, &folder, "imported");
         move_folder(partial, &target)?;
-        Universe::peek(&target)
+        // Fails if the path is now too long for SQLite.
+        Universe::peek(&target).inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(&target); // this call created it
+        })
     })
 }
 
@@ -251,8 +287,11 @@ fn in_new_folder<T>(
 
 /// Every stored picture's path inside the universe or export. The names become file paths, and the data may
 /// come from someone else, so anything but our own shape is an error.
-fn asset_paths(conn: &Connection) -> Result<Vec<String>, CoreError> {
-    let mut query = conn.prepare("SELECT sha256, ext FROM asset ORDER BY sha256")?;
+fn asset_paths(conn: &Connection, history: bool) -> Result<Vec<String>, CoreError> {
+    let mut query = conn.prepare(&format!(
+        "SELECT sha256, ext FROM asset {} ORDER BY sha256",
+        rows_to_export("asset", history)
+    ))?;
     let rows = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
     rows.map(|row| {
         let (sha, ext) = row?;
@@ -280,7 +319,10 @@ fn write_json(conn: &Connection, out: &mut impl Write, history: bool) -> Result<
     out.write_all(text(&settings)?.as_bytes())?;
     for (list, table, key) in LISTS.iter().filter(|l| history || l.0 != HISTORY) {
         write!(out, ",\n\"{list}\": [")?;
-        let mut query = conn.prepare(&format!("SELECT * FROM {table} ORDER BY {key}"))?;
+        let mut query = conn.prepare(&format!(
+            "SELECT * FROM {table} {} ORDER BY {key}",
+            rows_to_export(table, history)
+        ))?;
         let columns: Vec<String> = query.column_names().map(|c| c.to_string()).collect();
         let mut rows = query.query([])?;
         let mut line = String::new();
@@ -289,7 +331,13 @@ fn write_json(conn: &Connection, out: &mut impl Write, history: bool) -> Result<
             for (i, column) in columns.iter().enumerate() {
                 let comma = if i > 0 { ", " } else { "" };
                 write!(line, "{comma}\"{column}\": ").expect("writing to a string");
-                line.push_str(&value(column, row.get_ref(i)?)?);
+                let text = value(column, row.get_ref(i)?).ok_or_else(|| {
+                    let id = row.get::<_, Value>(0);
+                    CoreError::Db(format!(
+                        "'{column}' of the {table} {id:?} holds a value that can't be exported"
+                    ))
+                })?;
+                line.push_str(&text);
             }
             line.push('}');
             out.write_all(line.as_bytes())?;
@@ -306,22 +354,22 @@ fn text(value: &impl Serialize) -> Result<String, CoreError> {
     serde_json::to_string(value).map_err(|e| CoreError::Io(e.to_string()))
 }
 
-fn value(column: &str, stored: ValueRef) -> Result<String, CoreError> {
-    let bad = || CoreError::Db(format!("'{column}' holds a value that can't be exported"));
-    Ok(match stored {
+/// The value as JSON; `None` if JSON can't hold it.
+fn value(column: &str, stored: ValueRef) -> Option<String> {
+    Some(match stored {
         ValueRef::Null => "null".into(),
         ValueRef::Integer(n) if YES_NO.contains(&column) => (n != 0).to_string(),
         ValueRef::Integer(n) => n.to_string(),
-        ValueRef::Real(n) if n.is_finite() => text(&n)?,
+        ValueRef::Real(n) if n.is_finite() => text(&n).ok()?,
         ValueRef::Text(bytes) => {
-            let stored = std::str::from_utf8(bytes).map_err(|_| bad())?;
+            let stored = std::str::from_utf8(bytes).ok()?;
             match JSON.contains(&column) {
                 // Checked again: one broken value would make the whole file unreadable.
-                true => parse::<&RawValue>(stored).map_err(|_| bad())?.get().into(),
-                false => text(&stored)?,
+                true => parse::<&RawValue>(stored).ok()?.get().into(),
+                false => text(&stored).ok()?,
             }
         }
-        _ => return Err(bad()),
+        _ => return None,
     })
 }
 

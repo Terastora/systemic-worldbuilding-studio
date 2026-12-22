@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { beforeClose } from "./api";
 import Export from "./Export";
 
 const invoke = vi.fn();
@@ -28,4 +29,15 @@ test("missing_pictures_and_failures_are_told", async () => {
   invoke.mockRejectedValue({ kind: "Io", message: "the drive is full" });
   await press();
   expect(screen.getByRole("alert").textContent).toBe("the drive is full");
+});
+
+test("what_still_has_to_be_saved_is_saved_first", async () => {
+  const order: string[] = [];
+  invoke.mockImplementation(async (c: string) => (order.push(c), { path: "E:/Out/Vael", entries: 1, pictures: 0, missing: 0 }));
+  beforeClose.save = async () => (await new Promise((r) => setTimeout(r, 5)), void order.push("saved"));
+  render(<Export path="F:/W/Vael" />);
+  await press();
+  await screen.findByText(/^Exported/);
+  beforeClose.save = async () => {};
+  expect(order).toEqual(["saved", "export_universe"]);
 });

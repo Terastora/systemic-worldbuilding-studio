@@ -248,3 +248,11 @@ Not run: the daily backup (covered by an automated test with a file dated yester
 | 5 | AB | Look for unfinished folders afterwards | Pass: none |
 
 Not run: a large universe, macOS, Linux.
+
+**Build AC** = release build with the review fixes, before they were committed; same setup, new scratch universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 6 | AC | Take a picture and a tag away again; export without the history, then with it | Pass: neither is in the first export; both are in the second |
+| 7 | AC | Type in an article, go to the overview at once and export | Pass: the last words are in the file |
+| 8 | AC | Damage the picture's file, export | Pass: the picture is left out and the author is told |
