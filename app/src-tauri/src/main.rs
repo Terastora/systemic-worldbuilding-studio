@@ -195,6 +195,20 @@ fn delete_entry(state: State<'_, AppState>, id: String) -> Result<DeleteOutcome,
     session(&state).with_current(|u| u.delete_entry(&id))
 }
 
+#[tauri::command(async)]
+fn list_link_targets(
+    state: State<'_, AppState>,
+    timeline: String,
+    type_id: Option<String>,
+) -> Result<Vec<EntrySummary>, CoreError> {
+    session(&state).with_current(|u| u.link_targets(&timeline, type_id.as_deref()))
+}
+
+#[tauri::command(async)]
+fn calendar_year_days(state: State<'_, AppState>) -> Result<u32, CoreError> {
+    session(&state).with_current(|u| u.calendar_year_days())
+}
+
 // Entity types (#8).
 
 #[tauri::command(async)]
@@ -283,7 +297,9 @@ fn main() {
             archive_entry,
             restore_entry,
             list_archived,
-            delete_entry
+            delete_entry,
+            list_link_targets,
+            calendar_year_days
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

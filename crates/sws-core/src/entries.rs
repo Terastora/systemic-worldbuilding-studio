@@ -301,6 +301,32 @@ impl Universe {
         Ok(())
     }
 
+    /// Entries a link field may point at: the target type and its child types, or every entry when the
+    /// field allows any. Archived entries are left out.
+    pub fn link_targets(
+        &self,
+        timeline: &str,
+        type_id: Option<&str>,
+    ) -> Result<Vec<EntrySummary>, CoreError> {
+        // shortcut: lists every candidate; switch to a filtered, paged search when worlds outgrow a list (#11).
+        let filter = match type_id {
+            Some(_) => format!(
+                "{LIVE} AND x.entity_id IN (SELECT id FROM entity WHERE type_id IN (
+                   WITH RECURSIVE sub(id) AS (SELECT :type UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)
+                   SELECT id FROM sub))"
+            ),
+            None => LIVE.to_string(),
+        };
+        let sql = format!(
+            "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
+            resolved(Fact::Entity, &filter)
+        );
+        match type_id {
+            Some(t) => self.summaries(&sql, named_params! {":tl": timeline, ":type": t}),
+            None => self.summaries(&sql, named_params! {":tl": timeline}),
+        }
+    }
+
     /// Archived entries of a type, as they stand in the timeline.
     pub fn archived_entries(
         &self,

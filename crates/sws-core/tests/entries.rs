@@ -500,3 +500,29 @@ fn deleting_removes_versions_aliases_tags_and_outgoing_links() {
         .unwrap();
     assert_eq!(history, 1, "the revision log keeps the deleted row");
 }
+
+#[test]
+fn link_targets_are_the_target_type_and_its_child_types() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (u, chars, factions) = world(tmp.path());
+    let houses = u.create_type("Houses", Some(&factions)).unwrap();
+    let guild = u.create_entry(&factions, "canon", "Salt Guild").unwrap();
+    let varn = u.create_entry(&houses.id, "canon", "House Varn").unwrap();
+    let ilse = u.create_entry(&chars, "canon", "Ilse").unwrap();
+    let gone = u.create_entry(&factions, "canon", "Gone").unwrap();
+    u.archive_entry(&gone.id).unwrap();
+    let ids = |t: Option<&str>| -> Vec<String> {
+        u.link_targets("canon", t)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+    assert_eq!(
+        ids(Some(&factions)),
+        [varn.id.clone(), guild.id.clone()],
+        "sorted by name, archived left out"
+    );
+    assert_eq!(ids(None).len(), 3);
+    assert!(ids(None).contains(&ilse.id));
+}

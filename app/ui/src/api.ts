@@ -66,6 +66,9 @@ export const restoreEntry = (id: string) => invoke<void>("restore_entry", { id }
 export const listArchived = (timeline: string, typeId: string) =>
   invoke<EntrySummary[]>("list_archived", { timeline, typeId });
 export const deleteEntry = (id: string) => invoke<DeleteOutcome>("delete_entry", { id });
+export const listLinkTargets = (timeline: string, typeId: string | null) =>
+  invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
+export const calendarYearDays = () => invoke<number>("calendar_year_days");
 
 export const onCoreEvent = (cb: (event: CoreEvent) => void): Promise<() => void> =>
   listen<CoreEvent>("core-event", (e) => cb(e.payload));
