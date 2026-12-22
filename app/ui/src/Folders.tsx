@@ -608,7 +608,7 @@ export default function FolderTree(p: Props) {
   };
 
   const box = () => (
-    <div className="naming">
+    <div key={naming!.key} className="naming">
       <div className="line">
         <FolderOpen size={15} aria-hidden="true" />
         <input

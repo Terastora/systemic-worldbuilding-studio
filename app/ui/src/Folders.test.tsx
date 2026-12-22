@@ -976,9 +976,11 @@ test("New folder twice doesn't propose the same name", async () => {
   await start();
   await click(row("New folder"));
   hold = "create_folder";
+  row("New folder").focus(); // as a real press does
   await click(row("New folder"));
   hold = null;
   expect(nameBox().value).toBe("New folder (2)");
+  expect(document.activeElement).toBe(nameBox());
 });
 
 test("after a drag given up with Esc the next click still counts", async () => {
