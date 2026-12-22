@@ -158,6 +158,9 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
 /** In front of the ids of a kind's own boxes, which must not meet the entry's. */
 const KIND_FIELD = "rel-field-";
 
+/** Below the edge of the window it would be missed. */
+const reveal = (e: HTMLElement | null) => e?.scrollIntoView?.({ block: "nearest" });
+
 export type Phrase = { kind: string; inverse: boolean };
 type Option = { key: string; id?: string; type?: string; name: string; says?: string };
 type AddingProps = {
@@ -360,7 +363,7 @@ export function Adding({ timeline, entry, types, kinds, preset, reads, flush, on
           </div>
         </>
       )}
-      {error && <p role="alert" className="banner">{error}</p>}
+      {error && <p ref={reveal} role="alert" className="banner">{error}</p>}
       <footer>
         <small>{T.relationships.savedOnce}</small>
         <span className="spacer" />

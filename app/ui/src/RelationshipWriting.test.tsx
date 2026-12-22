@@ -267,6 +267,8 @@ test("a_new_entry_can_be_made_on_the_way", async () => {
 });
 
 test("a_refusal_is_shown_in_the_cores_words_and_nothing_is_lost", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
   instead = (cmd) => (cmd === "add_relationship" ? Promise.reject({ kind: "Refused", message: "Not added, because it would run in a circle." }) : undefined);
   await open();
   await add();
@@ -275,6 +277,7 @@ test("a_refusal_is_shown_in_the_cores_words_and_nothing_is_lost", async () => {
   fireEvent.keyDown(who(), { key: "Enter" });
   await wait();
   expect(within(section()).getByRole("alert").textContent).toBe("Not added, because it would run in a circle.");
+  expect(scroll.mock.contexts).toContain(within(section()).getByRole("alert"));
   expect((who() as HTMLInputElement).value).toBe("mau");
   fireEvent.keyDown(who(), { key: "Escape" });
   await wait();
