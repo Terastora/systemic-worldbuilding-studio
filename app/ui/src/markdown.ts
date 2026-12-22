@@ -44,13 +44,18 @@ const RawBlock = TipTapNode.create({
   ],
 });
 
-const tight = { addAttributes(this: { parent?: () => object }) { return { ...this.parent?.(), tight: { default: true, rendered: false } }; } };
+/** Lists remember their spacing and marker: two lists in a row are only apart because their markers differ. */
+const listStyle = (marker: string) => ({
+  addAttributes(this: { parent?: () => object }) {
+    return { ...this.parent?.(), tight: { default: true, rendered: false }, marker: { default: marker, rendered: false } };
+  },
+});
 
 export const extensions = [
   StarterKit.configure({ link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
-  BulletList.extend(tight),
-  OrderedList.extend(tight),
-  TaskList.extend(tight),
+  BulletList.extend(listStyle("-")),
+  OrderedList.extend(listStyle(".")),
+  TaskList.extend(listStyle("-")),
   ListItem,
   TaskItem.configure({ nested: true }),
   // Code may sit inside other marks, innermost, as in Markdown.
@@ -76,8 +81,10 @@ function taskLists(tokens: Token[]) {
       if (tokens[end].level === list.level + 1 && tokens[end].type.startsWith("list_item")) items.push(end);
     const opens = items.filter((k) => tokens[k].type === "list_item_open");
     const box = (k: number) => {
-      const first = tokens[k + 2]?.type === "inline" ? tokens[k + 2].children?.[0] : undefined;
-      return first?.type === "text" && /^\[[ xX]\]\s/.test(first.content) ? first : undefined;
+      // The source is checked too: `\\[ \\]` is the text "[ ]", not a checkbox.
+      const [line, first] = [tokens[k + 2], tokens[k + 2]?.children?.[0]];
+      const mark = /^\[[ xX]\]\s/;
+      return line?.type === "inline" && mark.test(line.content) && first?.type === "text" && mark.test(first.content) ? first : undefined;
     };
     const tasks = opens.filter(box);
     if (tasks.length === 0) return;
@@ -112,10 +119,10 @@ function parserFor(schema: Schema) {
     blockquote: { block: "blockquote" },
     paragraph: { block: "paragraph" },
     heading: { block: "heading", getAttrs: (t) => ({ level: +t.tag.slice(1) }) },
-    bullet_list: { block: "bulletList", getAttrs: (_, all, i) => ({ tight: isTight(all, i) }) },
-    ordered_list: { block: "orderedList", getAttrs: (t, all, i) => ({ start: +(t.attrGet("start") ?? 1), tight: isTight(all, i) }) },
+    bullet_list: { block: "bulletList", getAttrs: (t, all, i) => ({ tight: isTight(all, i), marker: t.markup }) },
+    ordered_list: { block: "orderedList", getAttrs: (t, all, i) => ({ start: +(t.attrGet("start") ?? 1), tight: isTight(all, i), marker: t.markup }) },
     list_item: { block: "listItem" },
-    task_list: { block: "taskList", getAttrs: (_, all, i) => ({ tight: isTight(all, i) }) },
+    task_list: { block: "taskList", getAttrs: (t, all, i) => ({ tight: isTight(all, i), marker: t.markup }) },
     task_item: { block: "taskItem", getAttrs: (t) => t.meta },
     code_block: { block: "codeBlock", noCloseToken: true },
     fence: { block: "codeBlock", getAttrs: (t) => ({ language: t.info.trim() || null }), noCloseToken: true },
@@ -149,17 +156,32 @@ const href = (url: string) => {
   return /[\s()<>]/.test(url) || !url ? `<${safe}>` : safe;
 };
 
-/** `strict` escapes all punctuation: the fallback when the lighter escaping doesn't read back the same. */
-function serializerFor(strict: boolean) {
+const EMPHASIS = ["bold", "italic", "strike"];
+/** A letter or digit as a character reference, which Markdown treats as punctuation beside a marker. */
+const reference = (c: string) => `&#x${c.codePointAt(0)!.toString(16)};`;
+
+/**
+ * Fallbacks for when the plain form doesn't read back the same. `strict` escapes all punctuation. `apart` keeps
+ * emphasis working against letters and punctuation, where Markdown would otherwise show the asterisks: the
+ * letter outside a marker becomes a character reference, and italics use underscores.
+ */
+function serializerFor(strict: boolean, apart: boolean) {
   const inline = (parent: Node) => parent.type.name === "heading" || parent.type.spec.tableRole;
   const cell = (node: Node): string =>
     serializer.serialize(node).trim().replace(/\\\n/g, " ").replace(/\|/g, "\\|");
   const serializer: MarkdownSerializer = new MarkdownSerializer(
     {
-      text(state, node, _parent, index) {
+      text(state, node, parent, index) {
         const text = index === 0 ? node.text!.replace(/^[ \t]+/, "") : node.text!;
-        if (strict) state.text(text.replace(/[!-/:-@[-`{}~]/g, "\\$&"), false);
-        else state.text(text);
+        let out = strict ? text.replace(/[!-/:-@[-`{}~]/g, "\\$&") : state.esc(text, index === 0 && !inline(parent));
+        if (apart) {
+          const marks = (n: Node | null) => (n?.marks ?? []).map((m) => m.type.name).filter((m) => EMPHASIS.includes(m));
+          const [here, before, after] = [marks(node), marks(parent.maybeChild(index - 1)), marks(parent.maybeChild(index + 1))];
+          const word = "[\\p{L}\\p{N}\\p{M}]";
+          if (before.some((m) => !here.includes(m))) out = out.replace(new RegExp(`^${word}`, "u"), reference);
+          if (after.some((m) => !here.includes(m))) out = out.replace(new RegExp(`${word}$`, "u"), reference);
+        }
+        state.text(out, false);
       },
       paragraph(state, node) {
         state.renderInline(node);
@@ -172,18 +194,21 @@ function serializerFor(strict: boolean) {
       },
       hardBreak(state, node, parent, index) {
         for (let i = index + 1; i < parent.childCount; i++)
-          if (parent.child(i).type !== node.type) return state.write(inline(parent) ? " " : "\\\n");
+          if (parent.child(i).isText && parent.child(i).text!.trim()) return state.write(inline(parent) ? " " : "\\\n");
       },
       blockquote(state, node) {
         state.wrapBlock("> ", null, node, () => state.renderContent(node));
       },
-      bulletList: (state, node) => state.renderList(node, "  ", () => "- "),
+      bulletList: (state, node) => state.renderList(node, "  ", () => `${node.attrs.marker} `),
       orderedList(state, node) {
+        // Only a list starting at 1 may follow a paragraph without a blank line.
+        const open = state as unknown as { closed: Node | null; flushClose(size: number): void };
+        if (node.attrs.start !== 1 && open.closed?.type.name === "paragraph") open.flushClose(2);
         const start: number = node.attrs.start ?? 1;
-        state.renderList(node, " ".repeat(String(start + node.childCount - 1).length + 2), (i) => `${start + i}. `);
+        state.renderList(node, " ".repeat(String(start + node.childCount - 1).length + 2), (i) => `${start + i}${node.attrs.marker} `);
       },
       listItem: (state, node) => state.renderContent(node),
-      taskList: (state, node) => state.renderList(node, "  ", () => "- "),
+      taskList: (state, node) => state.renderList(node, "  ", () => `${node.attrs.marker} `),
       taskItem(state, node) {
         state.write(`[${node.attrs.checked ? "x" : " "}] `);
         state.renderContent(node);
@@ -221,7 +246,7 @@ function serializerFor(strict: boolean) {
       },
     },
     {
-      italic: { open: "*", close: "*", mixable: true, expelEnclosingWhitespace: true },
+      italic: { open: apart ? "_" : "*", close: apart ? "_" : "*", mixable: true, expelEnclosingWhitespace: true },
       bold: { open: "**", close: "**", mixable: true, expelEnclosingWhitespace: true },
       strike: { open: "~~", close: "~~", mixable: true, expelEnclosingWhitespace: true },
       link: {
@@ -249,8 +274,8 @@ function ticks(node: Node, side: "" | "close") {
   const pad = /^`|`$|^ .*\S.* $/.test(text) ? " " : "";
   return side ? pad + "`".repeat(n) : "`".repeat(n) + pad;
 }
-const light = serializerFor(false);
-const strict = serializerFor(true);
+/** From the most readable to the most defensive. */
+const forms = [serializerFor(false, false), serializerFor(false, true), serializerFor(true, false), serializerFor(true, true)];
 
 /** A body as read: its blocks as a document, the exact source of each, and the whitespace around them. */
 export type Loaded = {
@@ -261,28 +286,77 @@ export type Loaded = {
   eol: string;
 };
 
+/**
+ * What a document says, for comparing: its structure and formatted text. Spaces at the ends of a line of text, the
+ * formatting of spaces, and blank lines between list items are left out: Markdown can't always hold them.
+ */
+function meaning(node: Node): string {
+  if (!node.isTextblock) return JSON.stringify([node.type.name, { ...node.attrs, tight: null }, node.children.map(meaning)]);
+  const parts: [string, string][] = [];
+  const add = (text: string, marks: string) => {
+    const last = parts.at(-1);
+    if (last && last[1] === marks) last[0] += text;
+    else parts.push([text, marks]);
+  };
+  node.forEach((n) => {
+    if (!n.isText) return add("\ufffc", "");
+    const marks = JSON.stringify(n.marks.map((m) => [m.type.name, m.attrs]));
+    if (node.type.spec.code) return add(n.text!, marks);
+    for (const piece of n.text!.split(/(\s+)/)) if (piece) add(piece, piece.trim() ? marks : "");
+  });
+  if (!node.type.spec.code) {
+    if (parts.length) parts[0][0] = parts[0][0].replace(/^\s+/, "");
+    if (parts.length) parts.at(-1)![0] = parts.at(-1)![0].replace(/[\s\ufffc]+$/, "");
+  }
+  return JSON.stringify([node.type.name, node.attrs, parts.filter(([t]) => t)]);
+}
+
+/** A table whose rows have more cells than its header, given the missing header cells: Markdown would drop the rest. */
+function widened(src: string): string {
+  const lines = src.split(/\r\n|\r|\n/);
+  const bare = (line: string) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "");
+  const cells = (line: string) => bare(line).split(/(?<!\\)\|/).length;
+  if (lines.length < 3 || !lines[0].includes("|") || !/^[\s|:-]+$/.test(lines[1]) || cells(lines[0]) !== cells(lines[1])) return src;
+  const extra = Math.max(...lines.map(cells)) - cells(lines[0]);
+  if (extra <= 0) return src;
+  return [`|${bare(lines[0])}|${"  |".repeat(extra)}`, `|${bare(lines[1])}|${" --- |".repeat(extra)}`, ...lines.slice(2)].join("\n");
+}
+
 export function converter(schema: Schema) {
   const parser = parserFor(schema);
   const parse = (text: string, references: object) => parser.parse(text, { references: { ...references } });
-  const same = (a: Node, b: Node) => JSON.stringify(a.toJSON()) === JSON.stringify(b.toJSON());
+  const same = (text: string, references: object, doc: Node) => {
+    try {
+      return meaning(parse(text, references)) === meaning(doc);
+    } catch {
+      return false; // It would read back as something the editor can't represent.
+    }
+  };
 
   /** One block written from the document alone. */
   const write = (block: Node, references: object = {}): string => {
     const doc = schema.topNodeType.create(null, block);
-    const out = light.serialize(doc);
-    if (block.type.name === "rawBlock" || same(parse(out, references), doc)) return out;
-    const escaped = strict.serialize(doc);
-    return same(parse(escaped, references), doc) ? escaped : out;
+    if (block.type.name === "rawBlock") return block.attrs.text;
+    let out = "";
+    for (const form of forms) {
+      out = form.serialize(doc);
+      // Footnote marks are plain text to the editor, but other Markdown tools read them.
+      const notes = out.replace(/\\\[\^([^\]\\\s]+)\\\]/g, "[^$1]");
+      if (same(notes, references, doc)) return notes;
+      if (same(out, references, doc)) return out;
+    }
+    return out;
   };
 
   /**
-   * Text the Markdown parser reads and drops without a trace: link definitions inside a quote or list, and
-   * table cells beyond the header's columns.
+   * What the Markdown parser reads but the editor would lose without a trace: link definitions inside a quote or
+   * list, table cells beyond the header's columns, and the first line that makes a quote an alert (`[!NOTE]`).
    */
   const drops = (src: string, block: Node): boolean => {
     const env: NonNullable<Parameters<typeof md.parse>[1]> = {};
-    md.parse(src, env);
+    const tokens = md.parse(src, env);
     if (Object.keys(env.references ?? {}).length) return true;
+    if (tokens.some((t, i) => t.type === "inline" && tokens[i - 2]?.type === "blockquote_open" && /^\[!\w+\]\s*(\n|$)/.test(t.content))) return true;
     let table = false;
     block.descendants((n) => void (table ||= n.type.name === "tableRow"));
     const words = (text: string) => md.utils.unescapeAll(text).replace(/[^\p{L}\p{N}]/gu, "");
@@ -292,10 +366,12 @@ export function converter(schema: Schema) {
   /** The editor's form of one block's source, or a raw block if it can't say exactly the same. */
   const read = (src: string, references: object): Node => {
     try {
-      const doc = parse(src, references);
-      if (doc.childCount === 1 && doc.child(0).content.size + +doc.child(0).isAtom > 0 && same(parse(write(doc.child(0), references), references), doc) && !drops(src, doc.child(0))) {
+      const doc = parse(widened(src), references);
+      const block = doc.child(0);
+      const filled = block.content.size > 0 || block.isAtom || block.type.name === "codeBlock";
+      if (doc.childCount === 1 && filled && same(write(block, references), references, doc) && !drops(src, block)) {
         doc.check();
-        return doc.child(0);
+        return block;
       }
     } catch {
       // A construct the editor has no equivalent for.
@@ -323,7 +399,10 @@ export function converter(schema: Schema) {
       gaps[gaps.length - 1] += lines.slice(end, to).join("");
     };
     let line = 0;
-    for (const t of md.parse(text, env)) {
+    const tokens = md.parse(text, env);
+    // `[^1]: Word` also has the shape of a link definition; it is a footnote.
+    for (const label of Object.keys(env.references ?? {})) if (label.startsWith("^")) delete env.references![label];
+    for (const t of tokens) {
       if (t.level !== 0 || t.nesting < 0 || !t.map) continue;
       // Lines the parser read but reported no block for (link definitions) are kept raw.
       add(line, t.map[0], true);
@@ -345,12 +424,13 @@ export function converter(schema: Schema) {
     const { src, gaps, eol } = from;
     const at = new Map(originals.slice(0, src.length).map((n, i) => [n, i]));
     const used = new Set<number>();
+    const present = new Set(doc.children);
     const kids = doc.children.filter((n) => n.type.name !== "paragraph" || n.content.size > 0);
     if (!kids.length) return src.length ? "" : gaps[0];
     // Undo can rebuild a block as an equal but new node; it gets its own source back.
     const found = kids.map((n) => {
       let i = at.get(n) ?? -1;
-      if (i < 0 || used.has(i)) i = originals.findIndex((o, k) => k < src.length && !used.has(k) && !doc.children.includes(o) && o.eq(n));
+      if (i < 0 || used.has(i)) i = originals.findIndex((o, k) => k < src.length && !used.has(k) && !present.has(o) && o.eq(n));
       if (i >= 0) used.add(i);
       return i;
     });
@@ -365,7 +445,8 @@ export function converter(schema: Schema) {
       // Source that only means the same where it stood: indented first lines, and a fence left open.
       const moved = /^\s/.test(src[i] ?? "") && k > 0 && !follows;
       const open = n.type.name === "codeBlock" && i === src.length - 1 && k < kids.length - 1;
-      out += i >= 0 && !moved && !open ? src[i] : write(n).replace(/\n/g, eol);
+      if (n.type.name === "rawBlock") out += n.attrs.text;
+      else out += i >= 0 && !moved && !open ? src[i] : write(n).replace(/\n/g, eol);
     });
     return out + (src.length ? gaps[src.length] : "");
   };

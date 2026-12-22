@@ -20,6 +20,7 @@ import {
   updateEntry,
 } from "./api";
 import BodyEditor from "./BodyEditor";
+import { entityHref, escapeLabel } from "./markdown";
 
 /** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
 export function parse(json: string): Record<string, unknown> {
@@ -74,6 +75,8 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [yearDays, setYearDays] = useState(365);
   const queue = useRef<Job[]>([]);
   const typedName = useRef<Job | null>(null);
+  /** The open entry's name as last saved. */
+  const savedName = useRef("");
   const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -108,8 +111,14 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         const newer = queue.current.some((j) => sameTarget(j, job));
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
           // The core finds the text's links, and renames this entry's links to itself.
-          const { links, body_md } = saved.entry;
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, ...(newer ? {} : { body_md }) } : d));
+          const { links, body_md, name } = saved.entry;
+          const label = (n: string) => `[${escapeLabel(n)}](${entityHref(job.id)}`;
+          const [old, now] = [label(savedName.current), label(name)];
+          savedName.current = name;
+          // Text typed since the save left still has the old name in those links.
+          const waiting = queue.current.find((j) => sameTarget(j, job))?.patch;
+          if (waiting?.body_md) waiting.body_md = waiting.body_md.replaceAll(old, now);
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, body_md: newer ? d.body_md.replaceAll(old, now) : body_md } : d));
         }
         savedRef.current(saved.entry);
       } catch (err) {
@@ -136,8 +145,13 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   };
   /** Saves everything typed, the name included. */
   const saveAll = () => {
-    if (typedName.current) enqueue(typedName.current);
+    const job = typedName.current;
     typedName.current = null;
+    if (job?.patch.name?.trim()) enqueue(job);
+    else if (job && mounted.current) {
+      setDraft((d) => (d && d.id === job.id ? { ...d, name: savedName.current } : d));
+      setProblems([{ key: "name", message: "An entry needs a name, so the last one is kept" }]);
+    }
     return flush();
   };
   const flushRef = useRef(saveAll);
@@ -150,6 +164,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     setProblems([]);
     setSaveError(null);
     setStatus("idle");
+    savedName.current = entry?.name ?? "";
     shown.current = entry ? { timeline, id: entry.id, patch: {} } : null;
     if (!entry) return;
     // Leaving the page (another entry, another timeline) saves what is waiting.
@@ -209,6 +224,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     if (!draft) return;
     setDraft((d) => (d ? { ...d, name } : d));
     typedName.current = { timeline, id: draft.id, patch: { name } };
+    setProblems((p) => p.filter((x) => x.key !== "name"));
     setStatus("idle");
   };
   const setField = (k: string, v: unknown) => {
@@ -230,7 +246,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   /** Shows a change saved some other way (aliases, tags) without queueing a save. */
   const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
-  return { draft, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+  return { draft, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -350,6 +366,7 @@ export function EntryArticle({
           onChange={(md) => ed.change({ body_md: md }, { body_md: md })}
           onBlur={() => void ed.flush()}
           onOpen={onOpen}
+          onProblem={ed.setSaveError}
         />
       ) : (
         !e.summary && <p className="muted">Nothing written yet.</p>

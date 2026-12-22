@@ -917,6 +917,9 @@ button.primary.danger {
   display: flex;
   gap: 0.5rem;
 }
+.doc[contenteditable="false"] input {
+  pointer-events: none;
+}
 .doc ul[data-type="taskList"] li > div {
   flex: 1;
 }

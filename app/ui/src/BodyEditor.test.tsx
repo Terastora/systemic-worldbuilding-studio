@@ -131,6 +131,41 @@ test("markdown_typed_in_the_visual_editor_becomes_formatting", async () => {
   expect(await lastBody()).toBe("a\n\n## Reign\n\n- one **two**");
 });
 
+test("typing_a_checkbox_into_a_bullet_list_keeps_saving", async () => {
+  await edit("start");
+  cursor("end");
+  press("Enter");
+  type("- milk");
+  press("Enter");
+  type("[ ] todo");
+  cursor(6);
+  type(" IMPORTANT");
+  click("Done");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe("start IMPORTANT\n\n- milk\n- \\[ \\] todo"), { timeout: 2000 });
+});
+
+test("keyboard_shortcuts_format_the_selection", async () => {
+  await edit("word");
+  act(() => void bodyEditor().commands.setTextSelection({ from: 1, to: 5 }));
+  press("b", { ctrlKey: true });
+  press("i", { ctrlKey: true });
+  expect(await lastBody()).toBe("***word***");
+});
+
+test("a_line_break_is_not_offered_where_markdown_has_none", async () => {
+  await edit("## Head");
+  cursor("end");
+  press("Enter", { shiftKey: true });
+  expect(bodyEditor().state.doc.child(0).childCount).toBe(1);
+  typeBody("plain");
+  press("Enter");
+  click("Table");
+  type("a");
+  press("Enter", { shiftKey: true });
+  type("b");
+  expect(await lastBody()).toContain("| ab |  |");
+});
+
 test("the_toolbar_formats_the_text", async () => {
   await edit("word");
   act(() => void bodyEditor().commands.setTextSelection({ from: 1, to: 5 }));
@@ -254,4 +289,41 @@ test("a_saved_self_rename_updates_the_open_text", async () => {
   fireEvent.change(name, { target: { value: "Ilsa" } });
   fireEvent.blur(name);
   await vi.waitFor(() => expect(bodyEditor().getText()).toBe("Ilsa"));
+});
+
+test("typing_while_a_self_rename_saves_keeps_the_new_name_in_the_text", async () => {
+  await edit("[Ilse Varn](swu://entity/me)", [target("me", "Ilse Varn")]);
+  ilse = { ...ilse, body_md: ilse.body_md.replace("me", ilse.id) };
+  cleanup();
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  const sidebar = screen.getByRole("navigation", { name: "Encyclopedia" });
+  fireEvent.click(await within(sidebar).findByRole("button", { name: /^Characters/ }));
+  fireEvent.click(await within(sidebar).findByRole("button", { name: "Ilse Varn" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  const base = invoke.getMockImplementation()!;
+  let answer = () => {};
+  invoke.mockImplementation((cmd: string, args: { patch?: { name?: string } }) =>
+    cmd === "update_entry" && args.patch?.name
+      ? new Promise((r) => (answer = () => r({ entry: { ...ilse, name: "Ilsa", body_md: `[Ilsa](swu://entity/${ilse.id})` }, problems: [] })))
+      : base(cmd, args),
+  );
+  const name = screen.getByLabelText("Name");
+  fireEvent.change(name, { target: { value: "Ilsa" } });
+  fireEvent.blur(name);
+  await vi.waitFor(() => expect(screen.getByText("Saving…")).toBeTruthy());
+  cursor("end");
+  type(" xy");
+  await act(async () => answer());
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe(`[Ilsa](swu://entity/${ilse.id}) xy`), { timeout: 2000 });
+  expect(bodyEditor().getText()).toBe("Ilsa xy");
+});
+
+test("a_blank_name_is_not_saved_and_the_last_one_comes_back", async () => {
+  await edit("text");
+  const name = screen.getByLabelText("Name") as HTMLInputElement;
+  fireEvent.change(name, { target: { value: "  " } });
+  fireEvent.blur(name);
+  await vi.waitFor(() => expect(name.value).toBe("Ilse Varn"));
+  expect(screen.getByText("An entry needs a name, so the last one is kept")).toBeTruthy();
+  expect(saved).toEqual([]);
 });

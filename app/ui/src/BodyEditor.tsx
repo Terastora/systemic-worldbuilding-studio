@@ -22,6 +22,8 @@ type Props = {
   onChange: (md: string) => void;
   onBlur: () => void;
   onOpen: (e: { id: string; name: string }) => void;
+  /** Tells the author that what is on screen can't be saved. */
+  onProblem: (message: string) => void;
 };
 type Rect = { left: number; top: number; bottom: number };
 
@@ -93,7 +95,7 @@ function typedLink(editor: Editor): Omit<Finding, "rect"> | null {
   return m && { from: $from.start() + m.index, to: $from.pos, query: m[2], typed: m[1] as "[[" | "@" };
 }
 
-function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, switcher, onUnreadable }: Props & { switcher: ReactNode; onUnreadable: () => void }) {
+function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, onProblem, switcher, onUnreadable }: Props & { switcher: ReactNode; onUnreadable: () => void }) {
   const loaded = useRef<{ from: Loaded; originals: readonly Editor["state"]["doc"][]; text: string } | null>(null);
   // Entries linked since the last save, which `links` doesn't list yet.
   const picked = useRef(new Map<string, LinkTarget>());
@@ -116,11 +118,13 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     editable: editing,
     injectCSS: false,
     editorProps: {
-      attributes: { class: "doc", "aria-label": "Body" },
+      attributes: { class: "doc", "aria-label": "Body", role: editing ? "textbox" : "document" },
       decorations: (state) => linkDecorations(state, find, editing),
       handleKeyDown: (_view, e) => {
         if (keys.current?.(e)) return true;
         if (e.key === "Escape") setLink(null);
+        // A Markdown heading or table cell is a single line.
+        if (e.key === "Enter" && (e.shiftKey || e.ctrlKey) && (editor.isActive("heading") || editor.isActive("table"))) return true;
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
           startLink();
           return true;
@@ -131,8 +135,13 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     onUpdate: ({ editor }) => {
       const l = loaded.current;
       if (!l) return;
-      const text = md.save(editor.state.doc, l.from, l.originals as never);
       setLink(null);
+      let text: string;
+      try {
+        text = md.save(editor.state.doc, l.from, l.originals as never);
+      } catch {
+        return onProblem("the last change can't be written as Markdown. Undo it, or make it in Markdown mode.");
+      }
       if (text !== l.text) {
         l.text = text;
         onChange(text);
@@ -156,6 +165,8 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       const from = md.load(value);
       const { state, view } = editor;
       view.dispatch(state.tr.replaceWith(0, state.doc.content.size, from.doc.content).setMeta("addToHistory", false).setMeta("preventUpdate", true));
+      // New text for the page already open (this entry was renamed): the cursor stays about where it was.
+      if (loaded.current) editor.commands.setTextSelection(state.selection.from);
       loaded.current = { from, originals: editor.state.doc.children.slice(0, from.src.length), text: value };
     } catch {
       onUnreadable();
@@ -170,7 +181,9 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   useEffect(() => editor.view.dispatch(editor.state.tr), [editor, links, editing]);
 
   const startLink = () => {
-    const { from, to } = editor.state.selection;
+    const { from, to, empty } = editor.state.selection;
+    const inside = empty && editor.isActive("link") && editor.view.domAtPos(from).node.parentElement?.closest("[data-href]");
+    if (inside) return activate(inside, false);
     setLink(null);
     setFinding({ from, to, query: editor.state.doc.textBetween(from, to, " ").trim(), rect: editor.view.coordsAtPos(from), typed: null });
   };
@@ -235,7 +248,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           {linkTarget ? (
             <>
               <strong>{nameOf(linkTarget)}</strong> <small>{linkTarget.type_name}</small>
-              <button type="button" className="ghost" title="Ctrl+click opens a link directly" onClick={() => onOpen({ id: linkTarget.id, name: nameOf(linkTarget) })}>
+              <button type="button" className="ghost" autoFocus title="Ctrl+click opens a link directly" onClick={() => onOpen({ id: linkTarget.id, name: nameOf(linkTarget) })}>
                 <ExternalLink size={14} aria-hidden="true" /> Open
               </button>
             </>
@@ -368,6 +381,7 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
         <input
           autoFocus
           aria-label="Link to"
+          autoComplete="off"
           placeholder="Name of an entry"
           value={own}
           onChange={(e) => setOwn(e.target.value)}
@@ -398,6 +412,9 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
           </li>
         ))}
       </ul>
+      <span className="sr-only" role="status">
+        {found.list[hit] && `${nameOf(found.list[hit])}, ${found.list[hit].type_name}, ${hit + 1} of ${found.list.length}`}
+      </span>
       <p>{none ? `No entry called “${query}”` : found.list.length ? "↑↓ choose · Enter links · Esc closes" : "Type a name, or another name it goes by"}</p>
     </Popup>
   );

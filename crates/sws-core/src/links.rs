@@ -91,6 +91,7 @@ pub(crate) fn relabel(body: &str, rename: impl Fn(&str, &str) -> Option<String>)
                 broken = false;
             }
             (Event::SoftBreak, Some(l)) => l.text.push(' '),
+            (Event::Start(Tag::Image { .. }), Some(l)) => l.plain = false,
             (Event::Start(_) | Event::End(_), Some(_)) => broken = true,
             (_, Some(l)) => l.plain = false,
             _ => {}
@@ -103,7 +104,16 @@ pub(crate) fn relabel(body: &str, rename: impl Fn(&str, &str) -> Option<String>)
     for (range, new) in edits.into_iter().rev() {
         out.replace_range(range, &new);
     }
-    Some(out)
+    // A new name can, in contrived text, change how its surroundings read; then the text stays as it was.
+    let addresses = |text: &str| -> Vec<String> {
+        parser(text)
+            .filter_map(|e| match e {
+                Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+    (addresses(&out) == addresses(body)).then_some(out)
 }
 
 /// A name as link text: characters Markdown would read as formatting are escaped.
@@ -166,6 +176,9 @@ mod tests {
             ("[Old **N**](swu://entity/x)", None),
             ("[Old N](swu://entity/y) `[Old N](swu://entity/x)`", None),
             ("[Old `N`](swu://entity/x)", None),
+            ("[![Old N](i.png)](swu://entity/x)", None),
+            // With no space left, the outer text would turn into a link of its own.
+            ("[Old N]([Old N](swu://entity/x)<b>)", None),
         ] {
             assert_eq!(to_new(body).as_deref(), want, "{body}");
         }

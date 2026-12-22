@@ -81,6 +81,8 @@ const spellings: Record<string, string> = {
   "trailing newline": "a\n",
   crlf: "# A\r\n\r\ntext\r\nmore\r\n\r\n* x\r\n",
   "paren list": "1) a\n2) b",
+  "empty fence": "```\n```",
+  "crlf html": "<div>\r\nx\r\n</div>\r\n\r\na\r\n",
   "empty item": "- a\n-\n- c",
   blank: "\n",
   empty: "",
@@ -99,7 +101,6 @@ const raw: Record<string, string> = {
   "footnote definition with html": "[^1]: <b>x</b>",
   "link definition": '[salt]: swu://entity/1 "Salt"',
   "mixed task list": "- [ ] a\n- b",
-  "table row with too many cells": "| a | b |\n| --- | --- |\n| 1 | 2 | lost |",
   "definition inside a quote": "> See [salt].\n>\n> [salt]: swu://entity/1",
   "definition inside a list": "- a\n\n  [x]: https://example.org",
   comment: "<!-- note\n\nstill -->",
@@ -113,10 +114,94 @@ for (const [name, text] of Object.entries(raw)) {
   });
 }
 
-test("footnotes_keep_their_text", () => {
-  const text = "A claim[^1].\n\n[^1]: Source";
-  expect(untouched(text)).toBe(text);
+test("footnotes_and_alerts_keep_their_meaning_when_edited", () => {
+  // "Source" alone would also read as a link definition; it must stay a footnote.
+  for (const note of ["[^1]: Source", "[^1]: A longer *source*"]) {
+    const text = `A claim[^1].\n\n${note}`;
+    expect(untouched(text)).toBe(text);
+    expect(md.write(md.load(text).doc.child(0))).toBe("A claim[^1].");
+    expect(md.write(md.load(text).doc.child(1))).toBe(note);
+  }
+  expect(kinds("> [!NOTE]\n> Careful")).toEqual(["rawBlock"]);
 });
+
+test("a_table_row_with_too_many_cells_widens_the_table", () => {
+  const text = "Year|Event\n-|-\n412|Flood|and \\| more|\n| 413 |";
+  const { doc } = md.load(text);
+  expect(kinds(text)).toEqual(["table"]);
+  expect(doc.textContent).toBe("YearEvent412Floodand | more413");
+  expect(untouched(text)).toBe(text);
+  expect(md.write(doc.child(0))).toBe("| Year | Event |  |\n| --- | --- | --- |\n| 412 | Flood | and \\| more |\n| 413 |  |  |");
+});
+
+test("typed_checkbox_text_in_a_bullet_list_can_always_be_written", () => {
+  const { bulletList, listItem } = schema.nodes;
+  const list = (...items: string[]) => bulletList.create(null, items.map((t) => listItem.create(null, para(t))));
+  for (const node of [list("milk", "[ ] todo"), list("[ ] todo", "milk"), list("[x] a", "[ ] b")]) {
+    const back = md.load(md.write(node)).doc;
+    expect(back.child(0).toJSON()).toEqual(node.toJSON());
+  }
+});
+
+test("formatting_beside_punctuation_keeps_the_text_exact", () => {
+  const { bold, italic, strike } = schema.marks;
+  const line = (...parts: [string, ...(typeof bold)[]][]) => schema.nodes.paragraph.create(null, parts.map(([t, ...m]) => schema.text(t, m.map((x) => x.create()))));
+  for (const node of [
+    line(["The "], ["(old)", bold], ["town"]),
+    line(["王"], ["「海」", bold], ["は"]),
+    line(["Stop!", italic], ["Now", bold]),
+    line(["a"], ["b", italic], ["c", bold, italic], ["d", bold], ["e"]),
+    line(["x"], ["!y!", strike], ["z"]),
+  ]) {
+    const back = md.load(md.write(node)).doc;
+    expect(back.child(0).toJSON(), md.write(node)).toEqual(node.toJSON());
+  }
+  // Ordinary formatting stays plain Markdown.
+  expect(md.write(line(["a "], ["b", bold], [" c"]))).toBe("a **b** c");
+});
+
+test("text_ending_in_a_space_is_still_escaped", () => {
+  const brk = schema.nodes.hardBreak.create();
+  const node = schema.nodes.paragraph.create(null, [schema.text("x"), brk, schema.text("- one ")]);
+  expect(md.load(md.write(node)).doc.child(0).childCount).toBe(3);
+  expect(kinds(md.write(para("1) no ")))).toEqual(["paragraph"]);
+});
+
+test("an_edited_list_keeps_its_marker_and_stays_apart_from_the_next", () => {
+  for (const [a, b] of [["* a\n* b", "- c\n- d"], ["1. a", "1) b"], ["+ [ ] a", "- [ ] b"]]) {
+    const text = `${a}\n\n${b}`;
+    const l = md.load(text);
+    const [first, second] = l.doc.children;
+    const longer = first.copy(first.content.append(first.content));
+    const out = md.save(schema.topNodeType.create(null, [longer, second]), l, l.doc.children);
+    expect(kinds(out), out).toEqual([first.type.name, second.type.name]);
+    expect(out.endsWith(b)).toBe(true);
+  }
+});
+
+test("raw_blocks_keep_windows_line_endings_when_a_neighbour_changes", () => {
+  const html = "  <div>\r\n  x\r\n  </div>";
+  expect(edited(`a\r\n\r\n${html}\r\n`, 0, para("b"))).toBe(`b\r\n\r\n${html}\r\n`);
+});
+
+/** Random documents from awkward pieces, the same ones every run. */
+test("random_documents_survive_untouched_and_rewritten", () => {
+  let seed = 20;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const bits = ["a", "word", " ", "  ", "\n", "*", "**", "_", "~~", "`", "[", "]", "(", ")", "!", "<", ">", "&amp;", "\\", "|", "-", "+", "1.", "2)", "#", ":", "é", "海", "「", "[x](swu://entity/1)", "**b**", "*i*", "~~s~~", "`c`", "[ ] ", "[x] ", "[^1]", "<b>", "\n\n", "\n- ", "\n  - ", "\n* ", "\n> ", "\n1. ", "\n    ", "\n```\n", "\n| a | b |\n| - | - |\n| ", "\n[r]: swu://entity/2\n", "[r]", "\r\n", "\t"];
+  for (let i = 0; i < 4000; i++) {
+    const text = Array.from({ length: 1 + rnd(14) }, () => bits[rnd(bits.length)]).join("");
+    const l = md.load(text);
+    expect(md.save(l.doc, l, l.doc.children)).toBe(text);
+    for (const node of l.doc.children) {
+      if (node.type.name === "rawBlock" || !node.content.size) continue;
+      const out = md.write(node);
+      const back = md.load(out).doc;
+      const shown = (n: Node) => n.textBetween(0, n.content.size, "\n", "\n").replace(/\s+/g, " ").trim();
+      expect([back.childCount, back.child(0).type.name, shown(back)], JSON.stringify([text, out])).toEqual([1, node.type.name, shown(node)]);
+    }
+  }
+}, 60_000);
 
 test("editing_one_block_leaves_every_other_byte", () => {
   const blocks = ["Title\n===", "* a\n* b", "[x][ref] text", "[ref]: swu://entity/1", "<div>\nx\n</div>", "    code", "a|b\n-|-\n1|2", "__last__"];
@@ -180,3 +265,42 @@ test("addresses_and_labels", () => {
     expect(md.load(md.write(link)).doc.child(0).toJSON()).toEqual(link.toJSON());
   }
 });
+
+/** Random documents as an author could build them in the editor, whatever text they hold. */
+test("anything_written_in_the_editor_reads_back_with_its_text", () => {
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const { nodes, marks } = schema;
+  const words = ["a", "Salt", " ", "- ", "+ ", "* ", "# ", "1. ", "2) ", "> ", "[ ] ", "[x] ", "|", "`", "**", "_", "~~", "~", "\\", "<b>", "&amp;", "[a](b)", "[^1]", "[^1]: ", "!", "(old)", "「海」", "é", "---", "===", "```", ":", "https://x.y", "[", "]", "."];
+  const line = () => {
+    const parts = Array.from({ length: 1 + rnd(4) }, () => {
+      const text = Array.from({ length: 1 + rnd(3) }, () => words[rnd(words.length)]).join("");
+      const on = [marks.bold, marks.italic, marks.strike].filter(() => rnd(4) === 0).map((m) => m.create());
+      if (rnd(8) === 0) on.push(marks.code.create());
+      if (rnd(6) === 0) on.push(marks.link.create({ href: `swu://entity/${rnd(3)}` }));
+      return schema.text(text, on);
+    });
+    // A blank first paragraph in a list item can't be written in Markdown: its text survives, its place doesn't.
+    if (!parts.some((n) => n.text!.trim())) parts.push(schema.text("a"));
+    if (rnd(8) === 0) parts.splice(1, 0, nodes.hardBreak.create() as never);
+    return parts;
+  };
+  const p = () => nodes.paragraph.create(null, line());
+  const block = (depth: number): Node => {
+    const kids = (item: string) => Array.from({ length: 1 + rnd(3) }, () => nodes[item].create(null, depth && !rnd(3) ? [p(), block(depth - 1)] : p()));
+    const kinds = [p, p, () => nodes.heading.create({ level: 1 + rnd(6) }, line().filter((n) => n.isText)), () => nodes.bulletList.create(null, kids("listItem")), () => nodes.orderedList.create({ start: rnd(12) }, kids("listItem")), () => nodes.taskList.create(null, kids("taskItem")), () => nodes.blockquote.create(null, depth ? [p(), block(depth - 1)] : p())];
+    if (depth === 2 && !rnd(5)) {
+      const row = (cell: string) => nodes.tableRow.create(null, [0, 1].map(() => nodes[cell].create(null, nodes.paragraph.create(null, line().filter((n) => n.isText)))));
+      return nodes.table.create(null, [row("tableHeader"), row("tableCell")]);
+    }
+    return kinds[rnd(kinds.length)]();
+  };
+  const shown = (n: Node) => n.textBetween(0, n.content.size, "\n", "\n").replace(/\s+/g, "");
+  for (let i = 0; i < 2500; i++) {
+    const doc = schema.topNodeType.create(null, [p(), block(2), p()]);
+    const out = md.save(doc, md.load(""), []);
+    const back = md.load(out).doc;
+    const text = back.children.map((n) => (n.type.name === "rawBlock" ? "RAW " + n.attrs.text : shown(n)));
+    expect(text, out).toEqual(doc.children.map(shown));
+  }
+}, 60_000);
