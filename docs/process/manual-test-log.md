@@ -491,5 +491,6 @@ A release build with its own identifier and profile, dark, on a scratch copy of 
 | 8 | The speed check's universe of 10,000 entries: close it about a second after its first run began | Pass: the start page after half a second, and nothing is left behind |
 | 9 | The same universe: close the window while the files are being put in place | Pass: the program ends 12 s later, with all 10,000 files in place |
 | 10 | The page while the files are written (the longest of 120 frames, twice) | Pass: 8 and 9 ms |
+| 11 | On the build with the review's fixes: hold a file open in another program, edit its entry; then steps 5 and 6 again | Pass: the overview says "another program is using it", the file stays where it is; 5 and 6 as before |
 
 Drives without hard links (USB, some network drives) are covered by tests that make hard links fail. Not run: Linux by hand; a screen reader; OneDrive; a full disk; duplicating or restoring during a run.
