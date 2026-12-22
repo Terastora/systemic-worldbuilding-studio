@@ -14,6 +14,7 @@ import {
   type UniverseInfo,
   type UniverseSummary,
 } from "./api";
+import { PictureMenu } from "./pictures";
 import Terrain from "./Terrain";
 import ThemeButton from "./ThemeButton";
 import Workspace from "./Workspace";
@@ -76,11 +77,12 @@ export default function App() {
     <div className="start">
       {status}
       <div className="backdrop">
-        <Terrain seed="Systemic" zoom={330} />
+        <Terrain owner="start" seed="Systemic" zoom={330} />
       </div>
       <header className="start-header">
         <h1>Systemic Worldbuilding Studio</h1>
         <span className="spacer" />
+        <PictureMenu page={{ owner: "start", name: "Start page" }} reload={universes} onError={setError} />
         <ThemeButton />
       </header>
       {error && <p role="alert" className="banner">{error}</p>}
@@ -104,10 +106,12 @@ export default function App() {
               // The whole card opens the universe for the mouse; keyboard users have the Open button.
               <li
                 key={u.path}
+                data-picture={u.info ? `dir:${u.path}` : undefined}
+                data-name={u.info?.name}
                 className={`universe-card${u.info ? " openable" : " unavailable"}`}
                 onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
               >
-                <Terrain seed={u.info?.id ?? u.path} zoom={160} />
+                <Terrain owner={`dir:${u.path}`} seed={u.info?.id ?? u.path} zoom={160} />
                 <div className="universe-main">
                   <span className="universe-name">{u.info?.name ?? u.path}</span>
                   {u.info?.archived && <span className="tag">Archived</span>}

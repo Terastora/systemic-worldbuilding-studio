@@ -17,8 +17,11 @@ import {
   restoreEntry,
   type TimelineInfo,
   type UniverseInfo,
+  type UnusedFiles,
+  unusedFiles,
 } from "./api";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
+import { PictureMenu, usePicture } from "./pictures";
 import Terrain from "./Terrain";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
@@ -232,12 +235,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     document.querySelector(".tab.active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
+  const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
   return (
     <div className={`workspace${active !== OVERVIEW && !active.startsWith(EDIT) && showDetails ? "" : " no-details"}`}>
       <div ref={backdrop} className={`backdrop${ed.editing || active.startsWith(EDIT) ? " low" : ""}`}>
-        <Terrain seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") ? 170 : 250} />
+        <Terrain owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") ? 170 : 250} />
       </div>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
@@ -283,6 +287,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
           </button>
         )}
+        <PictureMenu page={{ owner, name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
         <button type="button" className="ghost" onClick={() => void ed.flush().finally(onClose)}>
           <LogOut size={15} aria-hidden="true" /> Close universe
@@ -470,6 +475,12 @@ function Overview({
   categories: Category[] | null;
   onOpen: (c: Category) => void;
 }) {
+  // A new picture can leave an old file behind; they are the author's, so they are only counted.
+  const picture = usePicture("universe");
+  const [unused, setUnused] = useState<UnusedFiles | null>(null);
+  useEffect(() => {
+    unusedFiles().then((u) => setUnused(u ?? null)).catch(() => {});
+  }, [picture]);
   const total = categories?.reduce((n, c) => n + c.count, 0) ?? 0;
   return (
     <article>
@@ -495,10 +506,12 @@ function Overview({
                   <button
                     type="button"
                     className="card-button"
+                    data-picture={TYPE + c.type_id}
+                    data-name={c.name}
                     aria-label={`Open ${c.name}, ${c.count} ${c.count === 1 ? "entry" : "entries"}`}
                     onClick={() => onOpen(c)}
                   >
-                    <Terrain seed={c.type_id} zoom={110} />
+                    <Terrain owner={TYPE + c.type_id} seed={c.type_id} zoom={110} />
                     <span className="stat">{c.count}</span>
                     <span className="muted">{c.name}</span>
                   </button>
@@ -511,6 +524,7 @@ function Overview({
       <p className="facts">
         Created {universe.created_at.slice(0, 10)} · Format version {universe.schema_version} ·{" "}
         <span className="path">{universe.path}</span>
+        {!!unused?.count && ` · ${unused.count} unused ${unused.count === 1 ? "file" : "files"} (${(unused.bytes / 1e6).toFixed(1)} MB) in its assets folder`}
       </p>
     </article>
   );
@@ -564,8 +578,8 @@ function CategoryPage({
       <ul className="entry-list">
         {entries?.map((e) => (
           <li key={e.id}>
-            <button type="button" className="card-button" onClick={() => onOpen(e)}>
-              <Terrain seed={e.id} zoom={85} />
+            <button type="button" className="card-button" data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
+              <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
               <span className="entry-name">{e.name}</span>
               <span className="muted">{e.summary || "No summary yet"}</span>
             </button>
@@ -582,8 +596,8 @@ function CategoryPage({
             <ul className="entry-list">
               {archived.map((e) => (
                 <li key={e.id} className="archived-row">
-                  <button type="button" className="card-button" onClick={() => onOpen(e)}>
-                    <Terrain seed={e.id} zoom={85} />
+                  <button type="button" className="card-button" data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
+                    <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
                     <span className="entry-name">{e.name}</span>
                     <span className="muted">Archived · open to restore or delete permanently</span>
                   </button>

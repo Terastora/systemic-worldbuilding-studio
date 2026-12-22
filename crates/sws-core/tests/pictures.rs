@@ -1,0 +1,202 @@
+//! Issue #24: pictures for universes, types, entries and the start page.
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+use sws_core::{CoreError, NoopSink, Picture, Session, Universe};
+
+fn encode(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
+    let mut out = Cursor::new(Vec::new());
+    image.write_to(&mut out, format).unwrap();
+    out.into_inner()
+}
+
+fn png(shade: u8, width: u32, height: u32) -> Vec<u8> {
+    let image = RgbImage::from_pixel(width, height, Rgb([shade, 90, 40]));
+    encode(image.into(), ImageFormat::Png)
+}
+
+fn picture(shade: u8) -> Picture {
+    Picture::read("saltmarch.png", &png(shade, 8, 6)).unwrap()
+}
+
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = vec![];
+    for f in std::fs::read_dir(dir).unwrap() {
+        let p = f.unwrap().path();
+        if p.is_dir() {
+            found.extend(files(&p));
+        } else {
+            found.push(p);
+        }
+    }
+    found
+}
+
+fn universe() -> (tempfile::TempDir, Universe, String, String) {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = Universe::create(tmp.path(), "Test Universe").unwrap();
+    let place = u.create_type("Places", None).unwrap().id;
+    let salt = u.create_entry(&place, "canon", "Saltmarch").unwrap().id;
+    (tmp, u, format!("type:{place}"), format!("entry:{salt}"))
+}
+
+#[test]
+fn a_picture_is_kept_as_it_was_and_the_same_file_is_stored_once() {
+    let (tmp, u, place, salt) = universe();
+    for owner in ["universe", &place, &salt] {
+        u.set_picture(owner, &picture(1)).unwrap();
+    }
+    assert_eq!(u.pictures().unwrap().len(), 3);
+    let stored = files(&tmp.path().join("assets"));
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    let file = u.picture_file(&salt).unwrap();
+    assert_eq!(file, stored[0]);
+    assert_eq!(std::fs::read(&file).unwrap(), png(1, 8, 6));
+    let sha = &u.pictures().unwrap()[&salt];
+    assert_eq!(file.file_stem().unwrap(), sha.as_str());
+    assert_eq!(file.parent().unwrap().file_name().unwrap(), &sha[..2]);
+}
+
+#[test]
+fn replaced_and_removed_pictures_leave_files_that_are_reported_not_deleted() {
+    let (tmp, u, _, salt) = universe();
+    assert_eq!(u.unused_files().unwrap().count, 0);
+    u.set_picture(&salt, &picture(1)).unwrap();
+    u.set_picture(&salt, &picture(2)).unwrap();
+    assert_eq!(u.unused_files().unwrap().count, 1);
+    u.clear_picture(&salt).unwrap();
+    assert!(matches!(u.picture_file(&salt), Err(CoreError::NotFound(_))));
+    let unused = u.unused_files().unwrap();
+    let stored = files(&tmp.path().join("assets"));
+    let size: u64 = stored.iter().map(|f| f.metadata().unwrap().len()).sum();
+    assert_eq!(
+        (unused.count, unused.bytes, stored.len()),
+        (2, size as f64, 2)
+    );
+    // Choosing an unused picture again brings it back into use.
+    u.set_picture("universe", &picture(1)).unwrap();
+    assert_eq!(u.unused_files().unwrap().count, 1);
+}
+
+#[test]
+fn deleting_a_type_or_entry_takes_its_picture_choice_with_it() {
+    let (_tmp, u, place, salt) = universe();
+    u.set_picture(&place, &picture(1)).unwrap();
+    u.set_picture(&salt, &picture(1)).unwrap();
+    let id = salt.strip_prefix("entry:").unwrap();
+    u.archive_entry(id).unwrap();
+    assert!(u.delete_entry(id).unwrap().deleted);
+    u.delete_type(place.strip_prefix("type:").unwrap()).unwrap();
+    assert!(u.pictures().unwrap().is_empty());
+}
+
+#[test]
+fn an_unknown_owner_is_refused_and_stores_nothing() {
+    let (tmp, u, ..) = universe();
+    for owner in ["entry:nope", "type:nope", "nope", "start", "dir:x"] {
+        let refused = u.set_picture(owner, &picture(1));
+        assert!(matches!(refused, Err(CoreError::NotFound(_))), "{owner}");
+    }
+    assert!(files(&tmp.path().join("assets")).is_empty());
+}
+
+#[test]
+fn files_that_are_not_pictures_or_are_damaged_are_refused() {
+    let whole = png(1, 300, 300);
+    let half = &whole[..whole.len() / 2];
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg'/>";
+    for bytes in [&b""[..], b"hello", svg, half] {
+        assert!(matches!(
+            Picture::read("x", bytes),
+            Err(CoreError::Refused(_))
+        ));
+    }
+}
+
+#[test]
+fn a_picture_that_claims_too_many_pixels_is_refused_before_it_is_decoded() {
+    // A real 1x1 PNG whose header is rewritten to claim 60000 x 60000 (with a correct checksum).
+    let mut bomb = png(1, 1, 1);
+    bomb[16..20].copy_from_slice(&60_000u32.to_be_bytes());
+    bomb[20..24].copy_from_slice(&60_000u32.to_be_bytes());
+    let mut crc = u32::MAX;
+    for b in &bomb[12..29] {
+        crc ^= u32::from(*b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    bomb[29..33].copy_from_slice(&(!crc).to_be_bytes());
+    let Err(CoreError::Refused(why)) = Picture::read("bomb.png", &bomb) else {
+        panic!("not refused");
+    };
+    assert!(why.contains("too many pixels"), "{why}");
+}
+
+#[test]
+fn large_pictures_are_stored_smaller_and_keep_transparency() {
+    let (_tmp, u, place, salt) = universe();
+    let photo = encode(RgbImage::new(4000, 1000).into(), ImageFormat::Jpeg);
+    let glass = RgbaImage::from_pixel(1000, 3000, Rgba([9, 9, 9, 0]));
+    let glass = encode(glass.into(), ImageFormat::Png);
+    for (owner, bytes, size, ext) in [
+        (&place, photo, (2560, 640), "jpg"),
+        (&salt, glass, (853, 2560), "png"),
+    ] {
+        u.set_picture(owner, &Picture::read("big", &bytes).unwrap())
+            .unwrap();
+        let file = u.picture_file(owner).unwrap();
+        assert_eq!(file.extension().unwrap(), ext);
+        let kept = image::open(&file).unwrap();
+        assert_eq!((kept.width(), kept.height()), size);
+        assert_eq!(kept.color().has_alpha(), ext == "png");
+    }
+}
+
+#[test]
+fn a_copied_universe_keeps_its_pictures() {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = Universe::create_in(tmp.path(), "Vael").unwrap();
+    u.set_picture("universe", &picture(3)).unwrap();
+    let copy = u.duplicate().unwrap();
+    let file = copy.picture_file("universe").unwrap();
+    assert!(file.starts_with(copy.info().path));
+    assert_eq!(std::fs::read(file).unwrap(), png(3, 8, 6));
+}
+
+#[test]
+fn the_start_page_and_the_universes_on_it_can_have_pictures() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = Session::new(tmp.path().join("config").join("recent.json"));
+    // Nothing exists yet, not even the app's own folder.
+    assert!(s.pictures().unwrap().is_empty());
+    s.set_picture("start", &picture(1)).unwrap();
+    s.set_picture("start", &picture(2)).unwrap();
+    assert_eq!(files(&tmp.path().join("config")).len(), 1, "replaced");
+    assert_eq!(
+        std::fs::read(s.picture_file("start").unwrap()).unwrap(),
+        png(2, 8, 6)
+    );
+
+    let vael = s.create(tmp.path(), "Vael", None, &NoopSink).unwrap().path;
+    s.set_picture("universe", &picture(3)).unwrap();
+    let inside = s.pictures().unwrap();
+    s.close(&NoopSink);
+    let card = format!("dir:{vael}");
+    assert_eq!(s.pictures().unwrap()[&card], inside["universe"]);
+    s.set_picture(&card, &picture(4)).unwrap();
+    assert_eq!(
+        std::fs::read(s.picture_file(&card).unwrap()).unwrap(),
+        png(4, 8, 6)
+    );
+    assert_ne!(s.pictures().unwrap()[&card], inside["universe"]);
+    s.clear_picture(&card).unwrap();
+    s.clear_picture("start").unwrap();
+    assert!(s.pictures().unwrap().is_empty());
+    assert!(matches!(
+        s.set_picture("universe", &picture(1)),
+        Err(CoreError::NoUniverseOpen)
+    ));
+}

@@ -9,8 +9,7 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+serde_json.workspace = true
 sws-core = { path = "../../crates/sws-core" }
 tauri = { version = "2", features = [] }
 
-[dev-dependencies]
-serde_json.workspace = true

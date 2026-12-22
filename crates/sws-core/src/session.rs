@@ -18,6 +18,11 @@ impl Session {
         }
     }
 
+    /// Where the app keeps its own files, never universe data.
+    pub(crate) fn config_dir(&self) -> &Path {
+        self.recent_file.parent().unwrap_or(Path::new(""))
+    }
+
     pub fn current(&self) -> Option<UniverseInfo> {
         self.current.as_ref().map(Universe::info)
     }
@@ -116,7 +121,7 @@ impl Session {
     }
 
     /// The open universe if `dir` is it; otherwise a short-lived handle that never upgrades.
-    fn with_universe<T>(
+    pub(crate) fn with_universe<T>(
         &mut self,
         dir: &Path,
         f: impl FnOnce(&mut Universe) -> Result<T, CoreError>,

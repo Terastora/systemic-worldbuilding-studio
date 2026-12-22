@@ -6,6 +6,7 @@ mod error;
 mod events;
 mod links;
 mod migrate;
+mod pictures;
 mod recent;
 mod resolve;
 mod session;
@@ -17,6 +18,7 @@ pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};
 pub use migrate::SCHEMA_VERSION;
+pub use pictures::{Picture, UnusedFiles};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use session::Session;
 pub use types::{
