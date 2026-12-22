@@ -459,7 +459,35 @@ impl Universe {
             "{SUBTREE} SELECT vid FROM entity_version WHERE entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
         );
         let entities = format!("{SUBTREE} SELECT id FROM entity WHERE type_id IN sub");
-        // Removals first: a rename may take a key that this same change frees.
+        // Two steps through a temporary key so a swap (a→b, b→a) cannot clobber values, with the removals in
+        // between: a rename may take a key they free, and the temporary keys mark what the history skips.
+        let staged: Vec<(String, String, String)> = renames
+            .iter()
+            .enumerate()
+            .map(|(i, (o, n))| (o.clone(), format!("__sws_rename_{i}"), n.clone()))
+            .collect();
+        let rename = |step: usize| -> Result<(), CoreError> {
+            for (old, tmp, new) in &staged {
+                let (from, to) = if step == 0 { (old, tmp) } else { (tmp, new) };
+                tx.execute(
+                    &format!(
+                        "UPDATE entity_version SET attributes = json_remove(json_set(attributes, '$.{to}', json_extract(attributes, '$.{from}')), '$.{from}')
+                         WHERE json_type(attributes, '$.{from}') IS NOT NULL AND vid IN ({versions})"
+                    ),
+                    [id],
+                )?;
+                tx.execute(&format!("UPDATE assertion SET field_key = ?2 WHERE field_key = ?3 AND entity_id IN ({entities})"), params![id, to, from])?;
+                tx.execute(
+                    &format!(
+                        "UPDATE reference SET field_key = ?2 WHERE kind = 'field' AND field_key = ?3 AND source_kind = 'entity_version'
+                         AND CAST(source_id AS INTEGER) IN ({versions})"
+                    ),
+                    params![id, to, from],
+                )?;
+            }
+            Ok(())
+        };
+        rename(0)?;
         for key in &removals {
             tx.execute(
                 &format!(
@@ -482,32 +510,7 @@ impl Universe {
                 params![id, key],
             )?;
         }
-        // Two steps through a temporary key so a swap (a→b, b→a) cannot clobber values.
-        let staged: Vec<(String, String, String)> = renames
-            .iter()
-            .enumerate()
-            .map(|(i, (o, n))| (o.clone(), format!("__sws_rename_{i}"), n.clone()))
-            .collect();
-        for step in [0, 1] {
-            for (old, tmp, new) in &staged {
-                let (from, to) = if step == 0 { (old, tmp) } else { (tmp, new) };
-                tx.execute(
-                    &format!(
-                        "UPDATE entity_version SET attributes = json_remove(json_set(attributes, '$.{to}', json_extract(attributes, '$.{from}')), '$.{from}')
-                         WHERE json_type(attributes, '$.{from}') IS NOT NULL AND vid IN ({versions})"
-                    ),
-                    [id],
-                )?;
-                tx.execute(&format!("UPDATE assertion SET field_key = ?2 WHERE field_key = ?3 AND entity_id IN ({entities})"), params![id, to, from])?;
-                tx.execute(
-                    &format!(
-                        "UPDATE reference SET field_key = ?2 WHERE kind = 'field' AND field_key = ?3 AND source_kind = 'entity_version'
-                         AND CAST(source_id AS INTEGER) IN ({versions})"
-                    ),
-                    params![id, to, from],
-                )?;
-            }
-        }
+        rename(1)?;
         sync_indexes(&tx)?;
         tx.commit()?;
         self.type_info(id)

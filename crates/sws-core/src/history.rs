@@ -337,7 +337,12 @@ impl Universe {
                 None => key,
                 Some(id) => {
                     let same = now.iter().find(|f| f.id == *id);
-                    match same.or_else(|| now.iter().find(|f| f.key == key)) {
+                    // Or the field that replaced it, but not one that had its own value then.
+                    let replaced = || {
+                        now.iter()
+                            .find(|f| f.key == key && !then.values().any(|v| *v == f.id))
+                    };
+                    match same.or_else(replaced) {
                         Some(f) => f.key.clone(),
                         None => continue,
                     }
@@ -405,6 +410,19 @@ impl Universe {
         self.history_info()
     }
 
+    /// On opening. If nothing at all is within the limit, the clock may be wrong, so nothing is deleted.
+    pub(crate) fn prune_on_open(&self) -> Result<(), CoreError> {
+        if let Some(days) = self.keep_days()? {
+            let last: Option<i64> =
+                self.conn
+                    .query_row("SELECT max(seq) FROM revision", [], |r| r.get(0))?;
+            if last.is_some_and(|last| self.first_within(days).is_ok_and(|first| first <= last)) {
+                self.prune_history()?;
+            }
+        }
+        Ok(())
+    }
+
     /// Deletes what is older than the setting allows; returns how many rows.
     pub fn prune_history(&self) -> Result<usize, CoreError> {
         let Some(days) = self.keep_days()? else {
@@ -446,8 +464,8 @@ impl Universe {
         Ok(days.and_then(|d| d.parse().ok()).filter(|d| *d > 0))
     }
 
-    /// The first row of the last `days` days, or the number after the last row. Read from the oldest on: a
-    /// row dated later by a wrong clock ends the search, so too much is kept rather than too little.
+    /// The first row of the last `days` days, or the number after the last row. Order counts, not only time:
+    /// what was logged after that row is kept even if a wrong clock dated it earlier.
     fn first_within(&self, days: u32) -> Result<i64, CoreError> {
         // Further back than SQLite's calendar goes is NULL, and nothing is that old.
         Ok(self.conn.query_row(

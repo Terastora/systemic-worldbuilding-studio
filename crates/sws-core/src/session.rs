@@ -79,7 +79,7 @@ impl Session {
         }
         let universe = Universe::open_with(dir, sink)?;
         // Best effort: old history that can't be deleted now is no reason not to open.
-        let _ = universe.prune_history();
+        let _ = universe.prune_on_open();
         Ok(self.switch_to(universe, sink))
     }
 

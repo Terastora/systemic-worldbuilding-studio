@@ -536,6 +536,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             setShowHistory(false);
             renamePages(saved.entry.id, saved.entry.name);
             ed.setProblems(saved.problems);
+            // At once: typing on the old text would save it over the restored one.
+            setEntry(saved.entry);
             reloadEntry();
           }}
         />

@@ -42,7 +42,7 @@ type Part = { change: "same" | "back" | "away"; block: Node };
 export function compareTexts(then: string, now: string): Part[] {
   const [a, b] = [then, now].map((text) => {
     const { doc, src } = markdown.load(text);
-    return src.map((s, i) => ({ text: s.trim(), block: doc.child(i) }));
+    return src.map((s, i) => ({ text: s.replace(/\r\n?/g, "\n").trimEnd(), block: doc.child(i) }));
   });
   const part = (change: Part["change"]) => (x: { block: Node }): Part => ({ change, block: x.block });
   let start = 0;
@@ -155,7 +155,7 @@ export default function EntryHistory({
   const near = (i: number) => [i - 1, i, i + 1].some((k) => text[k] && text[k].change !== "same");
   const restore = () => {
     if (busy || chosen === null || !past) return;
-    if (ed.status === "error") return setError("Your last change isn't saved yet, so nothing can be restored. It is tried again every few seconds.");
+    if (ed.status === "error" || ed.status === "saving") return setError("Your last change isn't saved yet, so nothing can be restored. Try again in a few seconds.");
     setBusy(true);
     setError(null);
     restoreRevision(timeline, now.id, chosen)
@@ -227,7 +227,7 @@ export default function EntryHistory({
               );
             })}
         </nav>
-        <section className="past-view" aria-label="What restoring changes" aria-busy={chosen !== null && !past}>
+        <section className="past-view" tabIndex={0} aria-label="What restoring changes" aria-busy={chosen !== null && !past}>
           {error && <p role="alert" className="field-problem">{error}</p>}
           {saves?.length === 1 && <p className="empty">Nothing has changed since this was {saves[0].changes[0] === "Created" ? "created" : "first kept"}. Every change you save from now on appears here.</p>}
           {past && !values.length && !changed && <p className="empty">{chosen === saves?.[0].seq ? "This is the entry as it is now." : "Everything is the same as now."}</p>}
@@ -269,7 +269,9 @@ export default function EntryHistory({
         </section>
         <footer>
           <small>
-            Restoring adds a new version. Nothing in this list is lost.
+            {now.own_version
+              ? "Restoring adds a new version. Nothing in this list is lost."
+              : `Restoring gives ${timelineName ?? "this timeline"} its own version, and this list starts anew with it. The versions listed now stay in the history of the timeline they come from.`}
             {timelineName && ` Only ${timelineName} and timelines that show its version change, except other names and tags: every timeline shares those.`}
           </small>
           <button type="button" className="primary" aria-disabled={busy || !past || (!values.length && !changed)} onClick={() => (values.length || changed) && restore()}>

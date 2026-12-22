@@ -1763,6 +1763,9 @@ button.primary.danger {
   padding: 1rem 1.4rem 1.6rem;
   overflow-y: auto;
 }
+.past-view:focus-visible {
+  outline-offset: -2px;
+}
 .past-values {
   width: 100%;
   border-collapse: collapse;

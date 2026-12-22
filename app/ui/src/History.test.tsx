@@ -8,7 +8,7 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
-const now = { id: "i", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", aliases: ["Owl"], tags: [] } as unknown as Entry;
+const now = { id: "i", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", own_version: true, aliases: ["Owl"], tags: [] } as unknown as Entry;
 const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', aliases: ["Owl"], tags: ["coast"] };
 const save = (seq: number, minute: number, ...changes: string[]): Revision => ({ seq, changed_at: new Date(2026, 0, 5, 12, minute).toISOString(), changes });
 const editor = (status = "saved") =>
@@ -45,7 +45,8 @@ test("texts_are_compared_block_by_block", () => {
   expect(signs("A\n\nB", "")).toEqual(["+A", "+B"]);
   expect(signs("A\n\nB\n\nC\n\nD", "B\n\nX\n\nD\n\nE")).toEqual(["+A", "=B", "-X", "+C", "=D", "-E"]);
   expect(signs("A\n\nA", "A\n\nA\n\nA")).toEqual(["=A", "=A", "-A"]);
-  expect(signs("A\r\n\r\nB", "A\n\nB\n")).toEqual(["=A", "=B"]);
+  expect(signs("A\r\nb\r\n\r\nB", "A\nb\n\nB\n").every((s) => s.startsWith("="))).toBe(true);
+  expect(signs("    code", "code")).toEqual(["-code", "+code"]);
 });
 
 test("the_version_before_this_sitting_is_shown_with_what_restoring_changes", async () => {
@@ -87,8 +88,8 @@ test("the_present_state_and_an_unchanged_entry_have_nothing_to_restore", async (
   expect(calls("restore_revision")).toEqual([]);
 });
 
-test("nothing_is_restored_under_a_change_that_is_not_saved", async () => {
-  await open("error");
+test.each(["error", "saving"])("nothing_is_restored_under_a_change_that_is_not_saved_%s", async (status) => {
+  await open(status);
   fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
   expect(screen.getByRole("alert").textContent).toContain("isn't saved yet");
   expect(calls("restore_revision")).toEqual([]);
@@ -110,6 +111,8 @@ test("focus_stays_in_the_dialog_and_escape_closes", async () => {
   await open();
   const dialog = screen.getByRole("dialog");
   expect(document.activeElement).toBe(dialog);
+  fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+  expect(document.activeElement!.textContent).toContain("Restore this version");
   fireEvent.keyDown(dialog, { key: "Tab" });
   expect(dialog.contains(document.activeElement) && document.activeElement !== dialog).toBe(true);
   fireEvent.keyDown(dialog, { key: "Escape" });

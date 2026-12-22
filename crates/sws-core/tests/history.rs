@@ -277,6 +277,42 @@ fn values_return_under_the_keys_their_fields_have_now() {
 }
 
 #[test]
+fn a_removed_fields_value_never_lands_in_a_field_that_took_its_key() {
+    let mut w = world();
+    let id = w.u.create_entry(&w.people, "canon", "Ilse").unwrap().id;
+    w.save(
+        "canon",
+        &id,
+        serde_json::json!({"attributes": r#"{"rank":"captain","motto":"Hold"}"#}),
+    );
+    let full = w.seq("canon", &id, 0);
+    let last = "SELECT max(seq) FROM revision";
+    let before: i64 = w.db().query_row(last, [], |r| r.get(0)).unwrap();
+    // rank goes and motto takes its key.
+    let version = w.u.type_info(&w.people).unwrap().schema_version;
+    w.u.apply_type_change(&w.people, &[field("f2", "rank")], version)
+        .unwrap();
+    let past = w.u.past_entry("canon", &id, full).unwrap();
+    assert_eq!(past.attributes, r#"{"rank":"Hold"}"#);
+    // In a large universe the steps of such a change lie far apart; the history knows them by their mark.
+    let conn = w.db();
+    let mut stmt = conn
+        .prepare("SELECT state FROM revision WHERE record_kind = 'entity_version' AND seq > ?1 ORDER BY seq")
+        .unwrap();
+    let steps: Vec<String> = stmt
+        .query_map([before], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let (end, halfway) = steps.split_last().unwrap();
+    assert!(
+        halfway.len() == 2 && halfway.iter().all(|s| s.contains("__sws_rename")),
+        "{halfway:?}"
+    );
+    assert!(end.contains(r#"{"rank":"Hold"}"#), "{end}");
+}
+
+#[test]
 fn a_reused_version_number_does_not_mix_two_entries() {
     let w = world();
     let a = w.u.create_entry(&w.people, "canon", "Gone").unwrap().id;
@@ -364,13 +400,21 @@ fn opening_a_universe_deletes_what_has_become_too_old() {
     w.u.set_history_days(Some(30)).unwrap();
     let count = w.count();
     w.pass("40 days");
+    let open = |w: &World| {
+        let mut s = Session::new(w.tmp.path().join("recent.json"));
+        s.open(w.tmp.path(), &NoopSink).unwrap();
+        s
+    };
+    open(&w);
+    assert_eq!(w.count(), count, "nothing newer: the clock may be wrong");
+    w.save("canon", &id, serde_json::json!({"summary": "Today"}));
     let World { tmp, u, .. } = w;
     u.close(&NoopSink);
     let mut s = Session::new(tmp.path().join("recent.json"));
     s.open(tmp.path(), &NoopSink).unwrap();
     s.with_current(|u| {
         assert!(u.history_info().unwrap().changes < count);
-        assert_eq!(u.entry_history("canon", &id).unwrap().len(), 1);
+        assert_eq!(u.entry_history("canon", &id).unwrap().len(), 2);
         Ok(())
     })
     .unwrap();
