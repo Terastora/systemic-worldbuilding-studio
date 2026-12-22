@@ -1,6 +1,7 @@
 import { ImagePlus, Map as MapIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { clearPicture, errorMessage, listPictures, setPicture } from "./api";
+import { T } from "./texts";
 
 /** Which picture each page and card shows, by owner: `start`, `dir:<folder>`, `universe`, `type:<id>`, `entry:<id>`. */
 let chosen: Record<string, string> = {};
@@ -107,7 +108,7 @@ export function PageMenu({
         ...(menu.from === "button" ? [] : items(menu, menu.from === "card")),
         menu.bare ? [] : [
           {
-            label: set ? "Change picture…" : "Choose a picture…",
+            label: set ? T.pictures.change : T.pictures.choose,
             icon: <ImagePlus size={15} aria-hidden="true" />,
             disabled: busy,
             run: () => {
@@ -116,7 +117,7 @@ export function PageMenu({
             },
           },
           ...(set
-            ? [{ label: "Go back to the drawn map", icon: <MapIcon size={15} aria-hidden="true" />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }]
+            ? [{ label: T.pictures.drawnMap, icon: <MapIcon size={15} aria-hidden="true" />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }]
             : []),
         ],
       ].filter((group) => group.length > 0)
@@ -126,8 +127,8 @@ export function PageMenu({
       <button
         type="button"
         className="ghost icon"
-        aria-label="Page picture"
-        title="Page picture (or right-click any card or background)"
+        aria-label={T.pictures.page}
+        title={T.pictures.pageHow}
         aria-haspopup="menu"
         aria-disabled={busy}
         onClick={(e) => {
@@ -141,7 +142,7 @@ export function PageMenu({
         ref={file}
         type="file"
         hidden
-        aria-label="Picture file"
+        aria-label={T.pictures.file}
         accept="image/png,image/jpeg,image/webp,image/gif"
         onChange={(e) => {
           const picked = e.target.files?.[0];
@@ -149,7 +150,7 @@ export function PageMenu({
           if (picked) run(() => setPicture(target.current.owner, picked));
         }}
       />
-      {busy && <span role="status" className="sr-only">Saving the picture</span>}
+      {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
       {menu && (
         <div
           key={`${menu.owner} ${menu.x} ${menu.y}`}
@@ -166,15 +167,16 @@ export function PageMenu({
               e.preventDefault();
               close();
             }
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            const all = [...e.currentTarget.querySelectorAll("button")];
+            const at = all.indexOf(document.activeElement as HTMLButtonElement);
+            const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
+            if (to !== undefined) {
               e.preventDefault();
-              const all = [...e.currentTarget.querySelectorAll("button")];
-              const step = e.key === "ArrowDown" ? 1 : -1;
-              all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].focus();
+              all.at(to % all.length)!.focus();
             }
           }}
         >
-          <small>{menu.name}</small>
+          <small aria-hidden="true">{menu.name}</small>
           {groups.map((group, g) => (
             <Fragment key={group[0].label}>
               {g > 0 && <hr />}

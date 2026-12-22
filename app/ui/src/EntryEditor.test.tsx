@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Entry } from "./bindings/Entry";
 import type { FieldDef } from "./bindings/FieldDef";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
-import { typeBody } from "./testing";
+import { openPages, typeBody } from "./testing";
 import Workspace from "./Workspace";
 
 const invoke = vi.fn();
@@ -113,7 +113,7 @@ test("the_infobox_shows_field_labels_and_links_open_their_entry", async () => {
   await openIlse();
   expect(await within(details()).findByText("Title")).toBeTruthy();
   fireEvent.click(await within(details()).findByRole("button", { name: "House Varn" }));
-  expect(screen.getByRole("tab", { name: "House Varn", selected: true })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "House Varn", current: "page" })).toBeTruthy();
 });
 
 test("editing_in_place_autosaves_after_typing_stops", async () => {
@@ -126,7 +126,7 @@ test("editing_in_place_autosaves_after_typing_stops", async () => {
   expect(saved.length).toBe(1);
   await vi.waitFor(() => expect(lastPatch()).toEqual({ body_md: "Rose to power after the flood." }), { timeout: 2000 });
   expect(await screen.findByText("Saved")).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "Ilse the Bold" })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Ilse the Bold" })).toBeTruthy();
 });
 
 test("done_saves_at_once_and_leaves_edit_mode", async () => {
@@ -185,7 +185,7 @@ test("new_entry_creates_one_and_opens_it_for_editing", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 1 entry" }));
   fireEvent.click(await screen.findByRole("button", { name: "New entry" }));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("create_entry", { typeId: "person", timeline: "canon", name: "Untitled entry" }));
-  expect(await screen.findByRole("tab", { name: "Untitled entry", selected: true })).toBeTruthy();
+  expect(await within(openPages()).findByRole("button", { name: "Untitled entry", current: "page" })).toBeTruthy();
   expect(await screen.findByLabelText("Name")).toBeTruthy();
 });
 
@@ -216,7 +216,7 @@ test("a_deleted_entry_closes_its_tab", async () => {
   await openIlse();
   fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
-  await vi.waitFor(() => expect(screen.queryByRole("tab", { name: "Ilse Varn" })).toBeNull());
+  await vi.waitFor(() => expect(within(openPages()).queryByRole("button", { name: "Ilse Varn" })).toBeNull());
 });
 
 test("the_category_page_lists_archived_entries", async () => {

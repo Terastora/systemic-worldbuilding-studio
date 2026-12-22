@@ -1,0 +1,53 @@
+import { expect, test } from "vitest";
+import css from "./theme.css?raw";
+
+// The theme's own colours (#14). Text over maps and pictures needs real pixels, and is measured in the running app.
+type Rgb = number[];
+const themes = Object.fromEntries(
+  (["dark", "light"] as const).map((theme) => {
+    const block = css.slice(css.indexOf(`:root[data-theme="${theme}"] {`)).split("}")[0];
+    return [theme, Object.fromEntries([...block.matchAll(/--([\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]]))];
+  }),
+);
+function rgba(color: string): number[] {
+  const hex = /^#(..)(..)(..)$/.exec(color);
+  return hex ? [...hex.slice(1).map((h) => parseInt(h, 16)), 1] : color.match(/[\d.]+/g)!.map(Number);
+}
+const over = (top: number[], under: Rgb): Rgb => under.map((u, i) => top[i] * top[3] + u * (1 - top[3]));
+const light = (c: Rgb) => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a: Rgb, b: Rgb) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+
+/** What lies on what: colour, background (tints over a surface, from the top down), least contrast. */
+const pairs: [string, string[], number][] = [
+  ...["bg", "panel", "raised"].flatMap((under): [string, string[], number][] => [
+    ...["fg", "strong", "muted", "link", "error"].map((c): [string, string[], number] => [c, [under], 4.5]),
+    ["fg", ["hover", under], 4.5],
+    ["strong", ["hover", under], 4.5],
+    ["edge", [under], 3],
+    ["link", [under], 3], // the focus ring
+    ["accent", [under], 3],
+  ]),
+  ...["fg", "strong", "muted", "link"].map((c): [string, string[], number] => [c, ["selected", "raised"], 4.5]),
+  ["muted", ["selected", "panel"], 4.5],
+  ["strong", ["selected", "panel"], 4.5],
+  ["muted", ["hover", "panel"], 4.5],
+  ["accent-fg", ["accent"], 4.5],
+  ["tag-fg", ["tag-bg"], 4.5],
+  ["error", ["error-bg"], 4.5],
+  ["strong", ["border-strong"], 4.5],
+  ...["fg", "strong", "muted", "link"].flatMap((c): [string, string[], number][] => [[c, ["back-bg", "raised"], 4.5], [c, ["away-bg", "raised"], 4.5]]),
+  ["back", ["back-bg", "raised"], 4.5],
+  ["error", ["away-bg", "raised"], 4.5],
+];
+for (const [theme, color] of Object.entries(themes))
+  test(`the ${theme} theme's colours are far enough apart`, () => {
+    const low = pairs.flatMap(([c, layers, least]) => {
+      const under = layers.reduceRight<Rgb>((below, layer) => over(rgba(color[layer]), below), [0, 0, 0]);
+      const r = ratio(over(rgba(color[c]), under), under);
+      return r < least ? [`${c} on ${layers.join(" on ")}: ${r.toFixed(2)}, needs ${least}`] : [];
+    });
+    expect(low).toEqual([]);
+  });

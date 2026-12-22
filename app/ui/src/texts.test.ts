@@ -1,0 +1,54 @@
+import { expect, test } from "vitest";
+import { parseAst } from "vite";
+import { T } from "./texts";
+
+const sources = import.meta.glob<string>(["./*.{ts,tsx}", "!./*.test.*", "!./*.d.ts", "!./testing.ts", "!./texts.ts"], { query: "?raw", import: "default", eager: true });
+const files = Object.keys(sources);
+const source = (f: string) => sources[f];
+
+type Node = { type: string; start: number; end: number; value?: unknown; name?: unknown } & Record<string, unknown>;
+/** Attributes and properties whose text is for the browser, not for a reader. */
+const CODE = new Set(["className", "style", "d", "accept", "seed", "owner"]);
+/** Names of keys, of errors from the core, of node types, of files and of styles: never shown. */
+const NAMES = /^(Enter|Esc|Escape|Tab|Backspace|Delete|Home|End|Shift|Alt|Control|Meta|Dead|Process|Space|Unidentified|AltGraph|Arrow\w*|Db|Io|Universe\w*|Ctrl(\+.*)?|(Alt|Shift)\+.*|A B C E I K U V X|0 0 |T|Key|Systemic|Created|the text could not be split into blocks)$/;
+
+/** The words a file shows: text in the page, and strings that read like words rather than code. */
+function words(file: string): string[] {
+  const text = source(file);
+  const found: string[] = [];
+  const add = (n: Node, value: string, shown: boolean) => {
+    const v = value.trim();
+    if (!/\p{L}{2}/u.test(v) || NAMES.test(v)) return;
+    if (shown || /^\p{Lu}\p{Ll}|\p{L}{2,} \p{L}+/u.test(v)) found.push(`${file}:${text.slice(0, n.start).split("\n").length} ${v}`);
+  };
+  const walk = (n: Node, shown: boolean) => {
+    if (n.type === "ImportDeclaration" || n.type.startsWith("TS")) {
+      // Types hold no words, but `x as T` holds a value.
+      if (n.expression) walk(n.expression as Node, shown);
+      return;
+    }
+    if (n.type === "JSXAttribute" && CODE.has((n.name as Node).name as string)) return;
+    if (n.type === "JSXText") return add(n, text.slice(n.start, n.end), true);
+    if (n.type === "Literal" && typeof n.value === "string") return add(n, n.value, shown);
+    if (n.type === "TemplateElement") return add(n, (n.value as { cooked: string }).cooked, shown);
+    const label = n.type === "JSXAttribute" && /^(aria-label|title|placeholder|alt|label)$/.test((n.name as Node).name as string);
+    for (const [key, child] of Object.entries(n)) {
+      if (key === "parent") continue;
+      for (const c of Array.isArray(child) ? child : [child]) if (c && typeof c === "object" && "type" in c) walk(c as Node, label);
+    }
+  };
+  walk(parseAst(text, { lang: file.endsWith("x") ? "tsx" : "ts" }) as unknown as Node, false);
+  return found;
+}
+
+test("every word the interface shows is in texts.ts", () => {
+  expect(files.length).toBeGreaterThan(15);
+  expect(files.flatMap(words)).toEqual([]);
+});
+
+test("every text is used", () => {
+  const all = files.map(source).join("\n");
+  const paths = (o: object, at: string): string[] =>
+    Object.entries(o).flatMap(([k, v]) => (all.includes(`${at}.${k}`) && !new RegExp(`${at.replaceAll(".", "\\.")}\\.${k}\\.`).test(all) ? [] : v && typeof v === "object" && !Array.isArray(v) ? paths(v, `${at}.${k}`) : all.includes(`${at}.${k}`) ? [] : [`${at}.${k}`]));
+  expect(paths(T, "T")).toEqual([]);
+});

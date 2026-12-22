@@ -20,7 +20,9 @@ import {
   updateEntry,
 } from "./api";
 import BodyEditor from "./BodyEditor";
+import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
+import { T } from "./texts";
 
 /** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
 export function parse(json: string): Record<string, unknown> {
@@ -155,7 +157,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     if (job?.patch.name?.trim()) enqueue(job);
     else if (job && mounted.current) {
       setDraft((d) => (d && d.id === job.id ? { ...d, name: savedName.current } : d));
-      setProblems([{ key: "name", message: "An entry needs a name, so the last one is kept" }]);
+      setProblems([{ key: "name", message: T.entry.needsName }]);
     }
     return flush();
   };
@@ -259,7 +261,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
-const STATUS_TEXT: Record<Status, string> = { idle: "", saving: "Saving…", saved: "Saved", error: "Couldn't save, retrying" };
+const STATUS_TEXT: Record<Status, string> = { idle: "", saving: T.entry.saving, saved: T.entry.saved, error: T.entry.retrying };
 
 /** Entries whose text is edited as Markdown, remembered until the app closes. */
 const inMarkdown = new Set<string>();
@@ -291,7 +293,7 @@ export function EntryArticle({
   useEffect(() => setSource(!!e && inMarkdown.has(e.id)), [e?.id]);
   useEffect(() => {
     // A new entry opens with its placeholder name selected, ready to type over.
-    if (ed.editing && e?.name === "Untitled entry") nameRef.current?.select();
+    if (ed.editing && e?.name === T.common.untitled) nameRef.current?.select();
   }, [ed.editing]);
   if (!e) return null;
   const nameProblem = ed.problems.find((p) => p.key === "name");
@@ -299,23 +301,24 @@ export function EntryArticle({
     <article>
       {e.archived && (
         <div className="banner notice">
-          This entry is archived: it's hidden from lists and search.
+          {T.entry.archived}
           <span className="spacer" />
           <button type="button" className="ghost" onClick={onRestore}>
-            <RotateCcw size={14} aria-hidden="true" /> Restore
+            <RotateCcw size={14} aria-hidden="true" /> {T.common.restore}
           </button>
           <button type="button" className="ghost danger" onClick={onDelete}>
-            <Trash2 size={14} aria-hidden="true" /> Delete permanently
+            <Trash2 size={14} aria-hidden="true" /> {T.entry.deleteForGood}
           </button>
         </div>
       )}
-      {ed.editing && !isCanon && <div className="banner notice">Changes here apply only to {timelineName}.</div>}
+      {ed.editing && !isCanon && <div className="banner notice">{T.entry.onlyHere(timelineName)}</div>}
       <div className="title-row">
         {ed.editing ? (
           <input
             ref={nameRef}
             className="title edit"
-            aria-label="Name"
+            {...flagged("name", nameProblem)}
+            aria-label={T.common.name}
             onBlur={() => void ed.flush()}
             autoFocus
             value={e.name}
@@ -325,41 +328,41 @@ export function EntryArticle({
           <h1 className="title">{e.name}</h1>
         )}
         <span className="save-status" aria-live="polite">
-          {ed.saveError ? `Couldn't save: ${ed.saveError}` : STATUS_TEXT[ed.status]}
+          {ed.saveError ? T.entry.notSaved(ed.saveError) : STATUS_TEXT[ed.status]}
         </span>
         {ed.editing ? (
           <button type="button" className="primary" onClick={ed.done}>
-            <Check size={14} aria-hidden="true" /> Done
+            <Check size={14} aria-hidden="true" /> {T.common.done}
           </button>
         ) : (
           <span className="title-actions">
             {!e.archived && (
               <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
-                <Pencil size={14} aria-hidden="true" /> Edit
+                <Pencil size={14} aria-hidden="true" /> {T.entry.edit}
               </button>
             )}
-            <button type="button" className="ghost" title="Earlier versions of this entry" onClick={onHistory}>
-              <FileClock size={14} aria-hidden="true" /> History
+            <button type="button" className="ghost" title={T.entry.historyHow} onClick={onHistory}>
+              <FileClock size={14} aria-hidden="true" /> {T.common.history}
             </button>
             {!e.archived && (
-              <button type="button" className="ghost" title="Hide from lists; can be restored" onClick={onArchive}>
-                <Archive size={14} aria-hidden="true" /> Archive
+              <button type="button" className="ghost" title={T.entry.archiveHow} onClick={onArchive}>
+                <Archive size={14} aria-hidden="true" /> {T.common.archive}
               </button>
             )}
           </span>
         )}
       </div>
-      {nameProblem && <p className="field-problem">{nameProblem.message}</p>}
+      {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
       <p className="subtitle">
         {e.type_name} · <span className="tag">{e.canon_label}</span>
       </p>
       {ed.editing ? (
           <textarea
             className="lede edit"
-            aria-label="Summary"
+            aria-label={T.common.summary}
             onBlur={() => void ed.flush()}
             rows={2}
-            placeholder="A one-line summary"
+            placeholder={T.entry.summaryHow}
             value={e.summary}
             onChange={(x) => ed.change({ summary: x.target.value }, { summary: x.target.value })}
           />
@@ -385,13 +388,13 @@ export function EntryArticle({
           onProblem={ed.setSaveError}
         />
       ) : (
-        !e.summary && <p className="muted">Nothing written yet.</p>
+        !e.summary && <p className="muted">{T.entry.empty}</p>
       )}
     </article>
   );
 }
 
-function Chips({ label, items, onChange, editing }: { label: string; items: string[]; onChange: (v: string[]) => void; editing: boolean }) {
+function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alias; items: string[]; onChange: (v: string[]) => void; editing: boolean }) {
   const [text, setText] = useState("");
   if (!editing && items.length === 0) return null;
   return (
@@ -400,7 +403,7 @@ function Chips({ label, items, onChange, editing }: { label: string; items: stri
         <span key={a} className="chip">
           {a}
           {editing && (
-            <button type="button" className="chip-remove" aria-label={`Remove ${label.toLowerCase()} ${a}`} onClick={() => onChange(items.filter((x) => x !== a))}>
+            <button type="button" className="chip-remove" aria-label={words.remove(a)} onClick={() => onChange(items.filter((x) => x !== a))}>
               <X size={11} aria-hidden="true" />
             </button>
           )}
@@ -408,8 +411,8 @@ function Chips({ label, items, onChange, editing }: { label: string; items: stri
       ))}
       {editing && (
         <input
-          aria-label={`Add ${label.toLowerCase()}`}
-          placeholder={`Add ${label.toLowerCase()}…`}
+          aria-label={words.add}
+          placeholder={words.ask}
           value={text}
           onChange={(x) => setText(x.target.value)}
           onKeyDown={(x) => {
@@ -423,6 +426,9 @@ function Chips({ label, items, onChange, editing }: { label: string; items: stri
     </div>
   );
 }
+
+/** Marks a box whose value has a problem, and ties the message (`<id>-problem`) to it. */
+const flagged = (id: string, bad: unknown) => (bad ? { "aria-invalid": true, "aria-describedby": `${id}-problem` } : {});
 
 function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to"; dates: Dates; ed: Editor }) {
   const entered = dates[end]?.entered ?? "";
@@ -439,7 +445,8 @@ function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to
       <dd>
         <input
           id={`date-${end}`}
-          placeholder="year 412 day 30"
+          {...flagged(`date-${end}`, bad)}
+          placeholder={T.entry.dateExample}
           value={text}
           onChange={(x) => {
             const v = x.target.value;
@@ -452,33 +459,34 @@ function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to
             ed.setDates(next);
           }}
         />
-        {bad && <span className="field-problem">Use "year N" or "year N day D" (1–{ed.yearDays}).</span>}
+        {bad && <span id={`date-${end}-problem`} className="field-problem">{T.entry.badDate(ed.yearDays)}</span>}
       </dd>
     </div>
   );
 }
 
-function FieldInput({ f, value, ed }: { f: FieldDef; value: unknown; ed: Editor }) {
+function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Editor; bad: boolean }) {
   const id = `field-${f.key}`;
+  const box = { id, "aria-required": f.required || undefined, ...flagged(id, bad) };
   const set = (v: unknown) => ed.setField(f.key, v);
   switch (f.kind) {
     case "number":
       return (
         <input
-          id={id}
+          {...box}
           type="number"
           value={typeof value === "number" ? value : ""}
           onChange={(x) => set(x.target.value === "" ? undefined : Number(x.target.value))}
         />
       );
     case "boolean":
-      return <input id={id} type="checkbox" checked={value === true} onChange={(x) => set(x.target.checked)} />;
+      return <input {...box} type="checkbox" checked={value === true} onChange={(x) => set(x.target.checked)} />;
     case "rich_text":
-      return <textarea id={id} rows={3} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)} />;
+      return <textarea {...box} rows={3} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)} />;
     case "enum":
       return (
-        <select id={id} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)}>
-          <option value="">—</option>
+        <select {...box} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)}>
+          <option value="">{T.common.none}</option>
           {f.options.map((o) => (
             <option key={o.key} value={o.key}>
               {o.label}
@@ -488,8 +496,8 @@ function FieldInput({ f, value, ed }: { f: FieldDef; value: unknown; ed: Editor 
       );
     case "reference":
       return (
-        <select id={id} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)}>
-          <option value="">—</option>
+        <select {...box} value={typeof value === "string" ? value : ""} onChange={(x) => set(x.target.value || undefined)}>
+          <option value="">{T.common.none}</option>
           {(ed.targets[f.key] ?? []).map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}
@@ -505,13 +513,13 @@ function FieldInput({ f, value, ed }: { f: FieldDef; value: unknown; ed: Editor 
           {ids.map((t) => (
             <span key={t} className="chip">
               {names.get(t) ?? t}
-              <button type="button" className="chip-remove" aria-label={`Remove ${names.get(t) ?? t}`} onClick={() => set(ids.filter((x) => x !== t))}>
+              <button type="button" className="chip-remove" aria-label={T.entry.remove(names.get(t) ?? t)} onClick={() => set(ids.filter((x) => x !== t))}>
                 <X size={11} aria-hidden="true" />
               </button>
             </span>
           ))}
-          <select id={id} value="" onChange={(x) => x.target.value && set([...ids, x.target.value])}>
-            <option value="">Add…</option>
+          <select {...box} value="" onChange={(x) => x.target.value && set([...ids, x.target.value])}>
+            <option value="">{T.entry.add}</option>
             {(ed.targets[f.key] ?? []).filter((t) => !ids.includes(t.id)).map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -522,7 +530,7 @@ function FieldInput({ f, value, ed }: { f: FieldDef; value: unknown; ed: Editor 
       );
     }
     default:
-      return <input id={id} value={typeof value === "string" ? value : value == null ? "" : show(value)} onChange={(x) => set(x.target.value || undefined)} />;
+      return <input {...box} value={typeof value === "string" ? value : value == null ? "" : show(value)} onChange={(x) => set(x.target.value || undefined)} />;
   }
 }
 
@@ -540,7 +548,7 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
   };
   if (f?.kind === "reference" && typeof value === "string") return link(value);
   if (f?.kind === "reference_list" && Array.isArray(value)) return <>{(value as string[]).map(link)}</>;
-  if (f?.kind === "boolean") return <>{value ? "Yes" : "No"}</>;
+  if (f?.kind === "boolean") return <>{value ? T.common.yes : T.common.no}</>;
   if (f?.kind === "enum") return <>{f.options.find((o) => o.key === value)?.label ?? show(value)}</>;
   return <>{show(value)}</>;
 }
@@ -562,12 +570,12 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
 
   return (
     <>
-      <div className="side-heading">{e.type_name}</div>
+      <h2 className="side-heading">{e.type_name}</h2>
       {ed.editing ? (
         <dl className="infobox editing">
           <div>
             <dt>
-              <label htmlFor="canon-status">Canon status</label>
+              <label htmlFor="canon-status">{T.common.canonStatus}</label>
             </dt>
             <dd>
               <select
@@ -586,8 +594,8 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
               </select>
             </dd>
           </div>
-          <DateInput label="From" end="from" dates={dates} ed={ed} />
-          <DateInput label="To" end="to" dates={dates} ed={ed} />
+          <DateInput label={T.common.from} end="from" dates={dates} ed={ed} />
+          <DateInput label={T.common.to} end="to" dates={dates} ed={ed} />
           {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
           {ed.fields.map((f) => (
             <div key={f.key}>
@@ -598,8 +606,8 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
                 </label>
               </dt>
               <dd>
-                <FieldInput f={f} value={attrs[f.key]} ed={ed} />
-                {problem(f.key) && <span className="field-problem">{problem(f.key)}</span>}
+                <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />
+                {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
               </dd>
             </div>
           ))}
@@ -609,13 +617,13 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
           <dl className="infobox">
             {dates.from?.entered && (
               <div>
-                <dt>From</dt>
+                <dt>{T.common.from}</dt>
                 <dd>{dates.from.entered}</dd>
               </div>
             )}
             {dates.to?.entered && (
               <div>
-                <dt>To</dt>
+                <dt>{T.common.to}</dt>
                 <dd>{dates.to.entered}</dd>
               </div>
             )}
@@ -633,14 +641,14 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
           </dl>
         )
       )}
-      {(ed.editing || e.aliases.length > 0) && <div className="side-heading">Also known as</div>}
-      <Chips label="Alias" items={e.aliases} editing={ed.editing} onChange={(v) => shared(setAliases(e.id, v), { aliases: v })} />
-      {(ed.editing || e.tags.length > 0) && <div className="side-heading">Tags</div>}
-      <Chips label="Tag" items={e.tags} editing={ed.editing} onChange={(v) => shared(setTags(e.id, v), { tags: v })} />
+      {(ed.editing || e.aliases.length > 0) && <h2 className="side-heading">{T.entry.aliases}</h2>}
+      <Chips words={T.entry.alias} items={e.aliases} editing={ed.editing} onChange={(v) => shared(setAliases(e.id, v), { aliases: v })} />
+      {(ed.editing || e.tags.length > 0) && <h2 className="side-heading">{T.common.tags}</h2>}
+      <Chips words={T.entry.tag} items={e.tags} editing={ed.editing} onChange={(v) => shared(setTags(e.id, v), { tags: v })} />
       {problem("") && <p className="field-problem">{problem("")}</p>}
-      <div className="side-heading">Linked from</div>
+      <h2 className="side-heading">{T.entry.linkedFrom}</h2>
       {e.linked_from.length === 0 ? (
-        <p className="side-empty">Nothing links here yet</p>
+        <p className="side-empty">{T.entry.noLinks}</p>
       ) : (
         <ul className="tree">
           {e.linked_from.map((l) => (
@@ -660,14 +668,26 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
 export function DeleteDialog({ entry, onClose, onDeleted }: { entry: Entry; onClose: () => void; onDeleted: () => void }) {
   const [outcome, setOutcome] = useState<DeleteOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const title = `Delete ${entry.name} permanently?`;
+  const title = T.entry.deleteAsk(entry.name);
+  const first = useRef<HTMLButtonElement>(null);
+  useDialogFocus(first);
+  // The Delete button goes away with the answer.
+  useEffect(() => {
+    if (outcome) first.current?.focus();
+  }, [outcome]);
   return (
-    <div className="dialog-backdrop">
+    <div
+      className="dialog-backdrop"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+        keepFocus(e);
+      }}
+    >
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
         {outcome && !outcome.deleted ? (
           <>
-            <p>It can't be deleted while these still refer to it. Remove the links first:</p>
+            <p role="alert">{T.entry.deleteRefused}</p>
             <ul>
               {outcome.referrers.map((r) => (
                 <li key={`${r.id}|${r.via}`}>
@@ -677,12 +697,12 @@ export function DeleteDialog({ entry, onClose, onDeleted }: { entry: Entry; onCl
             </ul>
           </>
         ) : (
-          <p>This removes the entry, its versions in every timeline, its aliases and its tags. It can't be undone.</p>
+          <p>{T.entry.deleteHow}</p>
         )}
         {error && <p role="alert" className="field-problem">{error}</p>}
         <div className="row">
-          <button type="button" className="ghost" autoFocus onClick={onClose}>
-            {outcome ? "Close" : "Cancel"}
+          <button type="button" ref={first} className="ghost" onClick={onClose}>
+            {outcome ? T.common.close : T.common.cancel}
           </button>
           {!outcome && (
             <button
@@ -694,7 +714,7 @@ export function DeleteDialog({ entry, onClose, onDeleted }: { entry: Entry; onCl
                   .catch((err) => setError(errorMessage(err)))
               }
             >
-              Delete
+              {T.common.delete}
             </button>
           )}
         </div>

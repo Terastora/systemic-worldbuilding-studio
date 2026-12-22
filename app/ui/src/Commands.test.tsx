@@ -11,7 +11,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 const press = (key: string, more = {}) => ({ key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more });
-const all = Object.fromEntries(Object.entries(COMMANDS).map(([id, c]) => [id, c[1]])) as Shortcuts;
+const all = Object.fromEntries(Object.entries(COMMANDS).map(([id, c]) => [id, c])) as Shortcuts;
 
 test("keys_are_named_the_same_whatever_the_case", () => {
   expect(keysOf(press("f", { ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+F");

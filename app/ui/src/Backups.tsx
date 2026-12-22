@@ -1,6 +1,7 @@
 import { DatabaseBackup, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type BackupInfo, backUp, backupsKept, errorMessage, listBackups, restoreBackup, setBackupsKept } from "./api";
+import { T } from "./texts";
 
 /** The open universe's backups (#12): make one, restore one as a new universe, and how many automatic ones to keep. */
 export default function Backups({ path }: { path: string }) {
@@ -29,25 +30,25 @@ export default function Backups({ path }: { path: string }) {
   };
   const saveKeep = () => {
     const n = Number(keep);
-    if (keep.trim() === "" || !Number.isInteger(n) || n < 0) return setMessage({ text: "The number of backups to keep must be 0 or more.", bad: true });
+    if (keep.trim() === "" || !Number.isInteger(n) || n < 0) return setMessage({ text: T.backups.badKeep, bad: true });
     setBackupsKept(n).catch(fail);
   };
 
   return (
-    <section className="backups" aria-label="Backups">
-      <h2>Backups</h2>
+    <section className="backups" aria-label={T.backups.backups}>
+      <h2>{T.backups.backups}</h2>
       <form className="backup-form" onSubmit={(e) => e.preventDefault()}>
         <label className="grow">
-          Folder (empty: inside this universe's folder)
-          <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="E:\Backups" />
+          {T.backups.folder}
+          <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={T.backups.folderExample} />
         </label>
         <button
           type="button"
           className="primary"
           aria-disabled={!!busy}
-          onClick={() => run("Backing up…", () => backUp(path, folder.trim() || null).then((b) => `Backed up to ${b.path}`))}
+          onClick={() => run(T.backups.backingUp, () => backUp(path, folder.trim() || null).then((b) => T.backups.backedUp(b.path)))}
         >
-          <DatabaseBackup size={14} aria-hidden="true" /> Back up now
+          <DatabaseBackup size={14} aria-hidden="true" /> {T.backups.backUpNow}
         </button>
       </form>
       {(busy || message) && (
@@ -60,19 +61,19 @@ export default function Backups({ path }: { path: string }) {
           {all.map((b) => (
             <li key={b.path} title={b.path}>
               <span className="grow">
-                {b.created_at ? `${b.created_at.slice(0, 16).replace("T", " ")} UTC` : `Can't be read: ${b.path.split(/[\\/]/).pop()}`}
+                {b.created_at ? T.common.utc(b.created_at) : T.backups.unreadable(b.path.split(/[\\/]/).pop())}
               </span>
-              <small>{b.automatic ? "Automatic" : "By hand"}</small>
-              <small>{b.bytes < 1e5 ? `${Math.ceil(b.bytes / 1e3)} KB` : `${(b.bytes / 1e6).toFixed(1)} MB`}</small>
+              <small>{b.automatic ? T.backups.automatic : T.backups.byHand}</small>
+              <small>{T.common.size(b.bytes)}</small>
               {b.created_at && (
                 <button
                   type="button"
                   className="ghost"
-                  aria-label={`Restore the backup of ${b.created_at.slice(0, 16).replace("T", " ")} as a new universe`}
+                  aria-label={T.backups.restoreNamed(T.common.utc(b.created_at))}
                   aria-disabled={!!busy}
-                  onClick={() => run("Restoring…", () => restoreBackup(b.path).then((u) => `Restored to ${u.path}. This universe is unchanged; the restored one is on the start page.`))}
+                  onClick={() => run(T.backups.restoring, () => restoreBackup(b.path).then((u) => T.backups.restored(u.path)))}
                 >
-                  <RotateCcw size={14} aria-hidden="true" /> Restore as a new universe
+                  <RotateCcw size={14} aria-hidden="true" /> {T.backups.restoreAsNew}
                 </button>
               )}
             </li>
@@ -80,10 +81,10 @@ export default function Backups({ path }: { path: string }) {
         </ul>
       )}
       <label className="keep">
-        Automatic backups to keep, for every universe
+        {T.backups.keep}
         <input type="number" min={0} value={keep} onChange={(e) => setKeep(e.target.value)} onBlur={saveKeep} />
       </label>
-      <small>Made when you close the universe or the app, and daily while it stays open, if something changed. 0 turns them off.</small>
+      <small>{T.backups.keepHow}</small>
     </section>
   );
 }

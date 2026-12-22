@@ -1,6 +1,7 @@
 import { FileJson } from "lucide-react";
 import { useState } from "react";
 import { errorMessage, exportedText, exportUniverse } from "./api";
+import { T } from "./texts";
 
 /** Takes everything out of the open universe in an open format (#13). */
 export default function Export({ path }: { path: string }) {
@@ -18,25 +19,25 @@ export default function Export({ path }: { path: string }) {
       .finally(() => setBusy(false));
   };
   return (
-    <section className="backups" aria-label="Export">
-      <h2>Export</h2>
-      <small>Everything in this universe as one readable JSON file, with the pictures beside it, for use in other programs. To keep a copy for this app, make a backup instead.</small>
+    <section className="backups" aria-label={T.export.export}>
+      <h2>{T.export.export}</h2>
+      <small>{T.export.how}</small>
       <label className="check">
         <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} />
-        Include the change history. It also holds text, tags and pictures you have taken away.
+        {T.export.withHistory}
       </label>
       <form className="backup-form" onSubmit={(e) => e.preventDefault()}>
         <label className="grow">
-          Export folder (empty: inside this universe's folder)
-          <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="E:\Exports" />
+          {T.export.folder}
+          <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={T.export.folderExample} />
         </label>
         <button type="button" className="ghost" aria-disabled={busy} onClick={run}>
-          <FileJson size={14} aria-hidden="true" /> Export
+          <FileJson size={14} aria-hidden="true" /> {T.export.export}
         </button>
       </form>
       {(busy || message) && (
         <p role={message?.bad ? "alert" : "status"} className={message?.bad ? "field-problem" : "path"}>
-          {busy ? "Exporting…" : message?.text}
+          {busy ? T.export.exporting : message?.text}
         </p>
       )}
     </section>

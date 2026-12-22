@@ -28,6 +28,7 @@ import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
+import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
@@ -94,7 +95,7 @@ export const clearPicture = (owner: string) => invoke<void>("clear_picture", { o
 export const unusedFiles = () => invoke<UnusedFiles>("unused_files");
 /** Sends the file as it is, after one line saying whose picture it is and the file's name. */
 export async function setPicture(owner: string, file: File) {
-  if (file.size > 40 * 1024 * 1024) throw new Error("The picture is larger than 40 MB");
+  if (file.size > 40 * 1024 * 1024) throw new Error(T.pictures.tooLarge);
   const head = new TextEncoder().encode(`${JSON.stringify([owner, file.name])}\n`);
   const body = new Uint8Array(head.length + file.size);
   body.set(head);
@@ -116,9 +117,7 @@ export const exportUniverse = async (path: string, folder: string | null = null,
   await beforeClose.save();
   return invoke<ExportInfo>("export_universe", { path, folder, history });
 };
-export const exportedText = (e: ExportInfo) =>
-  `Exported ${e.entries} ${e.entries === 1 ? "entry" : "entries"} and ${e.pictures} ${e.pictures === 1 ? "picture" : "pictures"} to ${e.path}` +
-  (e.missing ? `. ${e.missing} picture ${e.missing === 1 ? "file was" : "files were"} missing or damaged and could not be exported.` : "");
+export const exportedText = (e: ExportInfo) => T.export.exported(e.entries, e.pictures, e.path, e.missing);
 export const backupsKept = () => invoke<number>("backups_kept");
 export const setBackupsKept = (keep: number) => invoke<void>("set_backups_kept", { keep });
 

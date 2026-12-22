@@ -21,3 +21,5 @@ export function type(text: string) {
 }
 export const press = (key: string, extra: KeyboardEventInit = {}) =>
   act(() => void bodyEditor().view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra })));
+/** The strip of open pages in a universe. */
+export const openPages = () => screen.getByRole("navigation", { name: "Open pages" });

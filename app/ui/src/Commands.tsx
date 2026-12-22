@@ -1,18 +1,11 @@
 import { SquareChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { keepFocus } from "./dialog";
+import { keepFocus, useDialogFocus } from "./dialog";
 import { COMMANDS, type CommandId, keysOf, refusal, setShortcut, useShortcuts } from "./shortcuts";
+import { T } from "./texts";
 
 /** Something that can be done now; `id` if it can have a shortcut. */
 export type Command = { id?: CommandId; label: string; icon: ReactNode; run: () => void };
-
-/** The page behind a dialog gets the focus back when it closes. */
-function useReturnFocus() {
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    return () => before?.focus();
-  }, []);
-}
 
 /** All commands (#14): type to narrow, Enter to run. */
 export function Palette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
@@ -20,8 +13,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const [at, setAt] = useState(0);
   const keys = useShortcuts();
   const input = useRef<HTMLInputElement>(null);
-  useReturnFocus();
-  useEffect(() => input.current?.focus(), []);
+  useDialogFocus(input);
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = commands.filter((c) => words.every((w) => c.label.toLowerCase().includes(w)));
   useEffect(() => {
@@ -41,18 +33,18 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
         keepFocus(e);
       }}
     >
-      <div className="search-dialog palette" tabIndex={-1} role="dialog" aria-modal="true" aria-label="All commands">
+      <div className="search-dialog palette" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.commands.all}>
         <label className="search-line">
           <SquareChevronRight size={20} aria-hidden="true" />
           <input
             ref={input}
             role="combobox"
-            aria-label="Find a command"
+            aria-label={T.commands.find}
             aria-expanded={shown.length > 0}
             aria-controls="commands"
             aria-activedescendant={shown.length ? `command-${at}` : undefined}
             autoComplete="off"
-            placeholder="What do you want to do?"
+            placeholder={T.commands.ask}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -68,7 +60,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
             }}
           />
         </label>
-        <ul id="commands" role="listbox" aria-label="Commands" className="search-hits">
+        <ul id="commands" role="listbox" aria-label={T.commands.commands} className="search-hits">
           {shown.map((c, i) => (
             <li key={i} id={`command-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => run(c)}>
               {c.icon} <span className="grow">{c.label}</span>
@@ -77,8 +69,8 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
           ))}
         </ul>
         <p className="search-foot" role="status">
-          {shown.length ? `${shown.length} ${shown.length === 1 ? "command" : "commands"}` : "No command is called that."}
-          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> run <kbd>Esc</kbd> close</span>
+          {T.commands.count(shown.length)}
+          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.commands.choose} <kbd>Enter</kbd> {T.commands.run} <kbd>Esc</kbd> {T.commands.close}</span>
         </p>
       </div>
     </div>
@@ -91,8 +83,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const [changing, setChanging] = useState<CommandId | null>(null);
   const [message, setMessage] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  useReturnFocus();
-  useEffect(() => box.current?.focus(), []);
+  useDialogFocus(box);
   const ids = Object.keys(COMMANDS) as CommandId[];
   const press = (e: React.KeyboardEvent, id: CommandId) => {
     if (changing !== id || e.key === "Tab") return;
@@ -105,7 +96,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     const no = remove ? null : refusal(pressed, id, keys);
     if (no) return setMessage(no);
     setShortcut(id, remove ? "" : pressed);
-    setMessage(remove ? `"${COMMANDS[id][0]}" has no shortcut now.` : `"${COMMANDS[id][0]}" is now ${pressed}.`);
+    setMessage(remove ? T.commands.removed(T.commands.names[id]) : T.commands.changed(T.commands.names[id], pressed));
     setChanging(null);
   };
   return (
@@ -117,16 +108,16 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         keepFocus(e);
       }}
     >
-      <div ref={box} className="dialog shortcuts" tabIndex={-1} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-        <h2>Keyboard shortcuts</h2>
-        <p className="muted">Choose one, then press the new keys. Backspace leaves it without.</p>
+      <div ref={box} className="dialog shortcuts" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.commands.shortcuts}>
+        <h2>{T.commands.shortcuts}</h2>
+        <p className="muted">{T.commands.shortcutsHow}</p>
         <ul>
           {ids.map((id) => (
             <li key={id}>
-              <span className="grow">{COMMANDS[id][0]}</span>
+              <span className="grow">{T.commands.names[id]}</span>
               <button
                 type="button"
-                aria-label={`${COMMANDS[id][0]}: ${changing === id ? "press the new keys" : keys[id] || "no shortcut"}`}
+                aria-label={T.commands.withKeys(T.commands.names[id], changing === id ? T.commands.pressNew : keys[id] || T.commands.noShortcut)}
                 aria-pressed={changing === id}
                 onClick={(e) => {
                   e.currentTarget.focus(); // WebKit doesn't by itself
@@ -136,7 +127,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                 onBlur={() => setChanging((c) => (c === id ? null : c))}
                 onKeyDown={(e) => press(e, id)}
               >
-                {changing === id ? "Press keys…" : keys[id] ? <kbd>{keys[id]}</kbd> : "None"}
+                {changing === id ? T.commands.pressKeys : keys[id] ? <kbd>{keys[id]}</kbd> : T.commands.none}
               </button>
             </li>
           ))}
@@ -148,12 +139,12 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
             className="ghost"
             onClick={() => {
               setShortcut();
-              setMessage("Every shortcut is as it was at first.");
+              setMessage(T.commands.reset);
             }}
           >
-            Reset all
+            {T.commands.resetAll}
           </button>
-          <button type="button" className="primary" onClick={onClose}>Done</button>
+          <button type="button" className="primary" onClick={onClose}>{T.common.done}</button>
         </div>
       </div>
     </div>
