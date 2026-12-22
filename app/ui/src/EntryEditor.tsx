@@ -303,6 +303,11 @@ export function EntryArticle({
   }, [ed.editing]);
   if (!e) return null;
   const nameProblem = ed.problems.find((p) => p.key === "name");
+  const kind = (
+    <p className="subtitle">
+      {e.type_name} · <span className="tag">{e.canon_label}</span>
+    </p>
+  );
   return (
     <article>
       {e.archived && (
@@ -333,7 +338,10 @@ export function EntryArticle({
               onChange={(x) => ed.setName(x.target.value)}
             />
           ) : (
-            <h1 className="title" style={lengthOf(named(e.name))}>{named(e.name)}</h1>
+            <div className="title-block">
+              <h1 className="title" style={lengthOf(named(e.name))}>{named(e.name)}</h1>
+              {kind}
+            </div>
           )}
           <span className="save-status" aria-live="polite">
             {ed.saveError ? T.entry.notSaved(ed.saveError) : STATUS_TEXT[ed.status]}
@@ -361,9 +369,7 @@ export function EntryArticle({
           )}
         </div>
         {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
-        <p className="subtitle">
-          {e.type_name} · <span className="tag">{e.canon_label}</span>
-        </p>
+        {ed.editing && kind}
         {ed.editing ? (
             <textarea
               className="lede edit"

@@ -136,7 +136,7 @@ test("the_other_groups_share_one_list_without_bars", async () => {
 
 test("years_are_short_and_the_full_dates_are_there_for_keyboard_and_screen_reader", async () => {
   await open();
-  expect(years("Aldric I").querySelector("[aria-hidden]")!.textContent).toBe("987–988 – 1019");
+  expect(years("Aldric I").querySelector("[aria-hidden]")!.textContent).toBe("987/988 – 1019");
   expect(years("Aldric I").querySelector(".rel-full")!.textContent).toBe("between year 987 and year 988 to year 1019");
   expect(years("Aldric I").title).toBe("between year 987 and year 988 to year 1019");
   expect(years("Aldric I").tabIndex).toBe(0);

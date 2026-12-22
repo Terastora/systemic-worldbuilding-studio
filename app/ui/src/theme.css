@@ -2011,7 +2011,7 @@ button.primary.danger {
 }
 .rel-group > h3 {
   margin: 0;
-  padding: 0.55rem 0.75rem 0 0.4rem;
+  padding: 0.55rem 0.75rem 0 0;
   font: 15px/1.3 var(--display);
   color: var(--muted);
   overflow-wrap: break-word;
@@ -2034,6 +2034,7 @@ button.primary.danger {
   align-items: center;
   min-height: 38px;
   padding: 0.2rem 0.4rem;
+  margin-inline: -0.4rem; /* the pictures stand on the page's edge, the hover shade goes past it */
   border-radius: 8px;
 }
 .rel:hover {
@@ -2126,6 +2127,9 @@ button.primary.danger {
   font: 13.5px/1.45 var(--serif);
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.rel-note .tag {
+  font-family: var(--display);
 }
 .rel .field-problem {
   grid-column: 2 / -1;
@@ -2481,14 +2485,22 @@ button.primary.danger {
 .title-actions {
   flex-wrap: wrap;
 }
-@container head (max-width: 759px) {
-  .title-row .title,
-  .title-row input.title.edit {
-    flex-basis: 100%;
-  }
-  .title-row .save-status {
-    margin-left: 0;
-  }
+/* The name with its type: as wide as it needs, so the buttons stay beside a short one and go under a long one. */
+.title-block {
+  flex: 1 1 auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.title-block .subtitle {
+  margin-bottom: 0;
+}
+.title-row:has(.title-block) {
+  row-gap: 0.8rem;
+  margin-bottom: 1.25rem;
+}
+/* Empty, it would still push the buttons off the left edge. */
+.save-status:empty {
+  margin-left: -0.5rem;
 }
 /* On a very wide window the title, its line and its buttons stay near the text. */
 .page > * {

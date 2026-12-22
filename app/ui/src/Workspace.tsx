@@ -934,7 +934,10 @@ function CategoryPage({
   return (
     <article>
       <div className="title-row">
-        <h1 className="title">{name}</h1>
+        <div className="title-block">
+          <h1 className="title">{name}</h1>
+          <p className="subtitle">{entries ? T.common.count(entries.length) : T.common.loading}</p>
+        </div>
         <span className="title-actions">
           <button type="button" className="primary" onClick={onNew}>
             <Plus size={14} aria-hidden="true" /> {T.workspace.newEntry}
@@ -944,7 +947,6 @@ function CategoryPage({
           </button>
         </span>
       </div>
-      <p className="subtitle">{entries ? T.common.count(entries.length) : T.common.loading}</p>
       {entries?.length === 0 && <p className="muted">{T.workspace.noEntries}</p>}
       <ul className="entry-list">
         {entries?.map((e) => (
