@@ -19,9 +19,10 @@ import type { LinkTarget } from "./bindings/LinkTarget";
 import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
+import type { UnusedFiles } from "./bindings/UnusedFiles";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary };
+export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -74,6 +75,21 @@ export const listLinkTargets = (timeline: string, typeId: string | null) =>
 export const findEntries = (timeline: string, text: string) => invoke<LinkTarget[]>("find_entries", { timeline, text });
 export const calendarYearDays = () => invoke<number>("calendar_year_days");
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
+
+// Pictures (#24), by owner; see pictures.tsx.
+export const listPictures = () => invoke<Record<string, string>>("list_pictures");
+export const pictureData = (owner: string) => invoke<ArrayBuffer>("picture_data", { owner });
+export const clearPicture = (owner: string) => invoke<void>("clear_picture", { owner });
+export const unusedFiles = () => invoke<UnusedFiles>("unused_files");
+/** Sends the file as it is, after one line saying whose picture it is and the file's name. */
+export async function setPicture(owner: string, file: File) {
+  if (file.size > 40 * 1024 * 1024) throw new Error("The picture is larger than 40 MB");
+  const head = new TextEncoder().encode(`${JSON.stringify([owner, file.name])}\n`);
+  const body = new Uint8Array(head.length + file.size);
+  body.set(head);
+  body.set(new Uint8Array(await file.arrayBuffer()), head.length);
+  return invoke<void>("set_picture", body);
+}
 
 /** What the open page must save before the window closes; the workspace sets it. */
 export const beforeClose: { save: () => Promise<void> } = { save: async () => {} };

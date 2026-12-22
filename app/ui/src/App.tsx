@@ -1,5 +1,5 @@
-import { Archive, ArchiveRestore, Copy, FolderOpen, Plus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Archive, ArchiveRestore, Copy, Eye, FolderOpen, Plus, SunMoon, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   closeUniverse,
   createUniverse,
@@ -14,7 +14,9 @@ import {
   type UniverseInfo,
   type UniverseSummary,
 } from "./api";
+import { type MenuItem, PageMenu, type Target } from "./pictures";
 import Terrain from "./Terrain";
+import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import Workspace from "./Workspace";
 
@@ -28,6 +30,10 @@ export default function App() {
   const [yearDays, setYearDays] = useState("365");
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [theme, toggleTheme] = useTheme();
+  const newFolder = useRef<HTMLInputElement>(null);
+  const oldFolder = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => {
     listUniverses(showArchived)
@@ -60,6 +66,31 @@ export default function App() {
       .catch((err) => setError(errorMessage(err)));
   };
 
+  const menu = (at: Target, isCard: boolean): MenuItem[][] => {
+    const u = isCard && universes.find((x) => `dir:${x.path}` === at.owner);
+    if (u)
+      return [
+        [
+          { label: "Open", icon: <FolderOpen size={15} aria-hidden="true" />, run: () => run(() => openUniverse(u.path)) },
+          { label: "Duplicate", icon: <Copy size={15} aria-hidden="true" />, run: () => run(() => duplicateUniverse(u.path)) },
+          u.info?.archived
+            ? { label: "Unarchive", icon: <ArchiveRestore size={15} aria-hidden="true" />, run: () => run(() => setArchived(u.path, false)) }
+            : { label: "Archive", icon: <Archive size={15} aria-hidden="true" />, run: () => run(() => setArchived(u.path, true)) },
+        ],
+        [{ label: "Remove from list (keeps the folder)", icon: <Trash2 size={15} aria-hidden="true" />, run: () => run(() => forgetUniverse(u.path)) }],
+      ];
+    return [
+      [
+        { label: "New universe", icon: <Plus size={15} aria-hidden="true" />, run: () => newFolder.current?.focus() },
+        { label: "Open a universe folder", icon: <FolderOpen size={15} aria-hidden="true" />, run: () => oldFolder.current?.focus() },
+      ],
+      [
+        { label: showArchived ? "Hide archived universes" : "Show archived universes", icon: <Eye size={15} aria-hidden="true" />, run: () => setShowArchived(!showArchived) },
+        { label: theme === "dark" ? "Light mode" : "Dark mode", icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
+      ],
+    ];
+  };
+
   const templates = universes.filter((u) => u.info && !u.info.archived);
 
   const status = <p role="status" className="sr-only">{current ? `Open: ${current.name} (${current.path})` : "No universe open"}</p>;
@@ -76,11 +107,12 @@ export default function App() {
     <div className="start">
       {status}
       <div className="backdrop">
-        <Terrain seed="Systemic" zoom={330} />
+        <Terrain owner="start" seed="Systemic" zoom={330} />
       </div>
       <header className="start-header">
         <h1>Systemic Worldbuilding Studio</h1>
         <span className="spacer" />
+        <PageMenu page={{ owner: "start", name: "Start page" }} items={menu} reload={universes} onError={setError} />
         <ThemeButton />
       </header>
       {error && <p role="alert" className="banner">{error}</p>}
@@ -104,10 +136,12 @@ export default function App() {
               // The whole card opens the universe for the mouse; keyboard users have the Open button.
               <li
                 key={u.path}
+                data-picture={u.info ? `dir:${u.path}` : undefined}
+                data-name={u.info?.name}
                 className={`universe-card${u.info ? " openable" : " unavailable"}`}
                 onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
               >
-                <Terrain seed={u.info?.id ?? u.path} zoom={160} />
+                <Terrain owner={`dir:${u.path}`} seed={u.info?.id ?? u.path} zoom={160} />
                 <div className="universe-main">
                   <span className="universe-name">{u.info?.name ?? u.path}</span>
                   {u.info?.archived && <span className="tag">Archived</span>}
@@ -151,7 +185,7 @@ export default function App() {
             <form onSubmit={(e) => e.preventDefault()} className="form">
               <label>
                 Folder
-                <input value={parent} onChange={(e) => setParent(e.target.value)} placeholder="F:\Worlds" />
+                <input ref={newFolder} value={parent} onChange={(e) => setParent(e.target.value)} placeholder="F:\Worlds" />
               </label>
               <label>
                 Name
@@ -186,7 +220,7 @@ export default function App() {
             <form onSubmit={(e) => e.preventDefault()} className="form">
               <label>
                 Universe folder
-                <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="F:\Worlds\Vael" />
+                <input ref={oldFolder} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="F:\Worlds\Vael" />
               </label>
               <button type="button" onClick={() => run(() => openUniverse(folder))}>
                 Open folder

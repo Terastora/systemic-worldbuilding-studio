@@ -23,6 +23,8 @@ fn no_plugins_and_strict_csp() {
         .as_str()
         .expect("a CSP is set");
     assert!(csp.contains("default-src 'self'"), "csp: {csp}");
+    // Tauri's own channel to the Rust core (never the network); without it pictures travel as text.
+    let csp = csp.replace(" http://ipc.localhost;", ";");
     assert!(
         !csp.contains("http:") && !csp.contains("https:") && !csp.contains('*'),
         "csp: {csp}"

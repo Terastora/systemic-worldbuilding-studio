@@ -3,13 +3,14 @@
 
 //! Thin Tauri layer: commands and events over sws-core. No logic lives here.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
 use sws_core::{
     CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry, EntryPatch,
-    EntrySummary, EventSink, FieldDef, LinkTarget, SavedEntry, Session, TimelineInfo, TypeInfo,
-    UniverseInfo, UniverseSummary,
+    EntrySummary, EventSink, FieldDef, LinkTarget, Picture, SavedEntry, Session, TimelineInfo,
+    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -223,6 +224,50 @@ fn calendar_year_days(state: State<'_, AppState>) -> Result<u32, CoreError> {
     session(&state).with_current(|u| u.calendar_year_days())
 }
 
+// Pictures (#24).
+
+#[tauri::command(async)]
+fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, String>, CoreError> {
+    session(&state).pictures()
+}
+
+/// The page sends the file itself, after one line of JSON: `[owner, file name]`.
+#[tauri::command(async)]
+fn set_picture(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), CoreError> {
+    let bad = || CoreError::Io("the picture did not arrive".into());
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else {
+        return Err(bad());
+    };
+    let line = body.iter().position(|b| *b == b'\n').ok_or_else(bad)?;
+    let (owner, filename): (String, String) =
+        serde_json::from_slice(&body[..line]).map_err(|_| bad())?;
+    // Decoded before the lock is taken: a big photo must not hold up a save.
+    let picture = Picture::read(&filename, &body[line + 1..])?;
+    session(&state).set_picture(&owner, &picture)
+}
+
+#[tauri::command(async)]
+fn clear_picture(state: State<'_, AppState>, owner: String) -> Result<(), CoreError> {
+    session(&state).clear_picture(&owner)
+}
+
+#[tauri::command(async)]
+fn picture_data(
+    state: State<'_, AppState>,
+    owner: String,
+) -> Result<tauri::ipc::Response, CoreError> {
+    let file = session(&state).picture_file(&owner)?;
+    Ok(tauri::ipc::Response::new(std::fs::read(file)?))
+}
+
+#[tauri::command(async)]
+fn unused_files(state: State<'_, AppState>) -> Result<UnusedFiles, CoreError> {
+    session(&state).with_current(|u| u.unused_files())
+}
+
 // Entity types (#8).
 
 #[tauri::command(async)]
@@ -342,6 +387,11 @@ fn main() {
             find_entries,
             calendar_year_days,
             list_canon_statuses,
+            list_pictures,
+            set_picture,
+            clear_picture,
+            picture_data,
+            unused_files,
             finish_close
         ])
         .run(tauri::generate_context!())

@@ -177,6 +177,16 @@ small,
   -webkit-mask: linear-gradient(#000 40%, transparent);
   mask: linear-gradient(#000 40%, transparent);
 }
+/* Text over the author's own picture stays readable whatever the picture is; cards have their own fade. */
+.scrim {
+  display: none;
+}
+.backdrop .scrim {
+  display: block;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 74%, transparent) 62%, color-mix(in srgb, var(--bg) 25%, transparent) 92%);
+}
 .backdrop.low {
   height: 250px;
 }
@@ -609,7 +619,12 @@ button[aria-disabled="true"]:hover {
   font: 600 clamp(44px, 6vw, 70px)/1.05 var(--display);
   font-stretch: 75%;
   color: var(--strong);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+.title,
+.subtitle,
+.lede {
+  text-shadow: 0 0 14px var(--bg);
 }
 .subtitle {
   color: var(--fg);
@@ -882,8 +897,18 @@ button.danger:hover {
   color: var(--fg);
   max-width: 24rem;
 }
+/* Whole words first: the buttons move to the next line before a name is broken. */
 .title-row .title {
   flex: 1 1 3em;
+  max-width: 100%;
+}
+/* Buttons move together. */
+.title-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.title-row .spacer {
+  display: none;
 }
 .title-row .save-status + button,
 .title-row button + button {
@@ -1285,6 +1310,45 @@ button.primary.danger {
   position: fixed;
   z-index: 9;
   padding: 0.45rem;
+}
+.page-menu {
+  display: grid;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  min-width: 230px;
+}
+.page-menu small {
+  padding: 0.2rem 0.95rem 0.35rem;
+}
+.page-menu button {
+  justify-content: flex-start;
+  border-radius: 9px;
+}
+/* One list, not a stack of buttons, also inside the top bar, which draws its own buttons as pills. */
+.page-menu[role] .ghost:not(:hover, :focus) {
+  background: none;
+}
+.page-menu[role] .ghost {
+  backdrop-filter: none;
+}
+.page-menu[role] .ghost:not(:focus-visible) {
+  box-shadow: none;
+}
+.page-menu [aria-disabled="true"] {
+  opacity: 0.5;
+}
+.page-menu hr {
+  width: 100%;
+  margin: 0.35rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.page-menu kbd {
+  margin-left: auto;
+  padding-left: 1.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
 }
 .editor-bar .table-row {
   order: 1;

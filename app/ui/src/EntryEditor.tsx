@@ -323,14 +323,14 @@ export function EntryArticle({
           </button>
         ) : (
           !e.archived && (
-            <>
+            <span className="title-actions">
               <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
                 <Pencil size={14} aria-hidden="true" /> Edit
               </button>
               <button type="button" className="ghost" title="Hide from lists; can be restored" onClick={onArchive}>
                 <Archive size={14} aria-hidden="true" /> Archive
               </button>
-            </>
+            </span>
           )
         )}
       </div>

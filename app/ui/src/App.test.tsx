@@ -133,3 +133,16 @@ test("a_window_close_request_is_answered_so_the_window_can_close", async () => {
   closeListener!();
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("finish_close"));
 });
+
+test("right_clicking_a_universe_or_the_start_page_lists_what_you_can_do", async () => {
+  render(<App />);
+  const names = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
+  fireEvent.contextMenu(await screen.findByText("Vael"));
+  expect(names()).toEqual(["Open", "Duplicate", "Archive", "Remove from list (keeps the folder)", "Choose a picture…"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("duplicate_universe", { path: "F:/Worlds/Vael" }));
+  fireEvent.contextMenu(screen.getByText("Your universes"));
+  expect(names()).toEqual(["New universe", "Open a universe folder", "Show archived universes", "Light mode", "Choose a picture…"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "New universe" }));
+  expect(document.activeElement).toBe(screen.getByLabelText("Folder"));
+});
