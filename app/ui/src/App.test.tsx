@@ -138,11 +138,25 @@ test("right_clicking_a_universe_or_the_start_page_lists_what_you_can_do", async 
   render(<App />);
   const names = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
   fireEvent.contextMenu(await screen.findByText("Vael"));
-  expect(names()).toEqual(["Open", "Duplicate", "Archive", "Remove from list (keeps the folder)", "Choose a picture…"]);
+  expect(names()).toEqual(["Open", "Back up now", "Duplicate", "Archive", "Remove from list (keeps the folder)", "Choose a picture…"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("duplicate_universe", { path: "F:/Worlds/Vael" }));
+  fireEvent.contextMenu(screen.getByText(/Gone is not a universe/));
+  expect(names()).toEqual(["Remove from list (keeps the folder)"]);
   fireEvent.contextMenu(screen.getByText("Your universes"));
   expect(names()).toEqual(["New universe", "Open a universe folder", "Show archived universes", "Light mode", "Choose a picture…"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "New universe" }));
   expect(document.activeElement).toBe(screen.getByLabelText("Folder"));
+});
+
+test("a_backup_is_restored_from_its_path_and_the_result_is_told", async () => {
+  invoke.mockImplementation((cmd: string) =>
+    Promise.resolve(cmd === "restore_backup" ? info("Vael (restored)") : cmd === "list_universes" ? listed : cmd.startsWith("list_") ? [] : undefined),
+  );
+  render(<App />);
+  await screen.findByText("Vael");
+  fireEvent.change(screen.getByLabelText("Backup file"), { target: { value: "E:/b.swsarchive" } });
+  fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+  expect(await screen.findByText("Restored Vael (restored) to F:/Worlds/Vael (restored)")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("restore_backup", { archive: "E:/b.swsarchive", folder: null });
 });

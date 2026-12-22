@@ -1,5 +1,6 @@
 //! Systemic Worldbuilding Studio core: storage, model and services. No UI or network dependencies.
 
+mod archive;
 mod browse;
 mod entries;
 mod error;
@@ -13,6 +14,7 @@ mod session;
 mod types;
 mod universe;
 
+pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};

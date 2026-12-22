@@ -64,27 +64,30 @@ pub(crate) fn backup_named(
     }
     let partial = path.with_extension("sqlite.partial");
     let _ = std::fs::remove_file(&partial);
-    conn.execute("VACUUM INTO ?1", [partial.to_string_lossy()])?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&partial)?
-        .sync_all()?;
-    {
-        let copy =
-            Connection::open_with_flags(&partial, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let check: String = copy.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-        let version: String = copy.query_row(
-            "SELECT value FROM universe_meta WHERE key = 'schema_version'",
-            [],
-            |r| r.get(0),
-        )?;
-        if check != "ok" || version != from.to_string() {
-            return Err(CoreError::Db(format!(
-                "backup {} failed its check",
-                partial.display()
-            )));
-        }
-    }
+    snapshot(conn, &partial, from)?;
     std::fs::rename(&partial, &path)?;
     Ok(path)
+}
+
+/// A consistent copy of the database at `to`, flushed to disk and checked.
+pub(crate) fn snapshot(conn: &Connection, to: &Path, version: u32) -> Result<(), CoreError> {
+    conn.execute("VACUUM INTO ?1", [to.to_string_lossy()])?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(to)?
+        .sync_all()?;
+    let copy = Connection::open_with_flags(to, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let check: String = copy.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    let found: String = copy.query_row(
+        "SELECT value FROM universe_meta WHERE key = 'schema_version'",
+        [],
+        |r| r.get(0),
+    )?;
+    if check != "ok" || found != version.to_string() {
+        return Err(CoreError::Db(format!(
+            "backup {} failed its check",
+            to.display()
+        )));
+    }
+    Ok(())
 }

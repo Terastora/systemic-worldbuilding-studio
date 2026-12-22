@@ -1,6 +1,7 @@
 // The only module that talks to the Tauri backend. Types come from Rust via ts-rs (src/bindings).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { BackupInfo } from "./bindings/BackupInfo";
 import type { Category } from "./bindings/Category";
 import type { CoreErrorDto } from "./bindings/CoreErrorDto";
 import type { CanonStatus } from "./bindings/CanonStatus";
@@ -22,7 +23,7 @@ import type { UniverseSummary } from "./bindings/UniverseSummary";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -90,6 +91,15 @@ export async function setPicture(owner: string, file: File) {
   body.set(new Uint8Array(await file.arrayBuffer()), head.length);
   return invoke<void>("set_picture", body);
 }
+
+// Backups (#12), by universe folder. A restore always makes a new folder.
+export const listBackups = (path: string) => invoke<BackupInfo[]>("list_backups", { path });
+/** Into the universe's own backups folder unless `folder` is given. */
+export const backUp = (path: string, folder: string | null = null) => invoke<BackupInfo>("back_up", { path, folder });
+/** `folder` is where the new folder goes; next to the original if not given. */
+export const restoreBackup = (archive: string, folder: string | null = null) => invoke<UniverseInfo>("restore_backup", { archive, folder });
+export const backupsKept = () => invoke<number>("backups_kept");
+export const setBackupsKept = (keep: number) => invoke<void>("set_backups_kept", { keep });
 
 /** What the open page must save before the window closes; the workspace sets it. */
 export const beforeClose: { save: () => Promise<void> } = { save: async () => {} };

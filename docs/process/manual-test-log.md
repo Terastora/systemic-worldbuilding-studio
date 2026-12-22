@@ -211,3 +211,26 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 14 | Y | Choose New universe; Open; Edit (from an entry card); Done editing; Archive (from the sidebar) | Pass: each does what it says |
 | 15 | Y | Right-click in the article text while editing | Pass: the app's menu stays away |
 | 16 | Y | Right-click in the window's bottom right corner; click elsewhere | Pass: the menu stays inside the window; it closes |
+
+## 2026-12-22: backup and restore (issue #12), Windows 11 Pro 10.0.26300
+
+**Build Z** = release build before the first commit of the screens, with its own app identifier. New scratch universe with a type, an entry and a picture. Driven over WebView2's debugging port; the window was closed with the ordinary close message.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | Z | Back up now while the universe is open; again into another folder | Pass: one file in each place, and the path is told |
+| 2 | Z | Restore from the overview's list | Pass: "Backup World (restored)" appears beside it and on the start page |
+| 3 | Z | Keep 2; close the universe | Pass: one `auto-` file; the backup made by hand stays |
+| 4 | Z | Open and close it again without a change | Pass: no new backup |
+| 5 | Z | Start page: restore a file cut short, its path pasted with quotes | Pass: refused as damaged; nothing restored |
+| 6 | Z | Start page: restore the automatic backup into a new folder, open it | Pass: the entry and its picture are there |
+| 7 | Z | Change something, close the window | Pass: the app ended after 0.5 s and the backup was written |
+
+Not run: the daily backup (covered by an automated test with a file dated yesterday), a large universe, macOS, Linux.
+
+**Build AA** = release build with the review fixes, before they were committed; same setup, new scratch universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 8 | AA | Steps 1 to 6 again | Pass |
+| 9 | AA | Add a 300 MB file to the pictures, close the universe, and close the window while its backup is running | Pass: the window went, the app ended when the 300 MB backup was complete, and no unfinished file stayed |

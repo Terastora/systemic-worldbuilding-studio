@@ -24,7 +24,7 @@ export const usePicture = (owner: string): string | undefined =>
 /** Changes whenever any choice does. */
 export const useAllPictures = () => useSyncExternalStore((changed) => (listeners.add(changed), () => void listeners.delete(changed)), () => chosen);
 
-export type Target = { owner: string; name: string; archived?: boolean };
+export type Target = { owner: string; name: string; archived?: boolean; /** Has no picture to choose. */ bare?: boolean };
 export type MenuItem = { label: string; icon: ReactNode; keys?: string; run: () => void };
 
 /** Places where a right-click keeps its usual meaning (copy, paste, spelling). */
@@ -91,7 +91,7 @@ export function PageMenu({
       // The keyboard's menu key gives no pointer position.
       const at = el.getBoundingClientRect();
       const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [at.left + 16, at.top + 16];
-      if (card) openAt({ owner: card.dataset.picture!, name: card.dataset.name!, archived: "archived" in card.dataset }, "card", x, y);
+      if (card) openAt({ owner: card.dataset.picture!, name: card.dataset.name!, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
       else openAt(pageRef.current, "page", x, y);
     };
     window.addEventListener("contextmenu", onMenu);
@@ -105,7 +105,7 @@ export function PageMenu({
   const groups: (MenuItem & { disabled?: boolean })[][] = menu
     ? [
         ...(menu.from === "button" ? [] : items(menu, menu.from === "card")),
-        [
+        menu.bare ? [] : [
           {
             label: set ? "Change picture…" : "Choose a picture…",
             icon: <ImagePlus size={15} aria-hidden="true" />,

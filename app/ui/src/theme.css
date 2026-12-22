@@ -373,6 +373,64 @@ small,
   grid-template-columns: 236px minmax(0, 1fr);
   grid-template-areas: "top top" "side centre";
 }
+.backups {
+  margin-top: 2.6rem;
+  display: grid;
+  gap: 0.7rem;
+}
+.backups h2 {
+  font-size: 22px;
+}
+.backups p {
+  margin: 0;
+}
+.backups small {
+  color: var(--muted);
+}
+.backup-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+}
+.backup-form .grow {
+  flex: 1 1 14rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.backup-form label,
+.backups .keep {
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.backup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+}
+.backup-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.9rem;
+  padding: 0.45rem 0.6rem 0.45rem 1rem;
+  border-radius: 12px;
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.backup-list .grow {
+  flex: 1;
+}
+.backups .keep {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.backups .keep input {
+  width: 5rem;
+}
 .facts {
   margin-top: 2.5rem;
   font-size: 12px;

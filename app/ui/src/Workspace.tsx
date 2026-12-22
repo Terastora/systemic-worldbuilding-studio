@@ -20,6 +20,7 @@ import {
   type UnusedFiles,
   unusedFiles,
 } from "./api";
+import Backups from "./Backups";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
 import Terrain from "./Terrain";
@@ -97,6 +98,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   }, [wanted.join("|"), entries, timeline]);
 
   useEffect(() => {
+    if (editOnLoad.current !== active) editOnLoad.current = null;
     setEntry(undefined);
     setError(null);
     if (active === OVERVIEW || active.startsWith(TYPE) || active.startsWith(EDIT)) return;
@@ -275,7 +277,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       [
         ...(pos > 0 ? [{ label: "Back", keys: "Alt+Left", icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
         ...(pos < history.length - 1 ? [{ label: "Forward", keys: "Alt+Right", icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
-        { label: "New type", icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType({ name: "", parent: "" }) },
+        { label: "New type", icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
       ],
       [
         { label: theme === "dark" ? "Light mode" : "Dark mode", icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
@@ -570,6 +572,7 @@ function Overview({
           </>
         )
       )}
+      <Backups path={universe.path} />
       <p className="facts">
         Created {universe.created_at.slice(0, 10)} · Format version {universe.schema_version} ·{" "}
         <span className="path">{universe.path}</span>

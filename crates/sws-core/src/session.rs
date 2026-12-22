@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use crate::{CoreError, EventSink, RecentList, Universe, UniverseInfo, UniverseSummary, now_utc};
 
+const KEEP_FILE: &str = "backups-kept.txt";
+
 pub struct Session {
     current: Option<Universe>,
     recent_file: PathBuf,
@@ -107,14 +109,33 @@ impl Session {
     fn switch_to(&mut self, universe: Universe, sink: &dyn EventSink) -> UniverseInfo {
         let info = universe.info();
         if let Some(old) = self.current.replace(universe) {
-            old.close(sink);
+            // A restored copy has the id of its original: "closed" would then seem to mean the new one.
+            if old.info().id == info.id {
+                drop(old);
+            } else {
+                old.close(sink);
+            }
         }
         self.remember(&info.path);
         info
     }
 
+    /// How many automatic backups each universe keeps; 0 turns them off.
+    pub fn backups_kept(&self) -> u32 {
+        std::fs::read_to_string(self.config_dir().join(KEEP_FILE))
+            .ok()
+            .and_then(|text| text.trim().parse().ok())
+            .unwrap_or(3)
+    }
+
+    pub fn set_backups_kept(&self, keep: u32) -> Result<(), CoreError> {
+        std::fs::create_dir_all(self.config_dir())?;
+        std::fs::write(self.config_dir().join(KEEP_FILE), keep.to_string())?;
+        Ok(())
+    }
+
     /// Best effort: the list is a convenience, so failing to save it never fails what the author did.
-    fn remember(&self, path: &str) {
+    pub fn remember(&self, path: &str) {
         let mut list = RecentList::load_or_recover(&self.recent_file);
         list.touch(path, &now_utc());
         let _ = list.save(&self.recent_file);

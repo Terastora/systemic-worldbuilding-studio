@@ -4,15 +4,24 @@
 //! Thin Tauri layer: commands and events over sws-core. No logic lives here.
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, RwLock};
+use std::time::Duration;
 
 use sws_core::{
-    CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry, EntryPatch,
-    EntrySummary, EventSink, FieldDef, LinkTarget, Picture, SavedEntry, Session, TimelineInfo,
-    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
+    BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
+    EntryPatch, EntrySummary, EventSink, FieldDef, LinkTarget, Picture, SavedEntry, Session,
+    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+
+/// Read-held while a backup or restore runs: the app waits for it before it ends.
+static WORKING: RwLock<()> = RwLock::new(());
+
+fn working() -> std::sync::RwLockReadGuard<'static, ()> {
+    WORKING.read().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The session (open universe + recent list) lives in sws-core, where it is tested.
 struct AppState(Mutex<Session>);
@@ -29,7 +38,8 @@ impl EventSink for TauriSink {
 
 /// A relative path would resolve against the app's working directory, which the author never sees.
 fn absolute(path: &str) -> Result<&Path, CoreError> {
-    let p = Path::new(path.trim());
+    // Windows' "Copy as path" puts quotes around it.
+    let p = Path::new(path.trim().trim_matches('"'));
     if p.is_absolute() {
         Ok(p)
     } else {
@@ -84,8 +94,26 @@ fn open_universe(
 
 #[tauri::command(async)]
 fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), CoreError> {
+    let _working = working(); // before the page hears that the universe is closed
+    let open = open_folder(&state);
     session(&state).close(&TauriSink(app));
-    Ok(())
+    match open {
+        Some((dir, keep)) => sws_core::auto_backup(&dir, keep, false)
+            .map(|_| ())
+            .map_err(|e| {
+                CoreError::Io(format!(
+                    "your work is saved, but the automatic backup failed: {e}"
+                ))
+            }),
+        None => Ok(()),
+    }
+}
+
+/// The open universe's folder and how many automatic backups to keep. Backups then run without the lock,
+/// so they never hold up a save.
+fn open_folder(state: &State<AppState>) -> Option<(PathBuf, u32)> {
+    let s = session(state);
+    Some((PathBuf::from(s.current()?.path), s.backups_kept()))
 }
 
 #[tauri::command(async)]
@@ -268,6 +296,45 @@ fn unused_files(state: State<'_, AppState>) -> Result<UnusedFiles, CoreError> {
     session(&state).with_current(|u| u.unused_files())
 }
 
+// Backups (#12). None of these hold the session lock while they copy files.
+
+#[tauri::command(async)]
+fn list_backups(path: String) -> Result<Vec<BackupInfo>, CoreError> {
+    Ok(sws_core::backups(absolute(&path)?))
+}
+
+/// `folder`: where to put it; the universe's own `backups/` if not given.
+#[tauri::command(async)]
+fn back_up(path: String, folder: Option<String>) -> Result<BackupInfo, CoreError> {
+    let folder = folder.as_deref().map(absolute).transpose()?;
+    let _working = working();
+    sws_core::backup(absolute(&path)?, folder)
+}
+
+/// `folder`: where the restored universe's new folder goes; next to the original if not given.
+#[tauri::command(async)]
+fn restore_backup(
+    state: State<'_, AppState>,
+    archive: String,
+    folder: Option<String>,
+) -> Result<UniverseInfo, CoreError> {
+    let folder = folder.as_deref().map(absolute).transpose()?;
+    let _working = working();
+    let info = sws_core::restore(absolute(&archive)?, folder)?;
+    session(&state).remember(&info.path);
+    Ok(info)
+}
+
+#[tauri::command(async)]
+fn backups_kept(state: State<'_, AppState>) -> Result<u32, CoreError> {
+    Ok(session(&state).backups_kept())
+}
+
+#[tauri::command(async)]
+fn set_backups_kept(state: State<'_, AppState>, keep: u32) -> Result<(), CoreError> {
+    session(&state).set_backups_kept(keep)
+}
+
 // Entity types (#8).
 
 #[tauri::command(async)]
@@ -324,29 +391,45 @@ fn apply_type_change(
 }
 
 /// Set once the page has saved what was waiting; the next close request then goes through.
-static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// Set as soon as the page answers a close request: the automatic backup may then take its time.
+static ANSWERED: AtomicBool = AtomicBool::new(false);
 
 /// The page has saved its waiting edits after a close request: close the window now.
-#[tauri::command]
-fn finish_close(window: tauri::Window) -> Result<(), String> {
-    CLOSING.store(true, std::sync::atomic::Ordering::SeqCst);
+/// The window goes at once; the app itself ends when the backup is written.
+#[tauri::command(async)]
+fn finish_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(), String> {
+    ANSWERED.store(true, Ordering::SeqCst);
+    let _ = window.hide();
+    if let Some((dir, keep)) = open_folder(&state)
+        && let Err(e) = sws_core::auto_backup(&dir, keep, false)
+    {
+        eprintln!("automatic backup failed: {e}");
+    }
+    // Any other backup or restore still running.
+    let _done = WORKING.write().unwrap_or_else(|e| e.into_inner());
+    CLOSING.store(true, Ordering::SeqCst);
     window.close().map_err(|e| e.to_string())
 }
 
 fn main() {
     tauri::Builder::default()
         // Closing the window first asks the page to save waiting edits (it answers with finish_close);
-        // if the page never answers, the window closes anyway after five seconds.
+        // if the page never answers, the window closes anyway after five seconds, and a backup that hangs
+        // (a drive that is gone) holds the app for ten minutes at most.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && !CLOSING.load(std::sync::atomic::Ordering::SeqCst)
+                && !CLOSING.load(Ordering::SeqCst)
             {
                 api.prevent_close();
                 let _ = window.emit("save-before-close", ());
                 let w = window.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(5));
-                    CLOSING.store(true, std::sync::atomic::Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_secs(5));
+                    if ANSWERED.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_secs(600));
+                    }
+                    CLOSING.store(true, Ordering::SeqCst);
                     let _ = w.close();
                 });
             }
@@ -354,6 +437,19 @@ fn main() {
         .setup(|app| {
             let recent_file = app.path().app_config_dir()?.join("recent.json");
             app.manage(AppState(Mutex::new(Session::new(recent_file))));
+            // The daily backup of a universe that stays open; core decides whether one is due.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(Duration::from_secs(600));
+                    let _working = working();
+                    if let Some((dir, keep)) = open_folder(&handle.state())
+                        && let Err(e) = sws_core::auto_backup(&dir, keep, true)
+                    {
+                        eprintln!("daily backup failed: {e}");
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -392,6 +488,11 @@ fn main() {
             clear_picture,
             picture_data,
             unused_files,
+            list_backups,
+            back_up,
+            restore_backup,
+            backups_kept,
+            set_backups_kept,
             finish_close
         ])
         .run(tauri::generate_context!())
@@ -413,5 +514,7 @@ mod tests {
             "/worlds/my world"
         };
         assert_eq!(absolute(abs).unwrap(), std::path::Path::new(abs));
+        let quoted = format!("\"{abs}\"");
+        assert_eq!(absolute(&quoted).unwrap(), std::path::Path::new(abs));
     }
 }
