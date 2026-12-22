@@ -191,7 +191,7 @@ fn type_tag_status_and_fields_narrow_with_and_without_words() {
             r#"{{"rank": "king", "age": 40, "motto": "Über Alles", "alive": false, "allies": ["{a}", "{c}"]}}"#
         ),
     );
-    set(&c, r#"{"rank": "kingsguard", "age": 41.5, "alive": true, "born": {"entered": "year 12 day 3", "ticks": 4000}}"#.into());
+    set(&c, r#"{"rank": "kingsguard", "age": 41.5, "alive": true, "born": {"from": {"entered": "year 12 day 3", "ticks": 4382}, "to": {"entered": "year 80", "ticks": 29200}}}"#.into());
 
     let q = |t: &str| text(t);
     let typed = |id: &str| SearchQuery {
@@ -247,6 +247,7 @@ fn type_tag_status_and_fields_narrow_with_and_without_words() {
     assert_eq!(field("alive", "false", true), ["Bea"]);
     assert_eq!(field("allies", &c, true), ["Bea"]);
     assert_eq!(field("born", "year 12", false), ["Cy"]);
+    assert_eq!(field("born", "year 80", false), ["Cy"]);
     assert!(field("age", "forty", true).is_empty());
     assert!(field("a\"b", "1", true).is_empty());
     assert_eq!(w.u.tags().unwrap(), ["coast", "north"]);

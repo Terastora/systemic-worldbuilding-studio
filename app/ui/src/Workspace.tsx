@@ -33,6 +33,7 @@ import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
 import { useUndo } from "./undo";
+import { named } from "./shown";
 import { T } from "./texts";
 
 type Tab = { id: string; name: string };
@@ -314,7 +315,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   }, [active, ed.draft, ed.editing, tabs.length, showDetails]);
   /** The page just opened, said aloud unless the focus went there, which says it too. */
   const [opened, setOpened] = useState("");
-  useEffect(() => setOpened(document.activeElement === page.current ? "" : T.workspace.shown(history[pos].name)), [active]);
+  useEffect(() => setOpened(document.activeElement === page.current ? "" : T.workspace.shown(named(history[pos].name))), [active]);
   /** Counts pages opened from the search, which go to the page rather than back to the search button. */
   const [found, setFound] = useState(0);
   useEffect(() => {
@@ -342,10 +343,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               : entry.archived
                 ? [{ label: T.workspace.unarchive, icon: <RotateCcw {...icon} />, run: () => reload(restoreEntry(entry.id)) }]
                 : [
-                    { id: "edit", label: T.workspace.editNamed(entry.name), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
-                    { label: T.workspace.archiveNamed(entry.name), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
+                    { id: "edit", label: T.workspace.editNamed(named(entry.name)), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
+                    { label: T.workspace.archiveNamed(named(entry.name)), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
                   ]),
-            { id: "history", label: T.workspace.historyNamed(entry.name), icon: <FileClock {...icon} />, run: openHistory },
+            { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
           ] as Command[])
         : []),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
@@ -547,7 +548,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                           className={`tree-item leaf${active === e.id ? " selected" : ""}`}
                           onClick={() => open(e)}
                         >
-                          {e.name}
+                          {named(e.name)}
                         </button>
                       </li>
                     ))}
@@ -571,10 +572,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           {[{ id: OVERVIEW, name: T.workspace.overview }, ...tabs].map((t) => (
             <li key={t.id} className={`tab${active === t.id ? " active" : ""}`}>
               <button type="button" aria-current={active === t.id ? "page" : undefined} onClick={() => open(t)}>
-                {t.name}
+                {named(t.name)}
               </button>
               {t.id !== OVERVIEW && (
-                <button type="button" className="tab-close" aria-label={T.workspace.closeNamed(t.name)} onClick={() => closeTab(t.id)}>
+                <button type="button" className="tab-close" aria-label={T.workspace.closeNamed(named(t.name))} onClick={() => closeTab(t.id)}>
                   <X size={13} aria-hidden="true" />
                 </button>
               )}
@@ -587,7 +588,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           ref={page}
           className="page"
           role="region"
-          aria-label={history[pos].name}
+          aria-label={named(history[pos].name)}
           tabIndex={-1}
           onScroll={(e) => {
             if (e.target === e.currentTarget && backdrop.current) backdrop.current.style.translate = `0 ${-e.currentTarget.scrollTop}px`;
@@ -624,7 +625,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               }).catch(fail)}
             />
           ) : entry === null ? (
-            <p className="empty">{T.workspace.notHere(activeTabName)}</p>
+            <p className="empty">{T.workspace.notHere(named(history[pos].name))}</p>
           ) : entry ? (
             <EntryArticle
               ed={ed}
@@ -801,7 +802,7 @@ function CategoryPage({
           <li key={e.id}>
             <button type="button" className="card-button" data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
               <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
-              <span className="entry-name">{e.name}</span>
+              <span className="entry-name">{named(e.name)}</span>
               <span className="muted">{e.summary || T.workspace.noSummary}</span>
             </button>
           </li>
@@ -819,10 +820,10 @@ function CategoryPage({
                 <li key={e.id} className="archived-row">
                   <button type="button" className="card-button" data-archived data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
                     <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
-                    <span className="entry-name">{e.name}</span>
+                    <span className="entry-name">{named(e.name)}</span>
                     <span className="muted">{T.workspace.archivedHow}</span>
                   </button>
-                  <button type="button" className="ghost" aria-label={T.workspace.restoreNamed(e.name)} onClick={() => onRestore(e.id)}>
+                  <button type="button" className="ghost" aria-label={T.workspace.restoreNamed(named(e.name))} onClick={() => onRestore(e.id)}>
                     <RotateCcw size={14} aria-hidden="true" /> {T.common.restore}
                   </button>
                 </li>

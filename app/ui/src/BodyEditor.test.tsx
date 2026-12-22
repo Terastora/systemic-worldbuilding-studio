@@ -310,6 +310,18 @@ test("double_brackets_find_an_entry_and_link_it_by_id", async () => {
   expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
 });
 
+test("a_nameless_entry_is_found_as_such_but_the_stand_in_is_not_written", async () => {
+  await edit("See");
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: unknown) => (cmd === "find_entries" ? Promise.resolve([target("who", "")]) : plain(cmd, args)));
+  cursor("end");
+  type(" [[wh");
+  await option(/^\(no name\)/);
+  press("Enter");
+  type(" now");
+  expect(await lastBody()).toBe("See [Untitled entry](swu://entity/who) now");
+});
+
 test("an_at_sign_finds_entries_but_not_inside_an_address", async () => {
   await edit("See");
   cursor("end");

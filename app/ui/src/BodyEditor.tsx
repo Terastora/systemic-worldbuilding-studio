@@ -10,6 +10,7 @@ import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quot
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
 import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded } from "./markdown";
+import { named } from "./shown";
 import { T } from "./texts";
 
 type Props = {
@@ -30,7 +31,9 @@ type Props = {
 type Rect = { left: number; top: number; bottom: number };
 
 const GONE = T.body.gone;
-const nameOf = (t: LinkTarget) => t.name || t.aliases[0] || T.common.untitled;
+const nameOf = (t: LinkTarget) => named(t.name.trim() || t.aliases[0] || "");
+/** The words a new link gets in the text; they are saved, so never the stand-in for a missing name. */
+const linkText = (t: LinkTarget) => t.name.trim() || t.aliases[0] || T.common.untitled;
 const hint = (t: LinkTarget) => [`${nameOf(t)} · ${t.type_name}`, t.summary].filter(Boolean).join("\n");
 
 /**
@@ -200,11 +203,11 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       .chain()
       .focus()
       .command(({ tr, state }) => {
-        if (typed || from === to) tr.replaceWith(from, to, state.schema.text(nameOf(t), mark.addToSet(state.doc.resolve(from).marks().filter((m) => m.type.name !== "link"))));
+        if (typed || from === to) tr.replaceWith(from, to, state.schema.text(linkText(t), mark.addToSet(state.doc.resolve(from).marks().filter((m) => m.type.name !== "link"))));
         else tr.addMark(from, to, mark);
         return true;
       })
-      .setTextSelection(typed || from === to ? from + nameOf(t).length : to)
+      .setTextSelection(typed || from === to ? from + linkText(t).length : to)
       .run();
   };
   const closeFinder = () => {
@@ -217,7 +220,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     const id = entityId(href);
     const target = id ? find(id) : undefined;
     if (follow) {
-      if (target) onOpen({ id: target.id, name: nameOf(target) });
+      if (target) onOpen({ id: target.id, name: target.name });
     } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect(), byKey });
   };
   const linkTarget = link && (entityId(link.href) ? find(entityId(link.href)!) : undefined);
@@ -258,7 +261,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           {linkTarget ? (
             <>
               <strong>{nameOf(linkTarget)}</strong> <small>{linkTarget.type_name}</small>
-              <button type="button" className="ghost" autoFocus title={T.body.linkOpens} onClick={() => onOpen({ id: linkTarget.id, name: nameOf(linkTarget) })}>
+              <button type="button" className="ghost" autoFocus title={T.body.linkOpens} onClick={() => onOpen({ id: linkTarget.id, name: linkTarget.name })}>
                 <ExternalLink size={14} aria-hidden="true" /> {T.common.open}
               </button>
             </>
@@ -565,7 +568,7 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
       if (!m || !query) return null;
       const found = (await findEntries(live.current.timeline, query).catch(() => [])) ?? [];
       if (ctx.aborted || !found.length) return null;
-      const options = found.map((t) => ({ label: nameOf(t), detail: t.type_name, apply: `[${escapeLabel(nameOf(t))}](${entityHref(t.id)})` }));
+      const options = found.map((t) => ({ label: nameOf(t), detail: t.type_name, apply: `[${escapeLabel(linkText(t))}](${entityHref(t.id)})` }));
       return { from: m.from, filter: false, options };
     };
     const v = new EditorView({

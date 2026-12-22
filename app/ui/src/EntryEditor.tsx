@@ -22,6 +22,7 @@ import {
 import BodyEditor from "./BodyEditor";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
+import { named, show } from "./shown";
 import { T } from "./texts";
 
 /** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
@@ -34,7 +35,6 @@ export function parse(json: string): Record<string, unknown> {
   }
 }
 
-export const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 type DateEnd = { entered: string; ticks: number | null };
 type Dates = { from?: DateEnd; to?: DateEnd };
 
@@ -326,7 +326,7 @@ export function EntryArticle({
               onChange={(x) => ed.setName(x.target.value)}
             />
           ) : (
-            <h1 className="title">{e.name}</h1>
+            <h1 className="title">{named(e.name)}</h1>
           )}
           <span className="save-status" aria-live="polite">
             {ed.saveError ? T.entry.notSaved(ed.saveError) : STATUS_TEXT[ed.status]}
@@ -434,22 +434,29 @@ function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alia
 /** Marks a box whose value has a problem, and ties the message (`<id>-problem`) to it. */
 const flagged = (id: string, bad: unknown) => (bad ? { "aria-invalid": true, "aria-describedby": `${id}-problem` } : {});
 
-function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to"; dates: Dates; ed: Editor }) {
-  const entered = dates[end]?.entered ?? "";
+/** One end of a date: the entry's own, or of the field `of`, which it names for a screen reader. `problem`: id of the core's message about that field. */
+function DateInput({ id, label, of, end, dates, onChange, ed, required, problem }: { id: string; label: string; of?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; ed: Editor; required?: boolean; problem?: string }) {
+  const entered = String(dates[end]?.entered ?? "");
   const [text, setText] = useState(entered);
   // Undo changes the date from outside; while typing, only spaces around it differ.
   useEffect(() => setText((t) => (t.trim() === entered.trim() ? t : entered)), [entered]);
   const ticks = plainTicks(text, ed.yearDays);
   const bad = text.trim() !== "" && ticks === null;
+  const problems = [bad && `${id}-problem`, problem].filter(Boolean).join(" ");
   return (
     <div>
       <dt>
-        <label htmlFor={`date-${end}`}>{label}</label>
+        <label htmlFor={id}>
+          {of && <span className="sr-only">{of} </span>}
+          {label}
+        </label>
       </dt>
       <dd>
         <input
-          id={`date-${end}`}
-          {...flagged(`date-${end}`, bad)}
+          id={id}
+          aria-required={required || undefined}
+          aria-invalid={!!problems || undefined}
+          aria-describedby={problems || undefined}
           placeholder={T.entry.dateExample}
           value={text}
           onChange={(x) => {
@@ -460,13 +467,20 @@ function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to
             if (v.trim() === "") delete next[end];
             // Unreadable text is kept as typed (the core leaves that end open and flags it).
             else next[end] = { entered: v.trim(), ticks: t };
-            ed.setDates(next);
+            onChange(next);
           }}
         />
-        {bad && <span id={`date-${end}-problem`} className="field-problem">{T.entry.badDate(ed.yearDays)}</span>}
+        {bad && <span id={`${id}-problem`} className="field-problem">{T.entry.badDate(ed.yearDays)}</span>}
       </dd>
     </div>
   );
+}
+
+/** A date field's ends. Anything else stored there (older versions kept plain text) counts as the start, as typed. */
+function datesOf(value: unknown, yearDays: number): Dates {
+  if (value && typeof value === "object" && !Array.isArray(value)) return value;
+  const entered = value == null ? "" : show(value).trim();
+  return entered ? { from: { entered, ticks: plainTicks(entered, yearDays) } } : {};
 }
 
 function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Editor; bad: boolean }) {
@@ -483,6 +497,25 @@ function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Ed
           onChange={(x) => set(x.target.value === "" ? undefined : Number(x.target.value))}
         />
       );
+    case "date": {
+      const dates = datesOf(value, ed.yearDays);
+      const end = {
+        of: f.label,
+        dates,
+        ed,
+        onChange: (d: Dates) => set(d.from || d.to ? d : undefined),
+        problem: bad ? `${id}-problem` : undefined,
+      };
+      // One end is enough for a required date.
+      return (
+        <div role="group" aria-labelledby={`${id}-label`}>
+          <dl>
+            <DateInput {...end} id={`${id}-from`} label={T.common.from} end="from" required={f.required && !dates.to} />
+            <DateInput {...end} id={`${id}-to`} label={T.common.to} end="to" required={f.required && !dates.from} />
+          </dl>
+        </div>
+      );
+    }
     case "boolean":
       return <input {...box} type="checkbox" checked={value === true} onChange={(x) => set(x.target.checked)} />;
     case "rich_text":
@@ -504,14 +537,14 @@ function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Ed
           <option value="">{T.common.none}</option>
           {(ed.targets[f.key] ?? []).map((t) => (
             <option key={t.id} value={t.id}>
-              {t.name}
+              {named(t.name)}
             </option>
           ))}
         </select>
       );
     case "reference_list": {
       const ids = Array.isArray(value) ? (value as string[]) : [];
-      const names = new Map((ed.targets[f.key] ?? []).map((t) => [t.id, t.name]));
+      const names = new Map((ed.targets[f.key] ?? []).map((t) => [t.id, named(t.name)]));
       return (
         <div className="chips">
           {ids.map((t) => (
@@ -526,7 +559,7 @@ function FieldInput({ f, value, ed, bad }: { f: FieldDef; value: unknown; ed: Ed
             <option value="">{T.entry.add}</option>
             {(ed.targets[f.key] ?? []).filter((t) => !ids.includes(t.id)).map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
+                {named(t.name)}
               </option>
             ))}
           </select>
@@ -544,7 +577,7 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
     const t = f && ed.targets[f.key]?.find((x) => x.id === id);
     return t ? (
       <button key={id} type="button" className="link" onClick={() => onOpen(t)}>
-        {t.name}
+        {named(t.name)}
       </button>
     ) : (
       <span key={id}>{id}</span>
@@ -598,13 +631,14 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
               </select>
             </dd>
           </div>
-          <DateInput label={T.common.from} end="from" dates={dates} ed={ed} />
-          <DateInput label={T.common.to} end="to" dates={dates} ed={ed} />
+          <DateInput id="date-from" label={T.common.from} end="from" dates={dates} onChange={ed.setDates} ed={ed} />
+          <DateInput id="date-to" label={T.common.to} end="to" dates={dates} onChange={ed.setDates} ed={ed} />
           {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
           {ed.fields.map((f) => (
             <div key={f.key}>
               <dt>
-                <label htmlFor={`field-${f.key}`}>
+                {/* A date has two boxes, each with a label of its own. */}
+                <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
                   {f.label}
                   {f.required && <span aria-hidden="true"> *</span>}
                 </label>
@@ -631,7 +665,7 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
                 <dd>{dates.to.entered}</dd>
               </div>
             )}
-            {[...ed.fields.filter((f) => attrs[f.key] !== undefined).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
+            {[...ed.fields.filter((f) => attrs[f.key] != null).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
               ([k, label, f]) => (
                 <div key={k}>
                   <dt>{label}</dt>
@@ -658,7 +692,7 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
           {e.linked_from.map((l) => (
             <li key={l.id}>
               <button type="button" className="tree-item leaf link" onClick={() => onOpen(l)}>
-                {l.name}
+                {named(l.name)}
               </button>
             </li>
           ))}
@@ -672,7 +706,7 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
 export function DeleteDialog({ entry, onClose, onDeleted }: { entry: Entry; onClose: () => void; onDeleted: () => void }) {
   const [outcome, setOutcome] = useState<DeleteOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const title = T.entry.deleteAsk(entry.name);
+  const title = T.entry.deleteAsk(named(entry.name));
   const first = useRef<HTMLButtonElement>(null);
   useDialogFocus(first);
   // The Delete button goes away with the answer.
@@ -695,7 +729,7 @@ export function DeleteDialog({ entry, onClose, onDeleted }: { entry: Entry; onCl
             <ul>
               {outcome.referrers.map((r) => (
                 <li key={`${r.id}|${r.via}`}>
-                  <strong>{r.name}</strong> <span className="muted">({r.via})</span>
+                  <strong>{named(r.name)}</strong> <span className="muted">({r.via})</span>
                 </li>
               ))}
             </ul>

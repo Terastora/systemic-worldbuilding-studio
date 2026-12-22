@@ -323,8 +323,11 @@ fn holds(stored: &Value, field: &FieldFilter) -> bool {
         Value::Number(n) => wanted.parse().is_ok_and(|w: f64| n.as_f64() == Some(w)),
         Value::Bool(b) => b.to_string() == wanted,
         Value::Array(items) => items.iter().any(|v| holds(v, field)),
-        // A date: what the author typed.
-        Value::Object(date) => date.get("entered").is_some_and(|v| holds(v, field)),
+        // A date: what the author typed at either end.
+        Value::Object(date) => ["from", "to"]
+            .iter()
+            .filter_map(|end| date.get(*end)?.get("entered"))
+            .any(|v| holds(v, field)),
         Value::Null => false,
     }
 }

@@ -1,6 +1,7 @@
 import { ImagePlus, Map as MapIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { clearPicture, errorMessage, listPictures, setPicture } from "./api";
+import { named } from "./shown";
 import { T } from "./texts";
 
 /** Which picture each page and card shows, by owner: `start`, `dir:<folder>`, `universe`, `type:<id>`, `entry:<id>`. */
@@ -156,7 +157,7 @@ export function PageMenu({
           key={`${menu.owner} ${menu.x} ${menu.y}`}
           ref={box}
           role="menu"
-          aria-label={menu.name}
+          aria-label={named(menu.name)}
           className="popup page-menu"
           style={{ left: menu.x, top: menu.y }}
           // WebKit doesn't focus a pressed button, so the press itself must not take the focus away.
@@ -176,7 +177,7 @@ export function PageMenu({
             }
           }}
         >
-          <small aria-hidden="true">{menu.name}</small>
+          <small aria-hidden="true">{named(menu.name)}</small>
           {groups.map((group, g) => (
             <Fragment key={group[0].label}>
               {g > 0 && <hr />}

@@ -403,3 +403,15 @@ The worlds were loaded into folders with `sws_core::import` by a throwaway test,
 | 5 | Fill in a date field ("Born: year 1040") | **Fails: refused, and stored dates show as raw data (KI-034).** Not caused by this change |
 
 Not run: Linux by hand (CI runs the tests there); relationships and dated facts have no screens to try.
+
+## 2026-12-23: date fields and entries without a name (KI-034, KI-035), Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, with two of the test worlds loaded into scratch folders, driven with real mouse and key events. Two small changes made after the review (an empty date in damaged data; a name of only spaces in the link list) came after this build and are covered by the interface tests only.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Read an entry with a stored date | Pass: "year 961", no raw data |
+| 2 | Type a start, then an end, into "Born" | Pass: both accepted |
+| 3 | An end before the start; "soon" as the end | Pass: each is pointed out beside the box |
+| 4 | Close the universe and open it again | Pass: "year 1040 – year 1041 day 5" |
+| 5 | Open an entry without a name and edit it | Pass: shown as "(no name)", its name box is empty, and its stored name stays empty |

@@ -68,6 +68,23 @@ test("the_version_before_this_sitting_is_shown_with_what_restoring_changes", asy
   expect(onRestored).toHaveBeenCalledTimes(1);
 });
 
+test("date_fields_and_missing_names_read_as_words", async () => {
+  const date = (n: number) => ({ entered: `year ${n}`, ticks: n * 365 });
+  const ed = { ...editor(), fields: [{ key: "born", label: "Born", options: [] }, { key: "house", label: "House", options: [] }], targets: { house: [{ id: "h1", name: "" }] } } as unknown as Editor;
+  const is = { ...now, name: "", attributes: JSON.stringify({ born: { from: date(3), to: date(4) }, house: "h1" }) };
+  const was = { ...then, tags: [], dates_meta: "{}", attributes: '{"born":"year 2"}' };
+  invoke.mockImplementation(async (c: string) => (c === "entry_history" ? saves : was));
+  render(<EntryHistory ed={ed} now={is} timeline="canon" timelineName={null} onClose={onClose} onRestored={onRestored} />);
+  await settle();
+  expect(screen.getByRole("dialog", { name: "History of (no name)" })).toBeTruthy();
+  const rows = [...document.querySelectorAll(".past-values tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
+  expect(rows).toEqual([
+    ["Name", "(no name)", "Ilse"],
+    ["Born", "year 3 – year 4", "year 2"],
+    ["House", "(no name)", "—"],
+  ]);
+});
+
 test("a_line_opens_into_its_single_saves", async () => {
   await open();
   const list = within(screen.getByRole("navigation", { name: "Versions" }));

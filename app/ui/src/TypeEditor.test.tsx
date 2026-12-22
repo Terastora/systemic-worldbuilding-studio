@@ -47,7 +47,7 @@ beforeEach(() => {
       preview_type_change: [{ description: "Add field 'Rank' (rank)", entries_affected: 0 }],
       apply_type_change: { ...info, schema_version: 5 },
       list_entries: [{ id: "ilse", name: "Ilse", summary: "" }],
-      get_entry: { attributes: '{"title": "Queen"}' },
+      get_entry: { attributes: '{"title": "Queen", "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
     };
     return Promise.resolve(answers[cmd]);
   });
@@ -70,6 +70,7 @@ test("the_preview_fills_from_the_first_entry", async () => {
   render(<TypeEditor {...props} />);
   const preview = await screen.findByRole("complementary", { name: "Preview" });
   expect(await within(preview).findByText("Queen")).toBeTruthy();
+  expect(within(preview).getByText("until year 970")).toBeTruthy();
 });
 
 test("adding_a_field_derives_its_key_from_the_label_then_review_and_apply", async () => {

@@ -16,6 +16,7 @@ import {
   setTypeParent,
   type TypeInfo,
 } from "./api";
+import { show as showValue } from "./shown";
 import { T } from "./texts";
 
 /** Same shape the core accepts for keys: lowercase letters, digits and _, starting with a letter. */
@@ -38,12 +39,7 @@ function show(v: unknown): string {
   if (v === undefined || v === null || v === "") return T.common.none;
   if (typeof v === "boolean") return v ? T.common.yes : T.common.no;
   if (Array.isArray(v)) return v.map(show).join(", ");
-  if (typeof v === "object") {
-    const d = v as { from?: { entered?: string }; to?: { entered?: string } };
-    if (d.from || d.to) return [d.from?.entered, d.to?.entered].filter(Boolean).join(" – ");
-    return JSON.stringify(v);
-  }
-  return String(v);
+  return showValue(v);
 }
 
 type Props = {
