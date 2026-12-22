@@ -110,3 +110,12 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 7 | L | Serah Veil: Delete permanently, Delete | Pass: deleted; its tab closes and the Overview shows 7 entries |
 | 8 | L | (found) | The archived banner's buttons wrapped ("Delete / permanently"). Fixed in CSS after this run; **not re-checked in the app** |
 | 9 | L | Adding an alias or tag (Enter), alternate-timeline editing, link fields | **Not run**: background automation cannot press Enter in the page or open the timeline select, and the demo's types have no link fields. Covered by `aliases_and_tags_are_added_as_chips`, `an_alternate_timeline_says_edits_apply_only_there`, `field_controls_save_typed_values_and_show_problems` and the core tests |
+
+**Build M** = release build of `81ded01` (review fixes). Same scratch universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 10 | M | Open "Vael Demo" | Pass: upgraded to format version 3; `backups/pre-migration-v2-20261222T002914Z.sqlite` exists and the four new indexes are present |
+| 11 | M | Oren the Elder: Edit, type a body, click Close universe at once (inside the save delay) | Pass: the database holds the new body |
+| 12 | M | Reopen, Edit, type a body, close the window at once | Pass: the database holds the new body and the app exits within a second (before the five-second fallback) |
+| 13 | M | The archived banner after the wrap fix | **Not re-checked** |
