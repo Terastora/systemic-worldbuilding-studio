@@ -853,3 +853,7 @@ button.primary.danger {
   gap: 0.5rem;
   margin-top: 1rem;
 }
+.banner.notice button {
+  white-space: nowrap;
+  flex: none;
+}
