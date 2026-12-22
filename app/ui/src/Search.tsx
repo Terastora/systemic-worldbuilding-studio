@@ -15,6 +15,7 @@ import {
   type SearchResults,
 } from "./api";
 import { keepFocus } from "./dialog";
+import { T } from "./texts";
 
 /** The core puts matched words between U+FDD0 and U+FDD1. */
 const Marked = ({ text }: { text: string }) => text.split(/[\uFDD0\uFDD1]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
@@ -150,7 +151,7 @@ export default function Search({
     : field.kind === "enum"
       ? field.options.map((o) => [o.key, o.label])
       : field.kind === "boolean"
-        ? [["true", "Yes"], ["false", "No"]]
+        ? [["true", T.common.yes], ["false", T.common.no]]
         : links
           ? targets.map((t) => [t.id, t.name])
           : null;
@@ -164,19 +165,19 @@ export default function Search({
         keepFocus(e);
       }}
     >
-      <div className="search-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label="Search">
+      <div className="search-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.search.search}>
         <label className="search-line">
           <SearchIcon size={20} aria-hidden="true" />
           <input
             ref={input}
             role="combobox"
-            aria-label="Search everything"
+            aria-label={T.search.everything}
             aria-expanded={hits.length > 0}
             aria-controls="search-hits"
             aria-activedescendant={hits.length ? `hit-${at}` : undefined}
             autoComplete="off"
             maxLength={300}
-            placeholder="Search names, summaries and articles"
+            placeholder={T.search.ask}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -193,29 +194,29 @@ export default function Search({
           />
         </label>
         <div className="search-filters">
-          <select aria-label="Type" className={type && "on"} value={type} onChange={(e) => setType(e.target.value)}>
-            <option value="">Any type</option>
+          <select aria-label={T.search.type} className={type && "on"} value={type} onChange={(e) => setType(e.target.value)}>
+            <option value="">{T.search.anyType}</option>
             {types.map((t) => (
               <option key={t.type_id} value={t.type_id}>{t.name}</option>
             ))}
           </select>
           {tags.length > 0 && (
-            <select aria-label="Tag" className={tag && "on"} value={tag} onChange={(e) => setTag(e.target.value)}>
-              <option value="">Any tag</option>
+            <select aria-label={T.search.tag} className={tag && "on"} value={tag} onChange={(e) => setTag(e.target.value)}>
+              <option value="">{T.search.anyTag}</option>
               {tags.map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
           )}
-          <select aria-label="Status" className={status && "on"} value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Any status</option>
+          <select aria-label={T.search.status} className={status && "on"} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">{T.search.anyStatus}</option>
             {statuses.map((s) => (
               <option key={s.key} value={s.key}>{s.label}</option>
             ))}
           </select>
           {fields.length > 0 && (
-            <select aria-label="Field" className={fieldKey && "on"} value={fieldKey} onChange={(e) => setFieldKey(e.target.value)}>
-              <option value="">Any field</option>
+            <select aria-label={T.search.field} className={fieldKey && "on"} value={fieldKey} onChange={(e) => setFieldKey(e.target.value)}>
+              <option value="">{T.search.anyField}</option>
               {fields.map((f) => (
                 <option key={f.key} value={f.key}>{f.label}</option>
               ))}
@@ -224,7 +225,7 @@ export default function Search({
           {field &&
             (choices ? (
               <select aria-label={field.label} className={value && "on"} value={value} onChange={(e) => setValue(e.target.value)}>
-                <option value="">Any value</option>
+                <option value="">{T.search.anyValue}</option>
                 {choices.map(([key, label]) => (
                   <option key={key} value={key}>{label}</option>
                 ))}
@@ -232,7 +233,7 @@ export default function Search({
             ) : (
               <input
                 aria-label={field.label}
-                placeholder={field.kind === "number" ? "is exactly…" : "contains…"}
+                placeholder={field.kind === "number" ? T.search.exactly : T.search.contains}
                 inputMode={field.kind === "number" ? "decimal" : undefined}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
@@ -240,12 +241,12 @@ export default function Search({
             ))}
         </div>
         {error && <p role="alert" className="field-problem">{error}</p>}
-        <ul id="search-hits" role="listbox" aria-label="Results" className="search-hits">
+        <ul id="search-hits" role="listbox" aria-label={T.search.results} className="search-hits">
           {hits.map((h, i) => (
             <li key={h.id} id={`hit-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => pick(h)}>
               <div className="hit-top">
                 <span className="entry-name"><Marked text={h.name} /></span>
-                {h.alias && <small>also {h.alias}</small>}
+                {h.alias && <small>{T.search.also(h.alias)}</small>}
                 <small className="hit-type">{h.type_name} · {h.canon_label}</small>
               </div>
               {h.excerpt && <p><Marked text={h.excerpt} /></p>}
@@ -254,13 +255,13 @@ export default function Search({
         </ul>
         <p className="search-foot" role="status">
           {!asked
-            ? "Type a word, or pick a filter."
+            ? T.search.how
             : results && (hits.length === 0
-              ? "Nothing found. Every word has to appear, so try fewer."
+              ? T.search.nothing
               : results.more
-                ? `The first ${hits.length} results. Add a word or a filter to see fewer.`
-                : `${hits.length} ${hits.length === 1 ? "result" : "results"}`)}
-          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> choose <kbd>Enter</kbd> open <kbd>Esc</kbd> close</span>
+                ? T.search.first(hits.length)
+                : T.search.count(hits.length))}
+          <span aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> {T.search.choose} <kbd>{T.common.enterKey}</kbd> {T.search.open} <kbd>{T.common.escKey}</kbd> {T.search.close}</span>
         </p>
       </div>
     </div>

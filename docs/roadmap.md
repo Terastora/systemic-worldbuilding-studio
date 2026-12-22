@@ -16,7 +16,7 @@ Each milestone maps to a GitHub milestone; each work item is a GitHub issue with
 
 1. **Temporal, canon and timeline columns exist from M1** (in the data model, even before their UI in M3). Retrofitting time into every table later would be the most expensive migration in the project.
 2. **The rule expression engine arrives in M2 (calculated fields) and M3 (validation constraints)** instead of with simulation. This de-risks the rule framework early and gives the same engine to simulation in M7.
-3. **Packaging and three-OS CI start in M1**, not M12. This surfaces WebView/installer problems while they are cheap to fix.
+3. **Packaging and three-OS CI start in M1**, not M12. This surfaces WebView/installer problems while they are cheap to fix. macOS left CI on 2026-12-22 by the owner's choice (see D12).
 4. **Content-package format v1 ships with templates (M4)**, because templates are useless if they cannot be shared. M11 extends it to rules and simulation configurations.
 5. **A "Worldbuilding 1.0" release gate (R1) follows M6, and it includes M1–M6.** Maps (M5), templates, specialised tools and language/naming (M4) are part of 1.0, because the brief expects a complete worldbuilding tool after M6. Individual advanced items inside them may be classed Recommended. The simulation milestones cannot start until R1 ships, so they cannot delay the core product.
 6. **Basic import pipeline moves into M6** (Markdown/Obsidian, CSV, JSON with preview/approval). Backup/restore and JSON export stay in M1.
@@ -71,7 +71,7 @@ Editable built-in templates for the brief's 26 categories; civilisation, polity,
 
 ### M5: Maps and geographical organisation *(Essential; historical map states Recommended)*
 Map documents with imported images (local tiling of large images); markers/lines/regions bound to entities; user-defined layers; hierarchical drill-down; historical map states via valid time; alternate-timeline borders.
-**Acceptance:** a map feature without an entity cannot be saved; deleting an entity with map features is handled by the reference rules; 20k-pixel image tiles and pans smoothly on all three OS; time slider shows the correct territorial owner per the as-of semantics.
+**Acceptance:** a map feature without an entity cannot be saved; deleting an entity with map features is handled by the reference rules; 20k-pixel image tiles and pans smoothly on Windows and Linux (macOS best-effort per D12); time slider shows the correct territorial owner per the as-of semantics.
 
 ### M6: Narrative Studio and import → R1 Worldbuilding 1.0 *(Essential)*
 Manuscripts/chapters/scenes and other document kinds; entity mentions and dated references; contextual side panel; continuity hints (e.g. a character mentioned at a date outside their lifespan); document revision history; export (Markdown, HTML; PDF via print); import pipeline (Markdown/Obsidian vault, CSV, JSON) with preview, duplicate detection and approval; optional chronicle report from authored events. **R1 release:** packaging, signing per decision D11, user documentation, backup verification, security review of import paths.

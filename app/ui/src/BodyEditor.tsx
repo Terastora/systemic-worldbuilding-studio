@@ -10,6 +10,7 @@ import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quot
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
 import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded } from "./markdown";
+import { T } from "./texts";
 
 type Props = {
   value: string;
@@ -28,8 +29,8 @@ type Props = {
 };
 type Rect = { left: number; top: number; bottom: number };
 
-const GONE = "This entry is archived, deleted or not part of this timeline";
-const nameOf = (t: LinkTarget) => t.name || t.aliases[0] || "Untitled entry";
+const GONE = T.body.gone;
+const nameOf = (t: LinkTarget) => t.name || t.aliases[0] || T.common.untitled;
 const hint = (t: LinkTarget) => [`${nameOf(t)} · ${t.type_name}`, t.summary].filter(Boolean).join("\n");
 
 /**
@@ -47,16 +48,16 @@ export default function BodyEditor(props: Props) {
     </button>
   );
   const switcher = (
-    <span className="segmented" role="group" aria-label="Editing mode">
-      {mode(false, "Visual")}
-      {mode(true, "Markdown")}
+    <span className="segmented" role="group" aria-label={T.body.mode}>
+      {mode(false, T.body.visual)}
+      {mode(true, T.body.markdown)}
     </span>
   );
   return asSource ? (
     <>
       {editing && (
         <div className="editor-bar">
-          <small>{unreadable ? "This text can only be shown as Markdown" : "The text exactly as it is stored"}</small>
+          <small>{unreadable ? T.body.onlySource : T.body.asStored}</small>
           {switcher}
         </div>
       )}
@@ -102,7 +103,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   const picked = useRef(new Map<string, LinkTarget>());
   const find = (id: string) => links.find((l) => l.id === id) ?? picked.current.get(id);
   const [finding, setFinding] = useState<Finding | null>(null);
-  const [link, setLink] = useState<{ href: string; pos: number; rect: Rect } | null>(null);
+  const [link, setLink] = useState<{ href: string; pos: number; rect: Rect; byKey: boolean } | null>(null);
   const keys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   /** Where Esc closed the finder; it stays closed for that `[[`. */
   const dismissed = useRef<number | null>(null);
@@ -119,7 +120,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     editable: editing,
     injectCSS: false,
     editorProps: {
-      attributes: { class: "doc", "aria-label": "Body", role: editing ? "textbox" : "document" },
+      attributes: { class: "doc", "aria-label": T.body.body, role: editing ? "textbox" : "document" },
       decorations: (state) => linkDecorations(state, find, editing),
       handleKeyDown: (_view, e) => {
         if (keys.current?.(e)) return true;
@@ -142,7 +143,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       try {
         text = md.save(editor.state.doc, l.from, l.originals as never);
       } catch {
-        return onProblem("the last change can't be written as Markdown. Undo it, or make it in Markdown mode.");
+        return onProblem(T.body.cannotWrite);
       }
       if (text !== l.text) {
         l.text = text;
@@ -185,7 +186,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   const startLink = () => {
     const { from, to, empty } = editor.state.selection;
     const inside = empty && editor.isActive("link") && editor.view.domAtPos(from).node.parentElement?.closest("[data-href]");
-    if (inside) return activate(inside, false);
+    if (inside) return activate(inside, false, true);
     setLink(null);
     setFinding({ from, to, query: editor.state.doc.textBetween(from, to, " ").trim(), rect: editor.view.coordsAtPos(from), typed: null });
   };
@@ -211,13 +212,13 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     setFinding(null);
     if (!finding?.typed) editor.commands.focus();
   };
-  const activate = (el: Element, follow: boolean) => {
+  const activate = (el: Element, follow: boolean, byKey = false) => {
     const href = el.getAttribute("data-href") ?? "";
     const id = entityId(href);
     const target = id ? find(id) : undefined;
     if (follow) {
       if (target) onOpen({ id: target.id, name: nameOf(target) });
-    } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect() });
+    } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect(), byKey });
   };
   const linkTarget = link && (entityId(link.href) ? find(entityId(link.href)!) : undefined);
 
@@ -246,12 +247,19 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
         <Finder key={finding.typed ?? "selection"} finding={finding} timeline={timeline} keys={keys} onPick={pick} onClose={closeFinder} />
       )}
       {link && (
-        <Popup rect={link.rect} onClose={() => setLink(null)} className="link-popup">
+        <Popup
+          rect={link.rect}
+          onClose={(esc) => {
+            setLink(null);
+            if (esc) editor.view.focus();
+          }}
+          className="link-popup"
+        >
           {linkTarget ? (
             <>
               <strong>{nameOf(linkTarget)}</strong> <small>{linkTarget.type_name}</small>
-              <button type="button" className="ghost" autoFocus title="Ctrl+click opens a link directly" onClick={() => onOpen({ id: linkTarget.id, name: nameOf(linkTarget) })}>
-                <ExternalLink size={14} aria-hidden="true" /> Open
+              <button type="button" className="ghost" autoFocus title={T.body.linkOpens} onClick={() => onOpen({ id: linkTarget.id, name: nameOf(linkTarget) })}>
+                <ExternalLink size={14} aria-hidden="true" /> {T.common.open}
               </button>
             </>
           ) : (
@@ -260,12 +268,13 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           <button
             type="button"
             className="ghost"
+            autoFocus={!linkTarget && link.byKey} // a click may be there to edit the link's text
             onClick={() => {
               setLink(null);
               editor.chain().focus().setTextSelection(link.pos).extendMarkRange("link", { href: link.href }).unsetMark("link").run();
             }}
           >
-            <Link2Off size={14} aria-hidden="true" /> Unlink
+            <Link2Off size={14} aria-hidden="true" /> {T.body.unlink}
           </button>
         </Popup>
       )}
@@ -333,20 +342,20 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
     </button>
   );
   const tool = (label: string, title: string, active: boolean, Icon: typeof Bold, act: () => unknown) => (
-    <button type="button" className="ghost icon" aria-label={label} title={title} aria-pressed={active} onClick={act}>
+    <button type="button" className="ghost icon" aria-label={label} title={title} data-table={Icon === Table || undefined} aria-pressed={active} onClick={act}>
       <Icon size={16} aria-hidden="true" />
     </button>
   );
   return (
     // Pressing a tool must not take the cursor out of the text.
     <>
-    <span ref={row} className="tools-row" role="group" aria-label="Formatting" onMouseDown={(e) => e.preventDefault()}>
-      {tool("Bold", "Bold (Ctrl+B)", on.bold, Bold, () => run().toggleBold().run())}
-      {tool("Italic", "Italic (Ctrl+I)", on.italic, Italic, () => run().toggleItalic().run())}
-      {tool("Heading", "Heading (or type ## and a space)", on.heading, Heading2, () => run().toggleHeading({ level: 2 }).run())}
-      {tool("List", "List (or type - and a space)", on.list, List, () => run().toggleBulletList().run())}
-      {tool("Quote", "Quote (or type > and a space)", on.quote, Quote, () => run().toggleBlockquote().run())}
-      {tool("Table", "Table", on.table, Table, () => !on.table && setSizing((s) => (s ? null : row.current!.querySelector("[aria-label=Table]")!.getBoundingClientRect())))}
+    <span ref={row} className="tools-row" role="group" aria-label={T.body.formatting} onMouseDown={(e) => e.preventDefault()}>
+      {tool(T.body.bold, T.body.boldHow, on.bold, Bold, () => run().toggleBold().run())}
+      {tool(T.body.italic, T.body.italicHow, on.italic, Italic, () => run().toggleItalic().run())}
+      {tool(T.body.heading, T.body.headingHow, on.heading, Heading2, () => run().toggleHeading({ level: 2 }).run())}
+      {tool(T.body.list, T.body.listHow, on.list, List, () => run().toggleBulletList().run())}
+      {tool(T.body.quote, T.body.quoteHow, on.quote, Quote, () => run().toggleBlockquote().run())}
+      {tool(T.body.table, T.body.table, on.table, Table, () => !on.table && setSizing((s) => (s ? null : row.current!.querySelector("[data-table]")!.getBoundingClientRect())))}
       {sizing && (
         <SizeGrid
           rect={sizing}
@@ -361,25 +370,25 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
           }}
         />
       )}
-      <button type="button" className="ghost link-tool" title="Link to an entry (Ctrl+K, or type [[ or @)" onClick={onLink}>
-        <Link2 size={16} aria-hidden="true" /> Link
+      <button type="button" className="ghost link-tool" title={T.body.linkHow} onClick={onLink}>
+        <Link2 size={16} aria-hidden="true" /> {T.body.link}
       </button>
     </span>
     {on.table && (
-      <span className="table-row" role="group" aria-label="Table" onMouseDown={(e) => e.preventDefault()}>
+      <span className="table-row" role="group" aria-label={T.body.table} onMouseDown={(e) => e.preventDefault()}>
         <span>
-          <small>Row</small>
-          {small("Add row above", "Above", Plus, () => run().addRowBefore().run())}
-          {small("Add row below", "Below", Plus, () => run().addRowAfter().run())}
-          {small("Remove row", "Remove", Trash2, () => removeFromTable(editor, "deleteRow"))}
+          <small>{T.body.row}</small>
+          {small(T.body.rowAbove, T.body.above, Plus, () => run().addRowBefore().run())}
+          {small(T.body.rowBelow, T.body.below, Plus, () => run().addRowAfter().run())}
+          {small(T.body.rowRemove, T.body.remove, Trash2, () => removeFromTable(editor, "deleteRow"))}
         </span>
         <span>
-          <small>Column</small>
-          {small("Add column to the left", "Left", Plus, () => run().addColumnBefore().run())}
-          {small("Add column to the right", "Right", Plus, () => run().addColumnAfter().run())}
-          {small("Remove column", "Remove", Trash2, () => removeFromTable(editor, "deleteColumn"))}
+          <small>{T.body.column}</small>
+          {small(T.body.columnLeft, T.body.left, Plus, () => run().addColumnBefore().run())}
+          {small(T.body.columnRight, T.body.right, Plus, () => run().addColumnAfter().run())}
+          {small(T.body.columnRemove, T.body.remove, Trash2, () => removeFromTable(editor, "deleteColumn"))}
         </span>
-        {small("Delete table", "Table", Trash2, () => run().deleteTable().run())}
+        {small(T.body.tableDelete, T.body.table, Trash2, () => run().deleteTable().run())}
       </span>
     )}
     </>
@@ -399,10 +408,9 @@ function SizeGrid({ rect, onPick, onClose }: { rect: Rect; onPick: (columns: num
     e.preventDefault();
     setSize(([c, r]) => [Math.min(COLUMNS, Math.max(1, c + dx)), Math.min(ROWS, Math.max(1, r + dy))]);
   };
-  const size = (c: number, r: number) => `${c} ${c === 1 ? "column" : "columns"}, ${r} ${r === 1 ? "row" : "rows"}`;
   return (
     <Popup rect={rect} onClose={() => onClose(true)} className="size-grid">
-      <div role="group" aria-label="Table size" onKeyDown={move} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onClose(false)}>
+      <div role="group" aria-label={T.body.tableSize} onKeyDown={move} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onClose(false)}>
         {Array.from({ length: COLUMNS * ROWS }, (_, i) => {
           const [c, r] = [(i % COLUMNS) + 1, Math.floor(i / COLUMNS) + 1];
           const last = c === columns && r === rows;
@@ -412,7 +420,7 @@ function SizeGrid({ rect, onPick, onClose }: { rect: Rect; onPick: (columns: num
               type="button"
               ref={last ? at : undefined}
               tabIndex={last ? 0 : -1}
-              aria-label={size(c, r)}
+              aria-label={T.body.size(c, r)}
               className={c <= columns && r <= rows ? "in" : undefined}
               onMouseEnter={() => setSize([c, r])}
               onClick={() => onPick(c, r)}
@@ -420,18 +428,18 @@ function SizeGrid({ rect, onPick, onClose }: { rect: Rect; onPick: (columns: num
           );
         })}
       </div>
-      <p>{size(columns, rows)}</p>
+      <p>{T.body.size(columns, rows)}</p>
     </Popup>
   );
 }
 
 /** A small panel beside the text; it closes when the page scrolls under it. */
-function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: () => void; className: string; children: ReactNode }) {
+function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: (esc: boolean) => void; className: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    const scrolled = (e: Event) => !ref.current?.contains(e.target as globalThis.Node) && close.current();
+    const scrolled = (e: Event) => !ref.current?.contains(e.target as globalThis.Node) && close.current(false);
     window.addEventListener("scroll", scrolled, true);
     return () => window.removeEventListener("scroll", scrolled, true);
   }, []);
@@ -441,7 +449,7 @@ function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: ()
       ref={ref}
       className={`popup ${className}`}
       style={{ left: Math.max(8, Math.min(rect.left, window.innerWidth - 350)), ...(below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }) }}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onKeyDown={(e) => e.key === "Escape" && onClose(true)}
     >
       {children}
     </div>
@@ -500,9 +508,9 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
       {!finding.typed && (
         <input
           autoFocus
-          aria-label="Link to"
+          aria-label={T.body.linkTo}
           autoComplete="off"
-          placeholder="Name of an entry"
+          placeholder={T.body.linkToHow}
           value={own}
           onChange={(e) => setOwn(e.target.value)}
           onKeyDown={(e) => {
@@ -513,7 +521,7 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
           }}
         />
       )}
-      <ul role="listbox" aria-label="Matching entries">
+      <ul role="listbox" aria-label={T.body.matches}>
         {found.list.map((t, i) => (
           <li
             key={t.id}
@@ -533,9 +541,9 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
         ))}
       </ul>
       <span className="sr-only" role="status">
-        {found.list[hit] && `${nameOf(found.list[hit])}, ${found.list[hit].type_name}, ${hit + 1} of ${found.list.length}`}
+        {found.list[hit] && T.body.match(nameOf(found.list[hit]), found.list[hit].type_name, hit + 1, found.list.length)}
       </span>
-      <p>{none ? `No entry called “${query}”` : found.list.length ? "↑↓ choose · Enter links · Esc closes" : "Type a name, or another name it goes by"}</p>
+      <p>{none ? T.body.noMatch(query) : found.list.length ? T.body.matchKeys : T.body.matchHow}</p>
     </Popup>
   );
 }
@@ -569,7 +577,7 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
         EditorView.lineWrapping,
         EditorState.readOnly.of(!editing),
         EditorView.editable.of(editing),
-        EditorView.contentAttributes.of({ "aria-label": "Body as Markdown", spellcheck: "true" }),
+        EditorView.contentAttributes.of({ "aria-label": T.body.bodySource, spellcheck: "true" }),
         autocompletion({ override: [complete] }),
         EditorView.updateListener.of((u) => {
           if (!u.docChanged) return;

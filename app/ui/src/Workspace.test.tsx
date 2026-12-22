@@ -5,6 +5,7 @@ import type { Entry } from "./bindings/Entry";
 import type { EntrySummary } from "./bindings/EntrySummary";
 import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
+import { openPages } from "./testing";
 import Workspace from "./Workspace";
 
 const invoke = vi.fn();
@@ -111,18 +112,18 @@ test("linked_from_opens_the_linking_entry_in_a_new_tab", async () => {
   const details = await screen.findByRole("complementary", { name: "Details" });
   fireEvent.click(await within(details).findByRole("button", { name: "Saltmarch" }));
   expect((await screen.findByRole("heading", { level: 1, name: "Saltmarch" })).textContent).toBe("Saltmarch");
-  const tabs = screen.getByRole("tablist");
-  expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Ilse Varn", "Saltmarch"]);
+  const tabs = openPages();
+  expect(within(tabs).getAllByRole("button", { name: /^(?!Close)/ }).map((t) => t.textContent)).toEqual(["Overview", "Ilse Varn", "Saltmarch"]);
 });
 
 test("tabs_switch_and_close", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
   await openEntry("Characters", "Ilse Varn");
   await screen.findByRole("article");
-  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  fireEvent.click(within(openPages()).getByRole("button", { name: "Overview" }));
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Vael");
   fireEvent.click(screen.getByRole("button", { name: "Close Ilse Varn" }));
-  expect(screen.queryByRole("tab", { name: "Ilse Varn" })).toBeNull();
+  expect(within(openPages()).queryByRole("button", { name: "Ilse Varn" })).toBeNull();
 });
 
 test("switching_timeline_reloads_the_sidebar", async () => {
@@ -157,13 +158,13 @@ test("close_button_calls_onClose", async () => {
 
 test("overview_cards_open_a_category_page_whose_entries_open_articles", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.click(await screen.findByRole("button", { name: "2 Characters" }));
   expect((await screen.findByRole("heading", { level: 1, name: "Characters" })).textContent).toBe("Characters");
-  expect(screen.getByRole("tab", { name: "Characters" })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Characters" })).toBeTruthy();
   const page = screen.getByRole("article");
   expect(within(page).getByText("Queen of Saltmarch")).toBeTruthy();
   fireEvent.click(await within(page).findByRole("button", { name: /^Oren the Elder/ }));
-  expect(screen.getByRole("tab", { name: "Oren the Elder" })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Oren the Elder" })).toBeTruthy();
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("get_entry", { timeline: "canon", id: "oren" }));
 });
 
@@ -204,7 +205,7 @@ test("an_error_clears_when_the_view_changes", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
   await openEntry("Characters", "Ilse Varn");
   expect((await screen.findByRole("alert")).textContent).toContain("disk hiccup");
-  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  fireEvent.click(within(openPages()).getByRole("button", { name: "Overview" }));
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -240,7 +241,7 @@ test("back_reopens_a_closed_tab", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Close Ilse Varn" }));
   expect(h1()).toBe("Vael");
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(screen.getByRole("tab", { name: "Ilse Varn" })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Ilse Varn" })).toBeTruthy();
   expect(await screen.findByRole("heading", { level: 1, name: "Ilse Varn" })).toBeTruthy();
 });
 
@@ -310,7 +311,7 @@ test("new_type_creates_it_reloads_the_sidebar_and_opens_its_editor", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Create type" }));
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith("create_type", { name: "Factions", parent: "person" }));
   expect(await within(sidebar()).findByRole("button", { name: /^Factions/ })).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "Edit Factions", selected: true })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Edit Factions", current: "page" })).toBeTruthy();
   expect(await screen.findByLabelText("Type name")).toBeTruthy();
 });
 
@@ -320,9 +321,9 @@ test("edit_type_opens_from_the_category_page", async () => {
     cmd === "get_type" ? Promise.resolve(typeInfo("person", "Characters")) : base(cmd, args),
   );
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.click(await screen.findByRole("button", { name: "2 Characters" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
-  expect(screen.getByRole("tab", { name: "Edit Characters", selected: true })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Edit Characters", current: "page" })).toBeTruthy();
   expect(((await screen.findByLabelText("Type name")) as HTMLInputElement).value).toBe("Characters");
   expect(invoke).toHaveBeenCalledWith("get_type", { id: "person" });
 });
@@ -338,12 +339,12 @@ test("deleting_a_type_closes_its_tabs_and_reloads_the_sidebar", async () => {
     return base(cmd, args);
   });
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open Places, 1 entry" }));
+  fireEvent.click(await screen.findByRole("button", { name: "1 Places" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
   fireEvent.click(await screen.findByRole("button", { name: "Delete type" }));
   await vi.waitFor(() => expect(within(sidebar()).queryByRole("button", { name: /^Places/ })).toBeNull());
-  expect(screen.queryByRole("tab", { name: /Places/ })).toBeNull();
-  expect(screen.getByRole("tab", { name: "Overview", selected: true })).toBeTruthy();
+  expect(within(openPages()).queryByRole("button", { name: /Places/ })).toBeNull();
+  expect(within(openPages()).getByRole("button", { name: "Overview", current: "page" })).toBeTruthy();
 });
 
 const menuNames = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
@@ -351,7 +352,7 @@ const choose = (name: string) => act(async () => void fireEvent.click(screen.get
 
 test("right_click_menus_offer_what_fits_each_place", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
-  fireEvent.contextMenu(await screen.findByRole("button", { name: "Open Characters, 2 entries" }));
+  fireEvent.contextMenu(await screen.findByRole("button", { name: "2 Characters" }));
   expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…"]);
   await choose("Open");
   const card = await within(await screen.findByRole("article")).findByRole("button", { name: /Ilse Varn/ });
@@ -369,7 +370,7 @@ test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
   fireEvent.contextMenu(await within(sidebar()).findByRole("button", { name: "Ilse Varn" }));
   await choose("Edit");
   expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
-  fireEvent.contextMenu(screen.getByRole("tablist"));
+  fireEvent.contextMenu(openPages());
   expect(menuNames()).toContain("Done editingCtrl+Shift+E");
   expect(menuNames()).not.toContain("Archive (can be restored)");
 });
@@ -431,11 +432,11 @@ test("shortcuts_and_the_command_list_reach_the_same_commands", async () => {
   expect(names.some((n) => n!.includes("New entry in Characters") && n!.includes("Ctrl+Shift+N"))).toBe(true);
   fireEvent.keyDown(window, { key: "w", ctrlKey: true }); // not under a dialog
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Find a command" }), { key: "Escape" });
-  expect(screen.getByRole("tab", { name: "Ilse Varn" })).toBeTruthy();
+  expect(within(openPages()).getByRole("button", { name: "Ilse Varn" })).toBeTruthy();
   fireEvent.keyDown(window, { key: "e", ctrlKey: true, shiftKey: true });
   expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
   fireEvent.keyDown(window, { key: "w", ctrlKey: true });
-  expect(screen.queryByRole("tab", { name: "Ilse Varn" })).toBeNull();
+  expect(within(openPages()).queryByRole("button", { name: "Ilse Varn" })).toBeNull();
 });
 
 test("undo_outside_text_boxes_restores_the_save_before_and_says_what", async () => {
@@ -464,7 +465,7 @@ test("a_held_key_counts_once_and_an_open_menu_keeps_the_keys", async () => {
   await screen.findByRole("article");
   fireEvent.keyDown(window, { key: "n", ctrlKey: true, shiftKey: true, repeat: true });
   expect(invoke.mock.calls.some((c) => c[0] === "create_entry")).toBe(false);
-  fireEvent.contextMenu(screen.getByRole("tablist"));
+  fireEvent.contextMenu(openPages());
   fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
   expect(screen.queryByRole("dialog", { name: "All commands" })).toBeNull();
 });

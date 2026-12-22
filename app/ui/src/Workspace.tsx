@@ -33,6 +33,7 @@ import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
 import { useUndo } from "./undo";
+import { T } from "./texts";
 
 type Tab = { id: string; name: string };
 const OVERVIEW = "overview";
@@ -65,7 +66,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   }, [notice]);
   const [tabs, setTabs] = useState<Tab[]>([]);
   // Browser-style history of pages visited; the current page is history[pos].
-  const [history, setHistory] = useState<Tab[]>([{ id: OVERVIEW, name: "Overview" }]);
+  const [history, setHistory] = useState<Tab[]>([{ id: OVERVIEW, name: T.workspace.overview }]);
   const [pos, setPos] = useState(0);
   const active = history[pos].id;
   const [entry, setEntry] = useState<Entry | null | undefined>(undefined);
@@ -170,18 +171,18 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const undo = async (by: 1 | -1) => {
     if (!entry) return;
     const id = entry.id;
-    const word = by > 0 ? "undo" : "redo";
+    const words = by > 0 ? T.workspace.undo : T.workspace.redo;
     try {
       await ed.flush();
-      if (ed.unsaved()) return setError(`Your last change isn't saved, so ${word} would lose it. Try again once it is.`);
+      if (ed.unsaved()) return setError(words.unsaved);
       const now = await getEntry(timeline, id);
       if (!now) return;
-      if (!now.own_version) return say(`This timeline shows the entry of the timeline it comes from: ${word} it there.`);
+      if (!now.own_version) return say(words.elsewhere);
       const done = await step(timeline, now, by);
-      if (!done) return say(`Nothing to ${word}`);
+      if (!done) return say(words.nothing);
       renamePages(id, done.saved.entry.name);
       const typing = shownNow.current === `${timeline}|${id}` && ed.unsaved();
-      say(typing ? `What you typed meanwhile was kept, so it isn't ${by > 0 ? "undone" : "redone"}.` : `${by > 0 ? "Undone" : "Done again"}: ${done.changes.join(", ")}`);
+      say(typing ? words.kept : words.done(done.changes.join(", ")));
       setEntries({});
       setRevision((r) => r + 1);
       if (shownNow.current !== `${timeline}|${id}`) return; // the author went on to another page
@@ -209,14 +210,14 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const closeTab = (id: string) => {
     setTabs((t) => t.filter((x) => x.id !== id));
-    if (active === id) open({ id: OVERVIEW, name: "Overview" });
+    if (active === id) open({ id: OVERVIEW, name: T.workspace.overview });
   };
-  const editType = (typeId: string, name: string) => open({ id: EDIT + typeId, name: `Edit ${name}` });
+  const editType = (typeId: string, name: string) => open({ id: EDIT + typeId, name: T.workspace.editNamed(name) });
   const typeChanged = (typeId: string, name: string) => {
     setEntries({});
     setRevision((r) => r + 1);
     const rename = (t: Tab) =>
-      t.id === TYPE + typeId ? { ...t, name } : t.id === EDIT + typeId ? { ...t, name: `Edit ${name}` } : t;
+      t.id === TYPE + typeId ? { ...t, name } : t.id === EDIT + typeId ? { ...t, name: T.workspace.editNamed(name) } : t;
     setTabs((t) => t.map(rename));
     setHistory((h) => h.map(rename));
   };
@@ -224,14 +225,14 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const dropPages = (gone: (t: Tab) => boolean) => {
     setTabs((t) => t.filter((x) => !gone(x)));
     const kept = history.filter((x, i) => i === 0 || !gone(x));
-    setHistory([...kept, ...(kept[kept.length - 1].id === OVERVIEW ? [] : [{ id: OVERVIEW, name: "Overview" }])]);
+    setHistory([...kept, ...(kept[kept.length - 1].id === OVERVIEW ? [] : [{ id: OVERVIEW, name: T.workspace.overview }])]);
     setPos(kept[kept.length - 1].id === OVERVIEW ? kept.length - 1 : kept.length);
     setEntries({});
     setRevision((r) => r + 1);
   };
   const typeDeleted = (typeId: string) => dropPages((t) => t.id === TYPE + typeId || t.id === EDIT + typeId);
   const newEntry = (typeId: string) =>
-    createEntry(typeId, timeline, "Untitled entry")
+    createEntry(typeId, timeline, T.common.untitled)
       .then((e) => {
         editOnLoad.current = e.id;
         setEntries({});
@@ -239,6 +240,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         open(e);
       })
       .catch(fail);
+  const newTypeButton = useRef<HTMLButtonElement>(null);
+  const cancelNewType = () => {
+    setNewType(null);
+    newTypeButton.current?.focus();
+  };
   const submitNewType = () => {
     if (!newType?.name.trim()) return;
     createType(newType.name.trim(), newType.parent || null)
@@ -301,6 +307,19 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (backdrop.current) backdrop.current.style.translate = "";
     document.querySelector(".tab.active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
+  const toPage = () => page.current?.focus({ preventScroll: true });
+  // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
+  useEffect(() => {
+    if (document.activeElement === document.body && !document.querySelector("[aria-modal]")) toPage();
+  }, [active, ed.draft, ed.editing, tabs.length, showDetails]);
+  /** The page just opened, said aloud unless the focus went there, which says it too. */
+  const [opened, setOpened] = useState("");
+  useEffect(() => setOpened(document.activeElement === page.current ? "" : T.workspace.shown(history[pos].name)), [active]);
+  /** Counts pages opened from the search, which go to the page rather than back to the search button. */
+  const [found, setFound] = useState(0);
+  useEffect(() => {
+    if (found) toPage();
+  }, [found]);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
   const [theme, toggleTheme] = useTheme();
@@ -316,36 +335,36 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     return [
       ...(here
         ? ([
-            { id: "undo", label: "Undo", icon: <Undo2 {...icon} />, run: () => void undo(1) },
-            { id: "redo", label: "Redo", icon: <Redo2 {...icon} />, run: () => void undo(-1) },
+            { id: "undo", label: T.workspace.undoIt, icon: <Undo2 {...icon} />, run: () => void undo(1) },
+            { id: "redo", label: T.workspace.redoIt, icon: <Redo2 {...icon} />, run: () => void undo(-1) },
             ...(ed.editing
-              ? [{ id: "edit", label: "Done editing", icon: <Check {...icon} />, run: ed.done }]
+              ? [{ id: "edit", label: T.workspace.doneEditing, icon: <Check {...icon} />, run: ed.done }]
               : entry.archived
-                ? [{ label: "Restore from the archive", icon: <RotateCcw {...icon} />, run: () => reload(restoreEntry(entry.id)) }]
+                ? [{ label: T.workspace.unarchive, icon: <RotateCcw {...icon} />, run: () => reload(restoreEntry(entry.id)) }]
                 : [
-                    { id: "edit", label: `Edit ${entry.name}`, icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
-                    { label: `Archive ${entry.name} (can be restored)`, icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
+                    { id: "edit", label: T.workspace.editNamed(entry.name), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
+                    { label: T.workspace.archiveNamed(entry.name), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
                   ]),
-            { id: "history", label: `History of ${entry.name}`, icon: <FileClock {...icon} />, run: openHistory },
+            { id: "history", label: T.workspace.historyNamed(entry.name), icon: <FileClock {...icon} />, run: openHistory },
           ] as Command[])
         : []),
-      { id: "search", label: "Search", icon: <Search {...icon} />, run: () => setSearching(true) },
-      ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: `New entry in ${t.name}`, icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
-      { label: "New type", icon: <Plus {...icon} />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
-      ...types.map((t): Command => ({ label: `Open ${t.name}`, icon: <BookOpen {...icon} />, run: () => openCategory(t) })),
-      ...types.map((t): Command => ({ label: `Edit type ${t.name}`, icon: <Pencil {...icon} />, run: () => editType(t.type_id, t.name) })),
+      { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
+      ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
+      { label: T.workspace.newType, icon: <Plus {...icon} />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
+      ...types.map((t): Command => ({ label: T.workspace.openNamed(t.name), icon: <BookOpen {...icon} />, run: () => openCategory(t) })),
+      ...types.map((t): Command => ({ label: T.workspace.editTypeNamed(t.name), icon: <Pencil {...icon} />, run: () => editType(t.type_id, t.name) })),
       ...(active !== OVERVIEW
         ? ([
-            { id: "overview", label: "Overview", icon: <BookOpen {...icon} />, run: () => open({ id: OVERVIEW, name: "Overview" }) },
-            { id: "closePage", label: "Close page", icon: <X {...icon} />, run: () => closeTab(active) },
-            { id: "details", label: showDetails ? "Hide details" : "Show details", icon: showDetails ? <PanelRightClose {...icon} /> : <PanelRightOpen {...icon} />, run: toggleDetails },
+            { id: "overview", label: T.workspace.overview, icon: <BookOpen {...icon} />, run: () => open({ id: OVERVIEW, name: T.workspace.overview }) },
+            { id: "closePage", label: T.workspace.closePage, icon: <X {...icon} />, run: () => closeTab(active) },
+            { id: "details", label: showDetails ? T.workspace.hideDetails : T.workspace.showDetails, icon: showDetails ? <PanelRightClose {...icon} /> : <PanelRightOpen {...icon} />, run: toggleDetails },
           ] as Command[])
         : []),
-      ...(pos > 0 ? ([{ id: "back", label: "Back", icon: <ArrowLeft {...icon} />, run: () => go(-1) }] as Command[]) : []),
-      ...(pos < history.length - 1 ? ([{ id: "forward", label: "Forward", icon: <ArrowRight {...icon} />, run: () => go(1) }] as Command[]) : []),
-      { id: "theme", label: theme === "dark" ? "Light mode" : "Dark mode", icon: <SunMoon {...icon} />, run: toggleTheme },
-      { label: "Keyboard shortcuts", icon: <Keyboard {...icon} />, run: () => setDialog("shortcuts") },
-      { label: "Close universe", icon: <LogOut {...icon} />, run: leave },
+      ...(pos > 0 ? ([{ id: "back", label: T.workspace.back, icon: <ArrowLeft {...icon} />, run: () => go(-1) }] as Command[]) : []),
+      ...(pos < history.length - 1 ? ([{ id: "forward", label: T.workspace.forward, icon: <ArrowRight {...icon} />, run: () => go(1) }] as Command[]) : []),
+      { id: "theme", label: theme === "dark" ? T.common.lightMode : T.common.darkMode, icon: <SunMoon {...icon} />, run: toggleTheme },
+      { label: T.workspace.shortcuts, icon: <Keyboard {...icon} />, run: () => setDialog("shortcuts") },
+      { label: T.workspace.closeUniverse, icon: <LogOut {...icon} />, run: leave },
     ];
   };
   press.current = (id) => (id === "palette" ? setDialog("palette") : commands().find((c) => c.id === id)?.run());
@@ -358,17 +377,17 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
-      if (isCard) own.push({ label: "Open", icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
-      own.push({ label: "New entry", keys: id === typeHere ? shortcuts.newEntry : "", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
-      if (active !== EDIT + id) own.push({ label: "Edit type", icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
+      if (isCard) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
+      own.push({ label: T.workspace.newEntry, keys: id === typeHere ? shortcuts.newEntry : "", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
+      if (active !== EDIT + id) own.push({ label: T.workspace.editType, icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
     } else if (at.owner.startsWith("entry:") && (isCard || entry?.id === id)) {
       const archived = isCard && id !== entry?.id ? at.archived : entry?.archived;
       const here = id === active && !!entry;
-      if (!here) own.push({ label: "Open", icon: <BookOpen size={15} aria-hidden="true" />, run: () => open({ id, name: at.name }) });
-      if (here && ed.editing) own.push({ label: "Done editing", keys: shortcuts.edit, icon: <Check size={15} aria-hidden="true" />, run: () => void ed.done() });
+      if (!here) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => open({ id, name: at.name }) });
+      if (here && ed.editing) own.push({ label: T.workspace.doneEditing, keys: shortcuts.edit, icon: <Check size={15} aria-hidden="true" />, run: () => void ed.done() });
       else if (!archived)
         own.push({
-          label: "Edit",
+          label: T.workspace.edit,
           keys: here ? shortcuts.edit : "",
           icon: <Pencil size={15} aria-hidden="true" />,
           run: () => {
@@ -377,29 +396,29 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             open({ id, name: at.name });
           },
         });
-      if (here) own.push({ label: "History", keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
-      if (archived) own.push({ label: "Restore", icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id)) });
-      else if (!(here && ed.editing)) own.push({ label: "Archive (can be restored)", icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id)) });
+      if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
+      if (archived) own.push({ label: T.common.restore, icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id)) });
+      else if (!(here && ed.editing)) own.push({ label: T.workspace.archiveCan, icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id)) });
     }
     if (isCard) return [own];
     return [
       own,
       [
-        ...(pos > 0 ? [{ label: "Back", keys: shortcuts.back, icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
-        ...(pos < history.length - 1 ? [{ label: "Forward", keys: shortcuts.forward, icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
+        ...(pos > 0 ? [{ label: T.workspace.back, keys: shortcuts.back, icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
+        ...(pos < history.length - 1 ? [{ label: T.workspace.forward, keys: shortcuts.forward, icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
         ...(entry && entry.id === active
           ? [
-              { label: "Undo", keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) },
-              { label: "Redo", keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) },
+              { label: T.workspace.undoIt, keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) },
+              { label: T.workspace.redoIt, keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) },
             ]
           : []),
-        { label: "All commands", keys: shortcuts.palette, icon: <SquareChevronRight size={15} aria-hidden="true" />, run: () => setDialog("palette") },
-        { label: "Search", keys: shortcuts.search, icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
-        { label: "New type", icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
+        { label: T.workspace.allCommands, keys: shortcuts.palette, icon: <SquareChevronRight size={15} aria-hidden="true" />, run: () => setDialog("palette") },
+        { label: T.workspace.search, keys: shortcuts.search, icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
+        { label: T.workspace.newType, icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
       ],
       [
-        { label: theme === "dark" ? "Light mode" : "Dark mode", keys: shortcuts.theme, icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
-        { label: "Close universe", icon: <LogOut size={15} aria-hidden="true" />, run: leave },
+        { label: theme === "dark" ? T.common.lightMode : T.common.darkMode, keys: shortcuts.theme, icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
+        { label: T.workspace.closeUniverse, icon: <LogOut size={15} aria-hidden="true" />, run: leave },
       ],
     ];
   };
@@ -407,39 +426,41 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 
   return (
     <div className={`workspace${active !== OVERVIEW && !active.startsWith(EDIT) && showDetails ? "" : " no-details"}`}>
+      <button type="button" className="skip" onClick={toPage}>{T.workspace.skip}</button>
       <div ref={backdrop} className={`backdrop${ed.editing || active.startsWith(EDIT) ? " low" : ""}`}>
         <Terrain owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") ? 170 : 250} />
       </div>
-      {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={open} onClose={() => setSearching(false)} />}
+      {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
       <p aria-live="polite" className={notice ? "toast" : "sr-only"}>{notice && <span key={notice.at}>{notice.text}</span>}</p>
+      <p aria-live="polite" className="sr-only">{opened}</p>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
-          <button type="button" className="ghost icon" aria-label="Back" title={shortcuts.back ? `Back (${shortcuts.back})` : "Back"} aria-disabled={pos === 0} onClick={() => go(-1)}>
+          <button type="button" className="ghost icon" aria-label={T.workspace.back} title={T.workspace.withKeys(T.workspace.back, shortcuts.back)} aria-disabled={pos === 0} onClick={() => go(-1)}>
             <ArrowLeft size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="ghost icon"
-            aria-label="Forward"
-            title={shortcuts.forward ? `Forward (${shortcuts.forward})` : "Forward"}
+            aria-label={T.workspace.forward}
+            title={T.workspace.withKeys(T.workspace.forward, shortcuts.forward)}
             aria-disabled={pos === history.length - 1}
             onClick={() => go(1)}
           >
             <ArrowRight size={16} aria-hidden="true" />
           </button>
         </span>
-        <button type="button" className="search" title="Search" onClick={() => setSearching(true)}>
-          <Search size={15} aria-hidden="true" /> Search everything {shortcuts.search && <kbd aria-hidden="true">{shortcuts.search}</kbd>}
+        <button type="button" className="search" title={T.workspace.search} onClick={() => setSearching(true)}>
+          <Search size={15} aria-hidden="true" /> {T.workspace.searchEverything} {shortcuts.search && <kbd aria-hidden="true">{shortcuts.search}</kbd>}
         </button>
         <span className="spacer" />
         <label className="timeline">
           <History size={15} aria-hidden="true" />
-          <span className="sr-only">Timeline</span>
-          <select aria-label="Timeline" value={timeline} onChange={(e) => setTimeline(e.target.value)}>
-            {(timelines.length ? timelines : [{ id: "canon", name: "Canon", parent_id: null }]).map((t) => (
+          <span className="sr-only">{T.workspace.timeline}</span>
+          <select aria-label={T.workspace.timeline} value={timeline} onChange={(e) => setTimeline(e.target.value)}>
+            {(timelines.length ? timelines : [{ id: "canon", name: T.workspace.canon, parent_id: null }]).map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -450,8 +471,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           <button
             type="button"
             className="ghost icon"
-            aria-label={showDetails ? "Hide details panel" : "Show details panel"}
-            title={showDetails ? "Hide details panel" : "Show details panel"}
+            aria-label={showDetails ? T.workspace.hidePanel : T.workspace.showPanel}
+            title={showDetails ? T.workspace.hidePanel : T.workspace.showPanel}
             onClick={toggleDetails}
           >
             {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
@@ -460,48 +481,49 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         <PageMenu items={menu} page={{ owner, name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
         <button type="button" className="ghost" onClick={leave}>
-          <LogOut size={15} aria-hidden="true" /> Close universe
+          <LogOut size={15} aria-hidden="true" /> {T.workspace.closeUniverse}
         </button>
       </header>
 
-      <nav className="sidebar" aria-label="Encyclopedia">
+      <nav className="sidebar" aria-label={T.workspace.encyclopedia}>
         <div className="side-heading with-action">
-          Encyclopedia
-          <button type="button" className="ghost icon" aria-label="New type" title="New type" onClick={() => setNewType(newType ? null : { name: "", parent: "" })}>
+          <h2>{T.workspace.encyclopedia}</h2>
+          <button ref={newTypeButton} type="button" className="ghost icon" aria-label={T.workspace.newType} title={T.workspace.newType} onClick={() => setNewType(newType ? null : { name: "", parent: "" })}>
             <Plus size={14} aria-hidden="true" />
           </button>
         </div>
         {!!categories?.length && (
-          <input className="side-filter" aria-label="Filter entries" placeholder="Filter by name" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input className="side-filter" aria-label={T.workspace.filter} placeholder={T.workspace.filterHow} value={filter} onChange={(e) => setFilter(e.target.value)} />
         )}
         {newType && (
           <form
             className="new-type"
+            onKeyDown={(e) => e.key === "Escape" && cancelNewType()}
             onSubmit={(e) => {
               e.preventDefault();
               submitNewType();
             }}
           >
-            <input aria-label="New type name" placeholder="Type name, e.g. Factions" autoFocus value={newType.name} onChange={(e) => setNewType({ ...newType, name: e.target.value })} />
-            <select aria-label="New type inherits from" value={newType.parent} onChange={(e) => setNewType({ ...newType, parent: e.target.value })}>
-              <option value="">Inherits from nothing</option>
+            <input aria-label={T.workspace.newTypeName} placeholder={T.workspace.newTypeExample} autoFocus value={newType.name} onChange={(e) => setNewType({ ...newType, name: e.target.value })} />
+            <select aria-label={T.workspace.newTypeParent} value={newType.parent} onChange={(e) => setNewType({ ...newType, parent: e.target.value })}>
+              <option value="">{T.workspace.inheritsNothing}</option>
               {categories?.map((c) => (
                 <option key={c.type_id} value={c.type_id}>
-                  Inherits from {c.name}
+                  {T.workspace.inheritsFrom(c.name)}
                 </option>
               ))}
             </select>
             <div className="row">
-              <button type="button" className="ghost" onClick={() => setNewType(null)}>
-                Cancel
+              <button type="button" className="ghost" onClick={cancelNewType}>
+                {T.common.cancel}
               </button>
               <button type="submit" className="primary" aria-disabled={!newType.name.trim()}>
-                Create type
+                {T.workspace.createType}
               </button>
             </div>
           </form>
         )}
-        {categories?.length === 0 && <p className="side-empty">No types yet</p>}
+        {categories?.length === 0 && <p className="side-empty">{T.workspace.noTypes}</p>}
         <ul className="tree">
           {categories?.map((c) => {
             const isOpen = expanded.includes(c.type_id) || !!needle;
@@ -521,6 +543,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                           type="button"
                           data-picture={`entry:${e.id}`}
                           data-name={e.name}
+                          aria-current={active === e.id ? "page" : undefined}
                           className={`tree-item leaf${active === e.id ? " selected" : ""}`}
                           onClick={() => open(e)}
                         >
@@ -534,33 +557,38 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             );
           })}
         </ul>
-        <div className="side-heading">Tools</div>
-        <ul className="tree tools" title="Coming in a later milestone">
-          <li><History size={14} aria-hidden="true" /> Timeline <small>later</small></li>
-          <li><MapIcon size={14} aria-hidden="true" /> Maps <small>later</small></li>
-          <li><Network size={14} aria-hidden="true" /> Graph <small>later</small></li>
+        <h2 className="side-heading">{T.workspace.tools}</h2>
+        <ul className="tree tools" title={T.workspace.toolsLater}>
+          <li><History size={14} aria-hidden="true" /> {T.workspace.timeline} <small>{T.workspace.later}</small></li>
+          <li><MapIcon size={14} aria-hidden="true" /> {T.workspace.maps} <small>{T.workspace.later}</small></li>
+          <li><Network size={14} aria-hidden="true" /> {T.workspace.graph} <small>{T.workspace.later}</small></li>
         </ul>
       </nav>
 
       <main className="centre">
-        <div className="tabs" role="tablist" aria-label="Open pages">
-          {[{ id: OVERVIEW, name: "Overview" }, ...tabs].map((t) => (
-            <div key={t.id} className={`tab${active === t.id ? " active" : ""}`}>
-              <button type="button" role="tab" aria-selected={active === t.id} onClick={() => open(t)}>
+        <nav aria-label={T.workspace.openPages}>
+        <ul className="tabs">
+          {[{ id: OVERVIEW, name: T.workspace.overview }, ...tabs].map((t) => (
+            <li key={t.id} className={`tab${active === t.id ? " active" : ""}`}>
+              <button type="button" aria-current={active === t.id ? "page" : undefined} onClick={() => open(t)}>
                 {t.name}
               </button>
               {t.id !== OVERVIEW && (
-                <button type="button" className="tab-close" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.id)}>
+                <button type="button" className="tab-close" aria-label={T.workspace.closeNamed(t.name)} onClick={() => closeTab(t.id)}>
                   <X size={13} aria-hidden="true" />
                 </button>
               )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
+        </nav>
         {error && <p role="alert" className="banner">{error}</p>}
         <div
           ref={page}
           className="page"
+          role="region"
+          aria-label={history[pos].name}
+          tabIndex={-1}
           onScroll={(e) => {
             if (e.target === e.currentTarget && backdrop.current) backdrop.current.style.translate = `0 ${-e.currentTarget.scrollTop}px`;
           }}
@@ -592,10 +620,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onRestore={(id) => restoreEntry(id).then(() => {
                 setEntries({});
                 setRevision((r) => r + 1);
+                toPage();
               }).catch(fail)}
             />
           ) : entry === null ? (
-            <p className="empty">{activeTabName} isn't part of this timeline.</p>
+            <p className="empty">{T.workspace.notHere(activeTabName)}</p>
           ) : entry ? (
             <EntryArticle
               ed={ed}
@@ -613,14 +642,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       </main>
 
       {active !== OVERVIEW && !active.startsWith(EDIT) && showDetails && (
-      <aside className="details" aria-label="Details">
+      <aside className="details" aria-label={T.common.details}>
         <div className="sheet">
         {activeCategory ? (
           <>
-            <div className="side-heading">Type</div>
-            <p className="side-empty">
-              {activeCategory.count} {activeCategory.count === 1 ? "entry" : "entries"} in this timeline
-            </p>
+            <h2 className="side-heading">{T.workspace.type}</h2>
+            <p className="side-empty">{T.workspace.countHere(activeCategory.count)}</p>
           </>
         ) : (
           entry && <EntryDetails ed={ed} onOpen={open} onShared={() => setEntries({})} />
@@ -678,21 +705,18 @@ function Overview({
   return (
     <article>
       <h1 className="title">{universe.name}</h1>
-      <p className="subtitle">Universe overview</p>
+      <p className="subtitle">{T.workspace.universeOverview}</p>
       {categories?.length === 0 ? (
         <div className="empty">
-          <p className="empty-title">No entity types yet</p>
+          <p className="empty-title">{T.workspace.noKinds}</p>
           <p>
-            Types are the kinds of things your world has: characters, places, factions, or whatever it needs. Defining types
-            and writing entries comes next.
+            {T.workspace.noKindsHow}
           </p>
         </div>
       ) : (
         categories && (
           <>
-            <p>
-              {total} {total === 1 ? "entry" : "entries"} across {categories.length} {categories.length === 1 ? "type" : "types"}.
-            </p>
+            <p>{T.workspace.total(total, categories.length)}</p>
             <ul className="stat-grid">
               {categories.map((c) => (
                 <li key={c.type_id}>
@@ -701,11 +725,10 @@ function Overview({
                     className="card-button"
                     data-picture={TYPE + c.type_id}
                     data-name={c.name}
-                    aria-label={`Open ${c.name}, ${c.count} ${c.count === 1 ? "entry" : "entries"}`}
                     onClick={() => onOpen(c)}
                   >
                     <Terrain owner={TYPE + c.type_id} seed={c.type_id} zoom={110} />
-                    <span className="stat">{c.count}</span>
+                    <span className="stat">{c.count}</span>{" "}
                     <span className="muted">{c.name}</span>
                   </button>
                 </li>
@@ -718,9 +741,9 @@ function Overview({
       <HistorySetting />
       <Export path={universe.path} />
       <p className="facts">
-        Created {universe.created_at.slice(0, 10)} · Format version {universe.schema_version} ·{" "}
+        {T.workspace.created(universe.created_at.slice(0, 10), universe.schema_version)}{" "}
         <span className="path">{universe.path}</span>
-        {!!unused?.count && ` · ${unused.count} unused ${unused.count === 1 ? "file" : "files"} (${(unused.bytes / 1e6).toFixed(1)} MB) in its assets folder`}
+        {!!unused?.count && T.workspace.unused(unused.count, unused.bytes)}
       </p>
     </article>
   );
@@ -764,22 +787,22 @@ function CategoryPage({
         <h1 className="title">{name}</h1>
         <span className="title-actions">
           <button type="button" className="primary" onClick={onNew}>
-            <Plus size={14} aria-hidden="true" /> New entry
+            <Plus size={14} aria-hidden="true" /> {T.workspace.newEntry}
           </button>
           <button type="button" className="ghost" onClick={onEdit}>
-            <Pencil size={14} aria-hidden="true" /> Edit type
+            <Pencil size={14} aria-hidden="true" /> {T.workspace.editType}
           </button>
         </span>
       </div>
-      <p className="subtitle">{entries ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}` : "Loading…"}</p>
-      {entries?.length === 0 && <p className="muted">No entries of this type in this timeline yet.</p>}
+      <p className="subtitle">{entries ? T.common.count(entries.length) : T.common.loading}</p>
+      {entries?.length === 0 && <p className="muted">{T.workspace.noEntries}</p>}
       <ul className="entry-list">
         {entries?.map((e) => (
           <li key={e.id}>
             <button type="button" className="card-button" data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
               <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
               <span className="entry-name">{e.name}</span>
-              <span className="muted">{e.summary || "No summary yet"}</span>
+              <span className="muted">{e.summary || T.workspace.noSummary}</span>
             </button>
           </li>
         ))}
@@ -788,7 +811,7 @@ function CategoryPage({
         <section className="archived">
           <button type="button" className="tree-item" aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>
             {showArchived ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-            Archived ({archived.length})
+            {T.workspace.archivedCount(archived.length)}
           </button>
           {showArchived && (
             <ul className="entry-list">
@@ -797,10 +820,10 @@ function CategoryPage({
                   <button type="button" className="card-button" data-archived data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
                     <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
                     <span className="entry-name">{e.name}</span>
-                    <span className="muted">Archived · open to restore or delete permanently</span>
+                    <span className="muted">{T.workspace.archivedHow}</span>
                   </button>
-                  <button type="button" className="ghost" aria-label={`Restore ${e.name}`} onClick={() => onRestore(e.id)}>
-                    <RotateCcw size={14} aria-hidden="true" /> Restore
+                  <button type="button" className="ghost" aria-label={T.workspace.restoreNamed(e.name)} onClick={() => onRestore(e.id)}>
+                    <RotateCcw size={14} aria-hidden="true" /> {T.common.restore}
                   </button>
                 </li>
               ))}

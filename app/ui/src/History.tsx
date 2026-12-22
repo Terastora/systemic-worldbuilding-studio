@@ -16,12 +16,15 @@ import {
   type SavedEntry,
   setHistoryDays,
 } from "./api";
-import { keepFocus } from "./dialog";
+import { keepFocus, useDialogFocus } from "./dialog";
 import { type Editor, parse, show } from "./EntryEditor";
 import { converter, extensions } from "./markdown";
+import { T } from "./texts";
 
 /** Saves closer together than this are shown as one line. */
 const SITTING = 10 * 60_000;
+/** What the core calls the first change of an entry. */
+const CREATED = "Created";
 const schema = getSchema(extensions);
 const markdown = converter(schema);
 const serializer = DOMSerializer.fromSchema(schema);
@@ -70,10 +73,13 @@ export function compareTexts(then: string, now: string): Part[] {
 
 function Block({ part, first }: { part: Part; first: boolean }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.replaceChildren(serializer.serializeNode(part.block)), [part]);
+  useEffect(() => {
+    box.current?.replaceChildren(serializer.serializeNode(part.block));
+    for (const tick of box.current?.querySelectorAll("input") ?? []) tick.ariaLabel = T.body.task(tick.closest("li")?.textContent ?? "");
+  }, [part]);
   return (
     <div className={`past-block ${part.change}${first ? "" : " joined"}`}>
-      {first && part.change !== "same" && <span className="past-sign">{part.change === "back" ? "Comes back" : "Goes away"}</span>}
+      {first && part.change !== "same" && <span className="past-sign">{part.change === "back" ? T.history.comesBack : T.history.goesAway}</span>}
       <div ref={box} className="doc" />
     </div>
   );
@@ -83,7 +89,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-di
 const day = (iso: string) => {
   const d = new Date(iso);
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
-  if (days === 0 || days === 1) return days ? "Yesterday" : "Today";
+  if (days === 0 || days === 1) return days ? T.history.yesterday : T.history.today;
   return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "long", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 };
 
@@ -114,12 +120,7 @@ export default function EntryHistory({
   const box = useRef<HTMLDivElement>(null);
   const fail = (err: unknown) => setError(errorMessage(err));
 
-  useEffect(() => {
-    // The page behind gets the focus back.
-    const before = document.activeElement as HTMLElement | null;
-    box.current?.focus();
-    return () => before?.focus();
-  }, []);
+  useDialogFocus(box);
   useEffect(() => {
     let live = true;
     entryHistory(timeline, now.id)
@@ -155,7 +156,7 @@ export default function EntryHistory({
   const near = (i: number) => [i - 1, i, i + 1].some((k) => text[k] && text[k].change !== "same");
   const restore = () => {
     if (busy || chosen === null || !past) return;
-    if (ed.status === "error" || ed.status === "saving") return setError("Your last change isn't saved yet, so nothing can be restored. Try again in a few seconds.");
+    if (ed.status === "error" || ed.status === "saving") return setError(T.history.unsaved);
     setBusy(true);
     setError(null);
     restoreRevision(timeline, now.id, chosen)
@@ -169,7 +170,7 @@ export default function EntryHistory({
     <button type="button" className="past-line" aria-pressed={chosen === save.seq} onClick={() => setChosen(save.seq)}>
       <span className="past-time">
         {label}
-        {save === saves![0] && <span className="tag">Now</span>}
+        {save === saves![0] && <span className="tag">{T.history.now}</span>}
       </span>
       <small>{changes.join(", ")}</small>
     </button>
@@ -184,16 +185,16 @@ export default function EntryHistory({
         keepFocus(e);
       }}
     >
-      <div ref={box} className="history-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label={`History of ${now.name}`}>
-        <header>
-          <h2>History of {now.name}</h2>
+      <div ref={box} className="history-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.history.of(now.name)}>
+        <div className="past-head">
+          <h2>{T.history.of(now.name)}</h2>
           {timelineName && <span className="muted">{timelineName}</span>}
           <span className="spacer" />
-          <button type="button" className="ghost icon" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+          <button type="button" className="ghost icon" aria-label={T.common.close} title={T.history.closeHow} onClick={onClose}>
             <X size={16} aria-hidden="true" />
           </button>
-        </header>
-        <nav className="past-list" aria-label="Versions">
+        </div>
+        <nav className="past-list" aria-label={T.history.versions}>
           {saves &&
             sittings(saves).map((run, i, all) => {
               const [last, first] = [run[0], run.at(-1)!];
@@ -209,7 +210,7 @@ export default function EntryHistory({
                         type="button"
                         className="ghost past-more"
                         aria-expanded={isOpen}
-                        aria-label={`${run.length} saves, ${from} to ${to}`}
+                        aria-label={T.history.saves(run.length, from, to)}
                         onClick={() => setOpen((o) => (isOpen ? o.filter((s) => s !== first.seq) : [...o, first.seq]))}
                       >
                         {isOpen ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />} {run.length}
@@ -227,25 +228,25 @@ export default function EntryHistory({
               );
             })}
         </nav>
-        <section className="past-view" tabIndex={0} aria-label="What restoring changes" aria-busy={chosen !== null && !past}>
+        <section className="past-view" tabIndex={0} aria-label={T.history.whatChanges} aria-busy={chosen !== null && !past}>
           {error && <p role="alert" className="field-problem">{error}</p>}
-          {saves?.length === 1 && <p className="empty">Nothing has changed since this was {saves[0].changes[0] === "Created" ? "created" : "first kept"}. Every change you save from now on appears here.</p>}
-          {past && !values.length && !changed && <p className="empty">{chosen === saves?.[0].seq ? "This is the entry as it is now." : "Everything is the same as now."}</p>}
+          {saves?.length === 1 && <p className="empty">{saves[0].changes[0] === CREATED ? T.history.unchangedSinceCreated : T.history.unchangedSinceKept}</p>}
+          {past && !values.length && !changed && <p className="empty">{chosen === saves?.[0].seq ? T.history.isNow : T.history.sameAsNow}</p>}
           {values.length > 0 && (
             <table className="past-values">
               <thead>
                 <tr>
                   <td />
-                  <th scope="col">Now</th>
-                  <th scope="col">After restoring</th>
+                  <th scope="col">{T.history.now}</th>
+                  <th scope="col">{T.history.after}</th>
                 </tr>
               </thead>
               <tbody>
                 {values.map(([label, is, was]) => (
                   <tr key={label}>
                     <th scope="row">{label}</th>
-                    <td className="away">{is || "—"}</td>
-                    <td className="back">{was || "—"}</td>
+                    <td className="away">{is || T.common.none}</td>
+                    <td className="back">{was || T.common.none}</td>
                   </tr>
                 ))}
               </tbody>
@@ -254,15 +255,15 @@ export default function EntryHistory({
           {changed && (
             <>
               <div className="past-heading">
-                <h3 className="side-heading">Article</h3>
+                <h3 className="side-heading">{T.history.article}</h3>
                 {text.some((_, i) => !near(i)) && (
                   <button type="button" className="ghost" aria-pressed={whole} onClick={() => setWhole(!whole)}>
-                    {whole ? "Only what changes" : "Whole article"}
+                    {whole ? T.history.onlyChanges : T.history.whole}
                   </button>
                 )}
               </div>
               {text.map((part, i) =>
-                whole || near(i) ? <Block key={i} part={part} first={text[i - 1]?.change !== part.change} /> : (i === 0 || near(i - 1)) && <p key={i} className="past-fold">Unchanged text</p>,
+                whole || near(i) ? <Block key={i} part={part} first={text[i - 1]?.change !== part.change} /> : (i === 0 || near(i - 1)) && <p key={i} className="past-fold">{T.history.unchanged}</p>,
               )}
             </>
           )}
@@ -270,12 +271,12 @@ export default function EntryHistory({
         <footer>
           <small>
             {now.own_version
-              ? "Restoring adds a new version. Nothing in this list is lost."
-              : `Restoring gives ${timelineName ?? "this timeline"} its own version, and this list starts anew with it. The versions listed now stay in the history of the timeline they come from.`}
-            {timelineName && ` Only ${timelineName} and timelines that show its version change, except other names and tags: every timeline shares those.`}
+              ? T.history.adds
+              : T.history.addsOwn(timelineName)}
+            {timelineName && T.history.onlyTimeline(timelineName)}
           </small>
           <button type="button" className="primary" aria-disabled={busy || !past || (!values.length && !changed)} onClick={() => (values.length || changed) && restore()}>
-            <RotateCcw size={14} aria-hidden="true" /> {busy ? "Restoring…" : "Restore this version"}
+            <RotateCcw size={14} aria-hidden="true" /> {busy ? T.history.restoring : T.history.restoreThis}
           </button>
         </footer>
       </div>
@@ -292,26 +293,24 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor): [string, string
     const words = (v: unknown): string => {
       if (v === undefined || v === null) return "";
       if (Array.isArray(v)) return v.map(words).join(", ");
-      if (typeof v === "boolean") return v ? "Yes" : "No";
+      if (typeof v === "boolean") return v ? T.common.yes : T.common.no;
       return f?.options.find((o) => o.key === v)?.label ?? ed.targets[key]?.find((t) => t.id === v)?.name ?? show(v);
     };
     return [f?.label ?? key, words(is[key]), words(was[key])];
   });
   const list = (names: string[]) => [...names].sort().join(", ");
   const all: [string, string, string][] = [
-    ["Name", now.name, then.name],
-    ["Summary", now.summary, then.summary],
-    ["Canon status", now.canon_label, then.canon_label],
-    ["From", dates(now, "from"), dates(then, "from")],
-    ["To", dates(now, "to"), dates(then, "to")],
+    [T.common.name, now.name, then.name],
+    [T.common.summary, now.summary, then.summary],
+    [T.common.canonStatus, now.canon_label, then.canon_label],
+    [T.common.from, dates(now, "from"), dates(then, "from")],
+    [T.common.to, dates(now, "to"), dates(then, "to")],
     ...fields,
-    ["Other names", list(now.aliases), list(then.aliases)],
-    ["Tags", list(now.tags), list(then.tags)],
+    [T.history.otherNames, list(now.aliases), list(then.aliases)],
+    [T.common.tags, list(now.tags), list(then.tags)],
   ];
   return all.filter(([, a, b]) => a !== b);
 }
-
-const size = (bytes: number) => (bytes < 1e5 ? `${Math.ceil(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 /** On the universe's overview: how large the history is and how long it is kept. */
 export function HistorySetting() {
@@ -332,7 +331,7 @@ export function HistorySetting() {
       .then((h) => {
         setInfo(h);
         setAsking(null);
-        setMessage(deleted ? { text: `Deleted ${deleted.changes.toLocaleString()} old versions (${size(deleted.bytes)}).` } : null);
+        setMessage(deleted ? { text: T.history.deleted(deleted.changes, T.common.size(deleted.bytes)) } : null);
       })
       .catch(fail)
       .finally(() => setBusy(false));
@@ -346,18 +345,16 @@ export function HistorySetting() {
       .then((old) => (old.changes ? setAsking(old) : set(Number(value))))
       .catch(fail);
   };
-  const choices: [number, string][] = [[365, "The last year"], [90, "The last 90 days"], [30, "The last 30 days"]];
-  if (info.keep_days && !choices.some(([d]) => d === info.keep_days)) choices.push([info.keep_days, `The last ${info.keep_days} days`]);
+  const choices: [number, string][] = [[365, T.history.lastYear], [90, T.history.lastDays(90)], [30, T.history.lastDays(30)]];
+  if (info.keep_days && !choices.some(([d]) => d === info.keep_days)) choices.push([info.keep_days, T.history.lastDays(info.keep_days)]);
   return (
-    <section className="backups" aria-label="History">
-      <h2>History</h2>
-      <p>
-        Every saved change is kept, so an entry can go back to how it was: open it and choose History. So far {info.changes.toLocaleString()} changes, {size(info.bytes)}.
-      </p>
+    <section className="backups" aria-label={T.common.history}>
+      <h2>{T.common.history}</h2>
+      <p>{T.history.kept(info.changes, T.common.size(info.bytes))}</p>
       <label className="keep">
-        Keep
+        {T.history.keep}
         <select value={asking?.keep_days ?? info.keep_days ?? ""} aria-disabled={busy} onChange={(e) => choose(e.target.value)}>
-          <option value="">Everything</option>
+          <option value="">{T.history.everything}</option>
           {choices.map(([days, label]) => (
             <option key={days} value={days}>{label}</option>
           ))}
@@ -365,16 +362,16 @@ export function HistorySetting() {
       </label>
       {asking && (
         <div className="banner notice" role="alert">
-          This deletes {asking.changes.toLocaleString()} older versions ({size(asking.bytes)}) for good. How each entry stood {asking.keep_days} days ago is kept.
+          {T.history.deletes(asking.changes, T.common.size(asking.bytes), asking.keep_days)}
           <span className="spacer" />
           <span className="title-actions">
-            <button type="button" className="ghost" onClick={() => setAsking(null)}>Cancel</button>
-            <button type="button" className="primary danger" aria-disabled={busy} onClick={() => set(asking.keep_days, asking)}>Delete them</button>
+            <button type="button" className="ghost" onClick={() => setAsking(null)}>{T.common.cancel}</button>
+            <button type="button" className="primary danger" aria-disabled={busy} onClick={() => set(asking.keep_days, asking)}>{T.history.deleteThem}</button>
           </span>
         </div>
       )}
       {message && <p role={message.bad ? "alert" : "status"} className={message.bad ? "field-problem" : undefined}>{message.text}</p>}
-      {info.keep_days && <small>Older versions are also deleted each time this universe is opened.</small>}
+      {info.keep_days && <small>{T.history.deletedOnOpen}</small>}
     </section>
   );
 }

@@ -11,6 +11,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import MarkdownIt from "markdown-it";
 import { MarkdownParser, MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
+import { T } from "./texts";
 
 const ENTITY = "swu://entity/";
 /** The entry a link address points at, or null for any other address. */
@@ -41,7 +42,7 @@ const RawBlock = TipTapNode.create({
   renderHTML: ({ node, HTMLAttributes }) => [
     "div",
     mergeAttributes(HTMLAttributes, { class: "raw-block", "data-raw": node.attrs.text }),
-    ["span", {}, "Kept exactly as written: edit it in Markdown"],
+    ["span", {}, T.body.keptRaw],
     ["pre", {}, node.attrs.text],
   ],
 });
@@ -143,7 +144,7 @@ export const extensions = [
   OrderedList.extend(listStyle(".")),
   TaskList.extend(listStyle("-")),
   ListItem,
-  TaskItem.configure({ nested: true }),
+  TaskItem.configure({ nested: true, a11y: { checkboxLabel: (node) => T.body.task(node.textContent) } }),
   // Code may sit inside other marks, innermost, as in Markdown.
   Code.extend({ excludes: "", priority: 1 }),
   Link,

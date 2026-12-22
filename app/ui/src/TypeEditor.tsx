@@ -16,17 +16,7 @@ import {
   setTypeParent,
   type TypeInfo,
 } from "./api";
-
-const KINDS: [FieldKind, string][] = [
-  ["text", "Text"],
-  ["rich_text", "Rich text"],
-  ["number", "Number"],
-  ["boolean", "Yes / no"],
-  ["date", "Date range"],
-  ["enum", "Choice from a list"],
-  ["reference", "Link to an entry"],
-  ["reference_list", "Links to entries"],
-];
+import { T } from "./texts";
 
 /** Same shape the core accepts for keys: lowercase letters, digits and _, starting with a letter. */
 export function keyFrom(label: string): string {
@@ -45,8 +35,8 @@ const unique = (base: string, taken: Set<string>) => {
 };
 
 function show(v: unknown): string {
-  if (v === undefined || v === null || v === "") return "—";
-  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (v === undefined || v === null || v === "") return T.common.none;
+  if (typeof v === "boolean") return v ? T.common.yes : T.common.no;
   if (Array.isArray(v)) return v.map(show).join(", ");
   if (typeof v === "object") {
     const d = v as { from?: { entered?: string }; to?: { entered?: string } };
@@ -77,8 +67,13 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const [handKeys, setHandKeys] = useState<Set<string>>(new Set());
   const fail = (err: unknown) => setError(errorMessage(err));
   const reviewRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (review) reviewRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    if (!review) return;
+    const before = document.activeElement as HTMLElement | null;
+    reviewRef.current?.scrollIntoView?.({ block: "nearest" });
+    reviewRef.current?.focus({ preventScroll: true });
+    return () => before?.focus();
   }, [review]);
 
   const load = (t: TypeInfo) => {
@@ -121,7 +116,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
     const f: FieldDef = {
       id: crypto.randomUUID(),
       key: unique("new_field", takenKeys()),
-      label: "New field",
+      label: T.type.newField,
       kind: "text",
       required: false,
       indexed: false,
@@ -172,24 +167,22 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
       .catch(fail);
 
   const limits =
-    field && { text: ["Min length", "Max length"], rich_text: [null, "Max length"], number: ["Min", "Max"], reference_list: ["Min entries", "Max entries"] }[
-      field.kind as string
-    ];
+    field && T.type.limits[field.kind];
   const savedOptions = new Set((field && saved.get(field.id)?.options.map((o) => o.key)) ?? []);
 
   return (
     <div className="type-editor">
       <div className="type-head">
-        <input aria-label="Type name" className="type-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
+        <input aria-label={T.type.typeName} className="type-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={rename} />
         <label className="inline">
-          Inherits from
+          {T.type.inheritsFrom}
           <select
-            aria-label="Inherits from"
+            aria-label={T.type.inheritsFrom}
             value={info.parent_type_id ?? ""}
             onChange={(e) => reparent(e.target.value)}
-            title={info.entry_count > 0 ? "The parent can only change while the type has no entries" : undefined}
+            title={info.entry_count > 0 ? T.type.parentLocked : undefined}
           >
-            <option value="">Nothing</option>
+            <option value="">{T.type.nothing}</option>
             {types
               .filter((t) => t.type_id !== info.id)
               .map((t) => (
@@ -200,38 +193,38 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
           </select>
         </label>
         <span className="muted">
-          {info.entry_count} {info.entry_count === 1 ? "entry" : "entries"}
+          {T.common.count(info.entry_count)}
         </span>
         <span className="spacer" />
         <button type="button" className="ghost" onClick={() => deleteType(info.id).then(onDeleted).catch(fail)}>
-          <Trash2 size={15} aria-hidden="true" /> Delete type
+          <Trash2 size={15} aria-hidden="true" /> {T.type.deleteType}
         </button>
       </div>
       {error && <p role="alert" className="banner">{error}</p>}
 
       <div className="type-cols">
         <div className="type-fields">
-          <ul className="tree" aria-label="Fields">
-            {info.inherited.length > 0 && <li className="side-heading">From {info.inherited[info.inherited.length - 1].from_type_name}</li>}
+          <ul className="tree" aria-label={T.type.fields}>
+            {info.inherited.length > 0 && <li className="side-heading">{T.type.fromType(info.inherited[info.inherited.length - 1].from_type_name)}</li>}
             {info.inherited.map((i) => (
-              <li key={i.field.id} className="locked" title={`Inherited from ${i.from_type_name}`}>
+              <li key={i.field.id} className="locked" title={T.type.inheritedFrom(i.from_type_name)}>
                 <Lock size={13} aria-hidden="true" /> {i.field.label}
               </li>
             ))}
-            <li className="side-heading">Own fields</li>
-            {draft.length === 0 && <li className="side-empty">No fields yet</li>}
+            <li className="side-heading">{T.type.own}</li>
+            {draft.length === 0 && <li className="side-empty">{T.type.noFields}</li>}
             {draft.map((f, i) => (
               <li key={f.id} className="field-row">
-                <button type="button" className={`tree-item${selected === f.id ? " selected" : ""}`} onClick={() => setSelected(f.id)}>
+                <button type="button" aria-current={selected === f.id || undefined} className={`tree-item${selected === f.id ? " selected" : ""}`} onClick={() => setSelected(f.id)}>
                   {f.label}
                 </button>
-                <button type="button" className="ghost icon" aria-label={`Move ${f.label} up`} aria-disabled={i === 0} onClick={() => i > 0 && move(i, -1)}>
+                <button type="button" className="ghost icon" aria-label={T.type.moveUp(f.label)} aria-disabled={i === 0} onClick={() => i > 0 && move(i, -1)}>
                   <ArrowUp size={13} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
                   className="ghost icon"
-                  aria-label={`Move ${f.label} down`}
+                  aria-label={T.type.moveDown(f.label)}
                   aria-disabled={i === draft.length - 1}
                   onClick={() => i < draft.length - 1 && move(i, 1)}
                 >
@@ -240,18 +233,18 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
               </li>
             ))}
           </ul>
-          <button type="button" className="ghost add" onClick={add}>
-            <Plus size={14} aria-hidden="true" /> Add field
+          <button type="button" ref={addRef} className="ghost add" onClick={add}>
+            <Plus size={14} aria-hidden="true" /> {T.type.addField}
           </button>
         </div>
 
         <div className="type-inspector form">
           {!field ? (
-            <p className="muted">Select a field to edit it, or add one.</p>
+            <p className="muted">{T.type.select}</p>
           ) : (
             <>
               <label>
-                Label
+                {T.type.label}
                 <input
                   value={field.label}
                   onChange={(e) => {
@@ -263,7 +256,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                 />
               </label>
               <label>
-                Key
+                {T.type.key}
                 <input
                   value={field.key}
                   onChange={(e) => {
@@ -273,9 +266,9 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                 />
               </label>
               <label>
-                Field type
+                {T.type.kind}
                 <select value={field.kind} onChange={(e) => update({ kind: e.target.value as FieldKind })}>
-                  {KINDS.map(([k, l]) => (
+                  {Object.entries(T.type.kinds).map(([k, l]) => (
                     <option key={k} value={k}>
                       {l}
                     </option>
@@ -301,15 +294,15 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
               )}
               {field.kind === "text" && (
                 <label>
-                  Pattern
-                  <input value={field.pattern ?? ""} placeholder="[A-Z]{3}" onChange={(e) => update({ pattern: e.target.value || null })} />
+                  {T.type.pattern}
+                  <input value={field.pattern ?? ""} placeholder={T.type.patternExample} onChange={(e) => update({ pattern: e.target.value || null })} />
                 </label>
               )}
               {(field.kind === "reference" || field.kind === "reference_list") && (
                 <label>
-                  Links to
+                  {T.type.linksTo}
                   <select value={field.target_type ?? ""} onChange={(e) => update({ target_type: e.target.value || null })}>
-                    <option value="">Any entry</option>
+                    <option value="">{T.type.anyEntry}</option>
                     {types.map((t) => (
                       <option key={t.type_id} value={t.type_id}>
                         {t.name}
@@ -320,11 +313,11 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
               )}
               {field.kind === "enum" && (
                 <fieldset className="options">
-                  <legend>Options</legend>
+                  <legend>{T.type.options}</legend>
                   {field.options.map((o, i) => (
                     <div key={i} className="option-row">
                       <input
-                        aria-label={`Option ${i + 1} label`}
+                        aria-label={T.type.optionLabel(i + 1)}
                         value={o.label}
                         onChange={(e) => {
                           const label = e.target.value;
@@ -338,7 +331,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                       <button
                         type="button"
                         className="ghost icon"
-                        aria-label={`Remove option ${i + 1}`}
+                        aria-label={T.type.optionRemove(i + 1)}
                         onClick={() => update({ options: field.options.filter((_, j) => j !== i) })}
                       >
                         <Trash2 size={13} aria-hidden="true" />
@@ -348,16 +341,16 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                   <button type="button" className="ghost" onClick={() =>
                       update({ options: [...field.options, { key: unique("option", new Set(field.options.map((o) => o.key))), label: "" }] })
                     }>
-                    <Plus size={13} aria-hidden="true" /> Add option
+                    <Plus size={13} aria-hidden="true" /> {T.type.addOption}
                   </button>
                 </fieldset>
               )}
               <div className="checks">
                 <label className="check">
-                  <input type="checkbox" checked={field.required} onChange={(e) => update({ required: e.target.checked })} /> Required
+                  <input type="checkbox" checked={field.required} onChange={(e) => update({ required: e.target.checked })} /> {T.type.required}
                 </label>
-                <label className="check" title="Makes finding and sorting by this field fast">
-                  <input type="checkbox" checked={field.indexed} onChange={(e) => update({ indexed: e.target.checked })} /> Searchable
+                <label className="check" title={T.type.searchableHow}>
+                  <input type="checkbox" checked={field.indexed} onChange={(e) => update({ indexed: e.target.checked })} /> {T.type.searchable}
                 </label>
               </div>
               <button
@@ -366,16 +359,17 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                 onClick={() => {
                   setDraft((d) => d.filter((f) => f.id !== field.id));
                   setSelected(null);
+                  addRef.current?.focus();
                 }}
               >
-                <Trash2 size={14} aria-hidden="true" /> Remove field
+                <Trash2 size={14} aria-hidden="true" /> {T.type.removeField}
               </button>
             </>
           )}
         </div>
 
-        <aside className="type-preview" aria-label="Preview">
-          <div className="side-heading">Preview</div>
+        <aside className="type-preview" aria-label={T.type.preview}>
+          <div className="side-heading">{T.type.preview}</div>
           <dl className="infobox">
             {[...info.inherited.map((i) => i.field), ...draft].map((f) => (
               <div key={f.id}>
@@ -389,36 +383,33 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
 
       <div className="type-actions">
         <button type="button" className="ghost" aria-disabled={!dirty} onClick={() => dirty && load(info)}>
-          Discard changes
+          {T.type.discard}
         </button>
         <button type="button" className="primary" aria-disabled={!dirty} onClick={() => dirty && review_()}>
-          Review and apply
+          {T.type.reviewApply}
         </button>
       </div>
 
       {review && (
-        <div role="dialog" aria-label="Review changes" className="review" ref={reviewRef}>
-          <p className="empty-title">These changes will be applied</p>
+        <div role="dialog" aria-label={T.type.review} className="review" ref={reviewRef} tabIndex={-1} onKeyDown={(e) => e.key === "Escape" && setReview(null)}>
+          <p className="empty-title">{T.type.willApply}</p>
           <ul>
             {review.map((op, i) => (
               <li key={i}>
                 {op.description}
                 {op.entries_affected > 0 && (
-                  <span className="muted">
-                    {" "}
-                    · {op.entries_affected} stored {op.entries_affected === 1 ? "version" : "versions"} change
-                  </span>
+                  <span className="muted">{T.type.affected(op.entries_affected)}</span>
                 )}
               </li>
             ))}
           </ul>
-          <p className="muted">A backup is made first when stored values change.</p>
+          <p className="muted">{T.type.backupFirst}</p>
           <div className="type-actions">
             <button type="button" className="ghost" onClick={() => setReview(null)}>
-              Back
+              {T.type.back}
             </button>
             <button type="button" className="primary" onClick={apply}>
-              Apply
+              {T.type.apply}
             </button>
           </div>
         </div>

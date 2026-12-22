@@ -1,20 +1,21 @@
 import { useSyncExternalStore } from "react";
+import { T } from "./texts";
 
 /** Every command that can have a shortcut, with the one it starts with. */
 export const COMMANDS = {
-  palette: ["All commands", "Ctrl+Shift+P"],
-  search: ["Search", "Ctrl+Shift+F"],
-  undo: ["Undo", "Ctrl+Z"],
-  redo: ["Redo", "Ctrl+Y"],
-  edit: ["Edit, or done editing", "Ctrl+Shift+E"],
-  history: ["History of the entry", "Ctrl+Shift+H"],
-  back: ["Back", "Alt+Left"],
-  forward: ["Forward", "Alt+Right"],
-  overview: ["Overview", "Alt+Home"],
-  closePage: ["Close page", "Ctrl+W"],
-  details: ["Show or hide details", "Ctrl+Shift+D"],
-  newEntry: ["New entry of this type", "Ctrl+Shift+N"],
-  theme: ["Dark or light mode", ""],
+  palette: "Ctrl+Shift+P",
+  search: "Ctrl+Shift+F",
+  undo: "Ctrl+Z",
+  redo: "Ctrl+Y",
+  edit: "Ctrl+Shift+E",
+  history: "Ctrl+Shift+H",
+  back: "Alt+Left",
+  forward: "Alt+Right",
+  overview: "Alt+Home",
+  closePage: "Ctrl+W",
+  details: "Ctrl+Shift+D",
+  newEntry: "Ctrl+Shift+N",
+  theme: "",
 } as const;
 export type CommandId = keyof typeof COMMANDS;
 export type Shortcuts = Record<CommandId, string>;
@@ -38,16 +39,16 @@ export function keysOf(e: Press): string | null {
 
 /** Why these keys can't be `id`'s shortcut, or null if they can. */
 export function refusal(keys: string, id: CommandId, all: Shortcuts): string | null {
-  if (keys === COMMANDS[id][1]) return taken(keys, id, all);
-  if (keys.startsWith("Ctrl+Alt+")) return "Ctrl+Alt writes characters on many keyboards. Choose other keys.";
-  if (!SAFE.test(keys)) return "Hold Ctrl or Alt as well, or use a function key.";
-  if (WRITING.has(keys)) return `${keys} is used for writing.`;
-  if (/^(Alt\+(F4|Tab|Space|Escape)|Shift\+F10)$/.test(keys)) return `${keys} belongs to the system.`;
+  if (keys === COMMANDS[id]) return taken(keys, id, all);
+  if (keys.startsWith("Ctrl+Alt+")) return T.commands.altGr;
+  if (!SAFE.test(keys)) return T.commands.needsCtrl;
+  if (WRITING.has(keys)) return T.commands.writing(keys);
+  if (/^(Alt\+(F4|Tab|Space|Escape)|Shift\+F10)$/.test(keys)) return T.commands.system(keys);
   return taken(keys, id, all);
 }
 function taken(keys: string, id: CommandId, all: Shortcuts) {
   const other = IDS.find((x) => x !== id && all[x] === keys);
-  return other ? `${keys} is already the shortcut of "${COMMANDS[other][0]}".` : null;
+  return other ? T.commands.taken(keys, T.commands.names[other]) : null;
 }
 
 const STORE = "sws.shortcuts";
@@ -62,7 +63,7 @@ function current(): Shortcuts {
   } catch {
     // A damaged choice counts as none.
   }
-  const value = Object.fromEntries(IDS.map((id) => [id, own[id] === "" || (typeof own[id] === "string" && SAFE.test(own[id])) ? own[id] : COMMANDS[id][1]])) as Shortcuts;
+  const value = Object.fromEntries(IDS.map((id) => [id, own[id] === "" || (typeof own[id] === "string" && SAFE.test(own[id])) ? own[id] : COMMANDS[id]])) as Shortcuts;
   cached = { text, value };
   return value;
 }
@@ -78,7 +79,7 @@ export function setShortcut(id?: CommandId, keys = "") {
   else {
     // Only what differs is kept, so a later version's better default reaches everyone else.
     const all = { ...current(), [id]: keys };
-    localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(IDS.filter((x) => all[x] !== COMMANDS[x][1]).map((x) => [x, all[x]]))));
+    localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(IDS.filter((x) => all[x] !== COMMANDS[x]).map((x) => [x, all[x]]))));
   }
   listeners.forEach((changed) => changed());
 }
