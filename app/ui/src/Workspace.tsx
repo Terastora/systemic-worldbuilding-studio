@@ -19,6 +19,7 @@ import {
   type UniverseInfo,
 } from "./api";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
+import Terrain from "./Terrain";
 import ThemeButton from "./ThemeButton";
 import TypeEditor from "./TypeEditor";
 
@@ -222,11 +223,22 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       window.removeEventListener("mouseup", onMouse);
     };
   }, []);
+  // The map belongs to the page: it scrolls away with it, and each page starts at its top.
+  const backdrop = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (page.current) page.current.scrollTop = 0;
+    if (backdrop.current) backdrop.current.style.translate = "";
+    document.querySelector(".tab.active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [active]);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
   return (
     <div className={`workspace${active !== OVERVIEW && !active.startsWith(EDIT) && showDetails ? "" : " no-details"}`}>
+      <div ref={backdrop} className={`backdrop${ed.editing || active.startsWith(EDIT) ? " low" : ""}`}>
+        <Terrain seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") ? 170 : 250} />
+      </div>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">
@@ -366,7 +378,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           ))}
         </div>
         {error && <p role="alert" className="banner">{error}</p>}
-        <div className="page">
+        <div
+          ref={page}
+          className="page"
+          onScroll={(e) => {
+            if (e.target === e.currentTarget && backdrop.current) backdrop.current.style.translate = `0 ${-e.currentTarget.scrollTop}px`;
+          }}
+        >
           {active === OVERVIEW ? (
             <Overview universe={universe} categories={categories} onOpen={openCategory} />
           ) : active.startsWith(EDIT) ? (
@@ -397,7 +415,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               }).catch(fail)}
             />
           ) : entry === null ? (
-            <p className="muted">{activeTabName} isn't part of this timeline.</p>
+            <p className="empty">{activeTabName} isn't part of this timeline.</p>
           ) : entry ? (
             <EntryArticle
               ed={ed}
@@ -415,6 +433,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 
       {active !== OVERVIEW && !active.startsWith(EDIT) && showDetails && (
       <aside className="details" aria-label="Details">
+        <div className="sheet">
         {activeCategory ? (
           <>
             <div className="side-heading">Type</div>
@@ -425,6 +444,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         ) : (
           entry && <EntryDetails ed={ed} onOpen={open} onShared={() => setEntries({})} />
         )}
+        </div>
       </aside>
       )}
       {deleting && entry && (
@@ -478,6 +498,7 @@ function Overview({
                     aria-label={`Open ${c.name}, ${c.count} ${c.count === 1 ? "entry" : "entries"}`}
                     onClick={() => onOpen(c)}
                   >
+                    <Terrain seed={c.type_id} zoom={110} />
                     <span className="stat">{c.count}</span>
                     <span className="muted">{c.name}</span>
                   </button>
@@ -544,6 +565,7 @@ function CategoryPage({
         {entries?.map((e) => (
           <li key={e.id}>
             <button type="button" className="card-button" onClick={() => onOpen(e)}>
+              <Terrain seed={e.id} zoom={85} />
               <span className="entry-name">{e.name}</span>
               <span className="muted">{e.summary || "No summary yet"}</span>
             </button>
@@ -561,6 +583,7 @@ function CategoryPage({
               {archived.map((e) => (
                 <li key={e.id} className="archived-row">
                   <button type="button" className="card-button" onClick={() => onOpen(e)}>
+                    <Terrain seed={e.id} zoom={85} />
                     <span className="entry-name">{e.name}</span>
                     <span className="muted">Archived · open to restore or delete permanently</span>
                   </button>

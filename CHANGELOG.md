@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 - Production schema v2 (#6): the core data model (entities and per-timeline versions, typed temporal relationships, assertions, aliases, tags, references, extensible canon statuses, validation issues, full-text search) as a versioned migration. Older universes are backed up to `backups/` and upgraded on open. Full-row revision history on every table. One timeline-resolution function tested against the M0 reviewer cases and a property test; query-plan guards at 10k entities / 100k relationships.
 
 ### Changed
+- A new look for the whole app, "Chart": every universe, type and entry sits under its own drawn contour map, made on this machine by a formula from the page's permanent id (no AI, no network, not real geography), so renaming never changes it. Deep sea and coral in the dark theme, sand and brick red in the light one; new lettering, map cards on the start, overview and type pages, floating panels and toolbar. Same controls as before. Uploaded pictures will take the map's place (#24). Design: `docs/superpowers/specs/2026-12-22-chart-redesign-design.md`.
 - ADR-0001 to ADR-0014 accepted after owner approval of D1–D19 (#4).
 - D5 changed by owner: hybrid visual + Markdown editor (ADR-0015, supersedes ADR-0009's editor choice). Owner answers recorded: single user, Windows primary, no early import of existing settings, private/unlicensed.
 
