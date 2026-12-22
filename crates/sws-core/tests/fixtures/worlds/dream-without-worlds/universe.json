@@ -1,0 +1,78 @@
+{
+"format": "sws-universe",
+"format_version": 1,
+"universe": {"calendar_year_days":"1","created_at":"2026-12-22T00:00:00Z","id":"01900000-0006-7000-8000-000000000001","name":"What the Sleeper Keeps"},
+"canon_statuses": [
+{"key": "canon", "label": "Canon", "counts_as_fact": true, "builtin": true} ,
+{"key": "disputed", "label": "Disputed", "counts_as_fact": false, "builtin": true} ,
+{"key": "draft", "label": "Draft", "counts_as_fact": false, "builtin": true} ,
+{"key": "non_canon", "label": "Non-canon", "counts_as_fact": false, "builtin": true} ,
+{"key": "proposed", "label": "Proposed", "counts_as_fact": false, "builtin": true} ,
+{"key": "superseded", "label": "Superseded", "counts_as_fact": false, "builtin": true}
+],
+"timelines": [
+{"id": "canon", "name": "Canon", "kind": "canon", "parent_id": null, "diverges_at": null}
+],
+"types": [
+{"id": "01900000-0006-7000-8000-000000000002", "key": "feeling", "name": "Feeling", "parent_type_id": null, "schema_json": {"fields":[{"id":"01900000-0006-7000-8000-000000000003","key":"colour","label":"Colour","kind":"text","required":false,"indexed":false,"min":null,"max":null,"pattern":null,"options":[],"target_type":null},{"id":"01900000-0006-7000-8000-000000000004","key":"weight","label":"Weight","kind":"number","required":false,"indexed":false,"min":null,"max":null,"pattern":null,"options":[],"target_type":null}]}, "schema_version": 2, "builtin": false} ,
+{"id": "01900000-0006-7000-8000-000000000005", "key": "dreamer", "name": "Dreamer", "parent_type_id": null, "schema_json": {"fields":[{"id":"01900000-0006-7000-8000-000000000006","key":"awake","label":"Awake","kind":"boolean","required":false,"indexed":false,"min":null,"max":null,"pattern":null,"options":[],"target_type":null}]}, "schema_version": 2, "builtin": false} ,
+{"id": "01900000-0006-7000-8000-000000000007", "key": "door", "name": "Door", "parent_type_id": null, "schema_json": {"fields":[{"id":"01900000-0006-7000-8000-000000000008","key":"opens_onto","label":"Opens onto","kind":"reference","required":false,"indexed":false,"min":null,"max":null,"pattern":null,"options":[],"target_type":null},{"id":"01900000-0006-7000-8000-000000000009","key":"knocks","label":"Knocks","kind":"number","required":false,"indexed":false,"min":0,"max":3,"pattern":null,"options":[],"target_type":null}]}, "schema_version": 2, "builtin": false} ,
+{"id": "01900000-0006-7000-8000-00000000000a", "key": "rule", "name": "Rule", "parent_type_id": null, "schema_json": {"fields":[]}, "schema_version": 1, "builtin": false}
+],
+"relationship_types": [
+{"id": "01900000-0006-7000-8000-00000000000b", "key": "becomes", "forward_label": "becomes", "inverse_label": "was", "directed": true, "acyclic": false, "source_must_exist": false, "target_must_exist": false, "allowed_source_types": [], "allowed_target_types": [], "metadata_schema_json": {}} ,
+{"id": "01900000-0006-7000-8000-00000000000c", "key": "dreams", "forward_label": "dreams", "inverse_label": "is dreamt by", "directed": true, "acyclic": false, "source_must_exist": false, "target_must_exist": false, "allowed_source_types": [], "allowed_target_types": [], "metadata_schema_json": {}}
+],
+"entities": [
+{"id": "01900000-0006-7000-8000-00000000000d", "type_id": "01900000-0006-7000-8000-000000000002", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-00000000000e", "type_id": "01900000-0006-7000-8000-000000000002", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-00000000000f", "type_id": "01900000-0006-7000-8000-000000000002", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-000000000010", "type_id": "01900000-0006-7000-8000-000000000005", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-000000000011", "type_id": "01900000-0006-7000-8000-000000000005", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-000000000012", "type_id": "01900000-0006-7000-8000-000000000007", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-000000000013", "type_id": "01900000-0006-7000-8000-000000000007", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01900000-0006-7000-8000-000000000014", "type_id": "01900000-0006-7000-8000-00000000000a", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null}
+],
+"entity_versions": [
+{"vid": 1, "entity_id": "01900000-0006-7000-8000-00000000000d", "timeline_id": "canon", "name": "The Blue One", "summary": "", "body_md": "It is not sad. It is where sad is kept.", "attributes": {"colour":"blue, but heavier","weight":-3.5}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 2, "entity_id": "01900000-0006-7000-8000-00000000000e", "timeline_id": "canon", "name": "Almost", "summary": "", "body_md": "", "attributes": {"colour":"","weight":0}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 3, "entity_id": "01900000-0006-7000-8000-00000000000f", "timeline_id": "canon", "name": "?", "summary": "Its name is a question mark.", "body_md": "", "attributes": {}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 4, "entity_id": "01900000-0006-7000-8000-000000000010", "timeline_id": "canon", "name": "The Sleeper", "summary": "", "body_md": "Dreams [The Other Sleeper](swu://entity/01900000-0006-7000-8000-000000000011), who dreams [the Sleeper](swu://entity/01900000-0006-7000-8000-000000000010).", "attributes": {"awake":false}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 5, "entity_id": "01900000-0006-7000-8000-000000000011", "timeline_id": "canon", "name": "The Other Sleeper", "summary": "", "body_md": "", "attributes": {"awake":false}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 6, "entity_id": "01900000-0006-7000-8000-000000000012", "timeline_id": "canon", "name": "The Door That Is Also You 🚪", "summary": "", "body_md": "Opens onto [itself](swu://entity/01900000-0006-7000-8000-000000000012).", "attributes": {"opens_onto":"01900000-0006-7000-8000-000000000012","knocks":3}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 7, "entity_id": "01900000-0006-7000-8000-000000000013", "timeline_id": "canon", "name": "The Door Behind It", "summary": "", "body_md": "", "attributes": {"opens_onto":"01900000-0006-7000-8000-00000000000d","knocks":0}, "schema_version": 2, "canon_status": "canon", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"} ,
+{"vid": 8, "entity_id": "01900000-0006-7000-8000-000000000014", "timeline_id": "canon", "name": "Nothing here is anywhere", "summary": "", "body_md": "There is no north. There is no before.\n\n---\n\nThere is only [Almost](swu://entity/01900000-0006-7000-8000-00000000000e).", "attributes": {}, "schema_version": 1, "canon_status": "proposed", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T00:00:00.000Z"}
+],
+"entity_aliases": [
+],
+"tags": [
+],
+"entity_tags": [
+],
+"relationships": [
+{"vid": 1, "lineage_id": "01900000-0006-7000-8000-000000000015", "timeline_id": "canon", "type_id": "01900000-0006-7000-8000-00000000000b", "source_id": "01900000-0006-7000-8000-00000000000d", "target_id": "01900000-0006-7000-8000-00000000000e", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "canon", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false} ,
+{"vid": 2, "lineage_id": "01900000-0006-7000-8000-000000000016", "timeline_id": "canon", "type_id": "01900000-0006-7000-8000-00000000000b", "source_id": "01900000-0006-7000-8000-00000000000e", "target_id": "01900000-0006-7000-8000-00000000000f", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "canon", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false} ,
+{"vid": 3, "lineage_id": "01900000-0006-7000-8000-000000000017", "timeline_id": "canon", "type_id": "01900000-0006-7000-8000-00000000000b", "source_id": "01900000-0006-7000-8000-00000000000f", "target_id": "01900000-0006-7000-8000-00000000000d", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "canon", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false} ,
+{"vid": 4, "lineage_id": "01900000-0006-7000-8000-000000000018", "timeline_id": "canon", "type_id": "01900000-0006-7000-8000-00000000000c", "source_id": "01900000-0006-7000-8000-000000000010", "target_id": "01900000-0006-7000-8000-000000000011", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "canon", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false} ,
+{"vid": 5, "lineage_id": "01900000-0006-7000-8000-000000000019", "timeline_id": "canon", "type_id": "01900000-0006-7000-8000-00000000000c", "source_id": "01900000-0006-7000-8000-000000000011", "target_id": "01900000-0006-7000-8000-000000000010", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "canon", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false} ,
+{"vid": 6, "lineage_id": "01900000-0006-7000-8000-00000000001a", "timeline_id": "canon", "type_id": "01900000-0006-7000-8000-00000000000c", "source_id": "01900000-0006-7000-8000-000000000010", "target_id": "01900000-0006-7000-8000-000000000010", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "disputed", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": false}
+],
+"assertions": [
+{"vid": 1, "lineage_id": "01900000-0006-7000-8000-00000000001b", "timeline_id": "canon", "entity_id": "01900000-0006-7000-8000-00000000000d", "field_key": "colour", "value": "none", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "canon_status": "canon", "perspective_id": "01900000-0006-7000-8000-000000000010", "source_ref": null, "tombstone": false} ,
+{"vid": 2, "lineage_id": "01900000-0006-7000-8000-00000000001c", "timeline_id": "canon", "entity_id": "01900000-0006-7000-8000-000000000012", "field_key": "knocks", "value": 3, "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "canon_status": "canon", "perspective_id": null, "source_ref": null, "tombstone": false}
+],
+"references": [
+{"source_kind": "entity_version", "source_id": "4", "target_id": "01900000-0006-7000-8000-000000000010", "kind": "body_link", "field_key": ""} ,
+{"source_kind": "entity_version", "source_id": "4", "target_id": "01900000-0006-7000-8000-000000000011", "kind": "body_link", "field_key": ""} ,
+{"source_kind": "entity_version", "source_id": "6", "target_id": "01900000-0006-7000-8000-000000000012", "kind": "body_link", "field_key": ""} ,
+{"source_kind": "entity_version", "source_id": "6", "target_id": "01900000-0006-7000-8000-000000000012", "kind": "field", "field_key": "opens_onto"} ,
+{"source_kind": "entity_version", "source_id": "7", "target_id": "01900000-0006-7000-8000-00000000000d", "kind": "field", "field_key": "opens_onto"} ,
+{"source_kind": "entity_version", "source_id": "8", "target_id": "01900000-0006-7000-8000-00000000000e", "kind": "body_link", "field_key": ""}
+],
+"validation_issues": [
+],
+"assets": [
+],
+"pictures": [
+]
+}
