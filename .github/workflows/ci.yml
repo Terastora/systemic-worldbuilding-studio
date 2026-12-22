@@ -58,6 +58,24 @@ jobs:
         with:
           arguments: --all-features --locked
 
+  speed:
+    name: Speed with a large universe (${{ matrix.os }})
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure, and fail when a limit is passed
+        run: cargo bench -p sws-core --bench scale -- --out "${{ github.workspace }}/speed.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: speed-${{ matrix.os }}
+          path: speed.json
+
   app:
     name: App build and installers (${{ matrix.os }})
     strategy:

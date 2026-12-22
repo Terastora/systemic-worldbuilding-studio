@@ -20,7 +20,7 @@ The old "Filter by name" box moves to the sidebar, which is what it filters.
 - Field values are compared after the other filters: text and dates by what they contain, the rest exactly. Capitals don't matter there, accents do.
 
 ## Speed
-Benchmark in `crates/sws-core/tests/search.rs` (run by hand in a release build): 10,000 entries with articles of 500 words out of a made-up vocabulary of 40,000, medians of 15 searches on Windows 11, 2026-12-22.
+Measured for #11, before the benchmark moved to `crates/sws-core/benches/scale.rs` (#17, which CI runs): 10,000 entries with articles of 500 words out of a made-up vocabulary of 40,000, medians of 15 searches on Windows 11, 2026-12-22.
 
 | Search | Time |
 |---|---|
