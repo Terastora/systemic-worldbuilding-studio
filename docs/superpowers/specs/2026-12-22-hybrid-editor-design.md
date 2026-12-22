@@ -54,6 +54,9 @@ Mockup: `hybrid-editor-mockup.html`, kept in the session notes folder outside th
 - Supported: paragraphs, headings, bold, italic, strikethrough, inline and fenced code, links, nested bullet, numbered and task lists, quotes, rules, hard breaks and GFM tables.
 - Every byte of the body belongs to exactly one block's source or to a gap between blocks. Reference definitions, which the parser consumes silently, therefore stay in place.
 - A block is supported only if parsing it, writing it and parsing it again gives the same document. Otherwise the whole block is kept as written.
+- What the parser reads but would drop also keeps a block as written: link definitions inside a quote or list, and alerts (`> [!NOTE]`). A table row with more cells than the header is not dropped: the table is shown wider.
+- An edited block is written in the most readable form that reads back the same; harder cases escape more, or write a letter beside a marker as a character reference (`&#x61;`).
+- Footnote marks are plain text in the editor and stay `[^1]` in Markdown.
 - Opening an article, switching modes or pressing Done without editing never changes the body or queues a save.
 - Line endings are kept.
 

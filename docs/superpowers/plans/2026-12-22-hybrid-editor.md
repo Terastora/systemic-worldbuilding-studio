@@ -36,9 +36,9 @@
 - `LinkTarget { id, name, summary, type_name, aliases }`, `Entry.links: Vec<LinkTarget>`.
 - `Universe::find_entries(&self, timeline: &str, text: &str) -> Result<Vec<LinkTarget>, CoreError>`, command `find_entries`.
 
-- [ ] Failing tests: extraction (code ignored, reference style, `?embed=`), backlinks added and removed on save, unknown ids kept in text, first alternate edit copies references, rename (equal, custom, special characters, bold, shortcut, alternates that inherit), inherited body shown with this timeline's name, finder by name, alias, prefix, timeline, archived, punctuation.
-- [ ] Implement; add "find entries" and "link targets by id" to the plan guards.
-- [ ] `cargo test --workspace`, clippy, fmt; commit with regenerated bindings.
+- [x] Failing tests: extraction (code ignored, reference style, `?embed=`), backlinks added and removed on save, unknown ids kept in text, first alternate edit copies references, rename (equal, custom, special characters, bold, shortcut, alternates that inherit), inherited body shown with this timeline's name, finder by name, alias, prefix, timeline, archived, punctuation.
+- [x] Implement; add "find entries" and "link targets by id" to the plan guards.
+- [x] `cargo test --workspace`, clippy, fmt; commit with regenerated bindings.
 
 ### Task 2: Lossless conversion
 
@@ -49,8 +49,8 @@
 - `converter(schema) -> { load(md): Loaded; save(doc, loaded, originals): string }` with `Loaded { doc, src: string[], gaps: string[], eol }`.
 - `entityId(href) -> string | null`, `escapeLabel(name) -> string`.
 
-- [ ] Failing golden tests: each construct is byte-stable untouched, and stable when written fresh; a mixed article with one edited block keeps every other byte; HTML, images, footnotes and definitions stay raw; CRLF; undo; unclosed fence.
-- [ ] Implement; run `npx vitest run markdown`; commit.
+- [x] Failing golden tests: each construct is byte-stable untouched, and stable when written fresh; a mixed article with one edited block keeps every other byte; HTML, images, footnotes and definitions stay raw; CRLF; undo; unclosed fence.
+- [x] Implement; run `npx vitest run markdown`; commit.
 
 ### Task 3: Editor UI
 
@@ -59,11 +59,11 @@
 **Interfaces (consumes):** Task 1's `LinkTarget`, `find_entries`; Task 2's converter.
 **Produces:** `<BodyEditor value editing source links onChange onBlur onOpen />`.
 
-- [ ] Failing tests: links open in read mode by click and Enter; missing targets don't; `[[`, `@`, Ctrl+K insert `swu://` links; Esc keeps the text; Unlink; Markdown toggle both ways without a save; input rule; toolbar; hostile Markdown runs nothing; the name saves on leaving the box; a page loads after waiting saves.
-- [ ] Implement toolbar A; run all UI tests and `tsc`; commit.
+- [x] Failing tests: links open in read mode by click and Enter; missing targets don't; `[[`, `@`, Ctrl+K insert `swu://` links; Esc keeps the text; Unlink; Markdown toggle both ways without a save; input rule; toolbar; hostile Markdown runs nothing; the name saves on leaving the box; a page loads after waiting saves.
+- [x] Implement toolbar A; run all UI tests and `tsc`; commit.
 
 ### Task 4: Prove and ship
 
-- [ ] All CI commands, release build, manual run on a copy of the scratch universe, logged.
-- [ ] Independent review; fix Critical and Important with tests, log minors.
-- [ ] CHANGELOG, KNOWN_ISSUES, manual test log, PR.
+- [x] All CI commands, release build, manual run on a copy of the scratch universe, logged.
+- [x] Independent review; fix Critical and Important with tests, log minors.
+- [x] CHANGELOG, KNOWN_ISSUES, manual test log, PR.

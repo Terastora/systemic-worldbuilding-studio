@@ -119,3 +119,37 @@ Found: the tab strip showed a stray vertical scrollbar (the active tab's -1px ov
 | 11 | M | Oren the Elder: Edit, type a body, click Close universe at once (inside the save delay) | Pass: the database holds the new body |
 | 12 | M | Reopen, Edit, type a body, close the window at once | Pass: the database holds the new body and the app exits within a second (before the five-second fallback) |
 | 13 | M | The archived banner after the wrap fix | **Not re-checked** |
+
+## 2026-12-22: hybrid editor (issue #20), Windows 11 Pro 10.0.26300
+
+**Build N** = release build of `58b44a6`; **build O** = release build of `ac67341` (fix found in N). Same scratch "Vael Demo" universe; the owner's universe was not used. The release app ran with WebView2's local debugging port open (`--remote-debugging-port`, set only for this process), and a script sent it real mouse and key events. The timeline was changed by setting the select's value from the script. Database checks were read-only queries.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | N | Tide Council, Edit, type "The council sat at [[salt" | Pass: the finder lists Saltmarch (Places) under the text |
+| 2 | N | Enter, then type "until \*\*the flood\*\*.", "## Members", "- Led by @ils", Tab, Enter, "Nine houses" | Pass: a blue link, bold, a heading and a two-item list; "Saved". The database holds `[Saltmarch](swu://entity/salt)`, `[Ilse Varn](swu://entity/ilse)` and two `body_link` rows |
+| 3 | N | Markdown, Visual, Done | Pass: Markdown shows the stored text; reading looks the same as editing |
+| 4 | N | Click Saltmarch in the text, then Back | Pass: Saltmarch opens and lists Tide Council under Linked from; Back returns |
+| 5 | N | Rename Saltmarch to "Saltmere", wait, then Tab | Pass: nothing is saved while the cursor is in the box; leaving it saves, and the text of Tide Council now reads "Saltmere" |
+| 6 | N | Select "Ilse Varn" in the text, Ctrl+K, Enter | Pass: the finder opens with the words filled in; they become a link |
+| 7 | N | Table, type and Tab through the cells, `[[tide` in a cell, Tab past the last cell | Pass: the link lands in the cell, a `\|` is kept, a new row is added |
+| 8 | N | Type, then Ctrl+Z; click a link, Unlink, Ctrl+Z | Pass: undone; the panel shows the entry's name with Open and Unlink |
+| 9 | N | Timeline "Ilse never rules": edit Tide Council, Ctrl+click Saltmere | Pass: that timeline gets its own version with its own links, Canon is unchanged, and Saltmere lists Tide Council. The link to Ilse, who doesn't exist there, is grey and dashed |
+| 10 | N | Light theme | Pass |
+| 11 | N | (found) | Text after a table row's last column was not shown, and editing the table would have dropped it. Fixed in `ac67341` with tests |
+| 12 | N | Type a new name and close the window with the cursor still in the box | Pass: the database holds the new name, and links to it follow |
+| 13 | O | Open that entry | Pass: the table from step 11 now shows as "Kept exactly as written" |
+| 14 | O | In Markdown: `<details>raw</details>`, a web link and `[[ils`, Enter; Visual; Done | Pass: the finder works in Markdown; the HTML is shown as text, not run |
+| 15 | O | Click the web link, then the entry link | Pass: the web link does nothing; the entry opens and lists this article under Linked from |
+
+**Build P** = release build of `33c1c13` (review fixes); **build Q** = the table controls before their last fix (uncommitted); **build R** = release build of `2dc7679`. Same setup. The spreadsheet paste was a paste event made by the script, not a copy from Excel.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 16 | P | A two-column table with a row of three cells | Pass: shown as a table with a third column; the stored Markdown is unchanged |
+| 17 | P | In a bullet list, type "[ ] todo and more text" (stopped saving before the fix) | Pass: "Saved", and the database holds the text |
+| 18 | P | Clear the name and Tab | Pass: the last name returns with a note |
+| 19 | Q | Table, pick 3 columns and 2 rows, fill it with Tab and Enter, `@ils` in a cell | Pass: the size grid opens under the button; Enter goes down and adds a row; the link works |
+| 20 | Q | Add column, add row, Remove row, Remove column | Fail: removing the last row put the cursor in the last column, so the wrong column was removed. Fixed in `2dc7679` with a test |
+| 21 | R | Step 20 again | Pass: the column the cursor was in is removed |
+| 22 | R | Paste a spreadsheet table | Pass: a plain table with its top row as header |
