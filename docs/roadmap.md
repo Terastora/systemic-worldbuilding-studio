@@ -16,7 +16,7 @@ Each milestone maps to a GitHub milestone; each work item is a GitHub issue with
 
 1. **Temporal, canon and timeline columns exist from M1** (in the data model, even before their UI in M3). Retrofitting time into every table later would be the most expensive migration in the project.
 2. **The rule expression engine arrives in M2 (calculated fields) and M3 (validation constraints)** instead of with simulation. This de-risks the rule framework early and gives the same engine to simulation in M7.
-3. **Packaging and three-OS CI start in M1**, not M12. This surfaces WebView/installer problems while they are cheap to fix.
+3. **Packaging and three-OS CI start in M1**, not M12. This surfaces WebView/installer problems while they are cheap to fix. macOS left CI on 2026-12-22 by the owner's choice (see D12).
 4. **Content-package format v1 ships with templates (M4)**, because templates are useless if they cannot be shared. M11 extends it to rules and simulation configurations.
 5. **A "Worldbuilding 1.0" release gate (R1) follows M6, and it includes M1–M6.** Maps (M5), templates, specialised tools and language/naming (M4) are part of 1.0, because the brief expects a complete worldbuilding tool after M6. Individual advanced items inside them may be classed Recommended. The simulation milestones cannot start until R1 ships, so they cannot delay the core product.
 6. **Basic import pipeline moves into M6** (Markdown/Obsidian, CSV, JSON with preview/approval). Backup/restore and JSON export stay in M1.
