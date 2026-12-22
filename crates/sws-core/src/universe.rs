@@ -25,21 +25,50 @@ fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
 
 /// A folder name that is valid on Windows, macOS and Linux, derived from a universe name.
 pub(crate) fn folder_name(name: &str) -> Result<String, CoreError> {
+    let folder = without_forbidden(name);
+    if folder.is_empty() || is_reserved(&folder) {
+        return Err(CoreError::InvalidName(name.to_string()));
+    }
+    Ok(folder)
+}
+
+/// The same for any text at all: what `folder_name` refuses gets another name, and a long one is cut.
+pub(crate) fn file_name(text: &str) -> String {
+    let mut name: String = without_forbidden(text).chars().take(80).collect();
+    name.truncate(name.floor_char_boundary(200));
+    name.truncate(name.trim_end_matches(['.', ' ']).len());
+    if name.is_empty() {
+        return "Untitled".into();
+    }
+    if is_reserved(&name) {
+        name.insert(name.find('.').unwrap_or(name.len()), '_');
+    }
+    name
+}
+
+fn without_forbidden(name: &str) -> String {
     let kept: String = name
         .chars()
         .filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c))
         .collect();
-    let folder = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    let folder = folder.trim_end_matches(['.', ' ']).to_string();
-    let stem = folder.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit());
-    if folder.is_empty() || reserved {
-        return Err(CoreError::InvalidName(name.to_string()));
-    }
-    Ok(folder)
+    let name = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    name.trim_end_matches(['.', ' ']).into()
+}
+
+/// Whether Windows keeps the name for a device, whatever follows the first dot.
+fn is_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let port = stem.strip_prefix("COM").or(stem.strip_prefix("LPT"));
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || port.is_some_and(|n| {
+        let mut n = n.chars();
+        n.next()
+            .is_some_and(|d| d.is_ascii_digit() || "¹²³".contains(d))
+            && n.next().is_none()
+    })
 }
 pub(crate) const DB_FILE: &str = "universe.sqlite";
 

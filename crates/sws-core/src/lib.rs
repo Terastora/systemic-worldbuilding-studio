@@ -2,6 +2,7 @@
 
 mod archive;
 mod browse;
+mod copies;
 mod entries;
 mod error;
 mod events;
@@ -22,6 +23,10 @@ mod validate;
 
 pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
+/// For tests/copies.rs, which stops a run at every step.
+#[doc(hidden)]
+pub use copies::copy_entries_watched;
+pub use copies::{CopyReport, SkippedFile, copy_entries};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};

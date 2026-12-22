@@ -105,6 +105,7 @@ fn main() {
     searching(&mut bench, &dir, size);
     looking_up(&mut bench, &dir, size);
     exporting(&mut bench, &dir, &tmp.path().join("exports"));
+    copying(&mut bench, &dir);
 
     let table = bench.table(size);
     println!("{table}");
@@ -364,4 +365,25 @@ fn exporting(bench: &mut Bench, dir: &Path, to: &Path) {
             made.entries as usize
         });
     }
+}
+
+fn copying(bench: &mut Bench, dir: &Path) {
+    // Once: every file is new, and is waited for until it is on the disk.
+    bench.time(
+        "copy the entries to files, the first time",
+        180_000.0,
+        1,
+        || sws_core::copy_entries(dir).unwrap().written as usize,
+    );
+    bench.time(
+        "copy the entries again, nothing changed",
+        15_000.0,
+        3,
+        || {
+            let again = sws_core::copy_entries(dir).unwrap();
+            assert_eq!((again.written, again.removed), (0, 0));
+            again.entries as usize
+        },
+    );
+    std::fs::remove_dir_all(dir.join("Entries")).unwrap(); // these runs made it
 }

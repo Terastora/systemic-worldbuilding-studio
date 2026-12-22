@@ -254,12 +254,12 @@ impl Row {
     }
 }
 
-fn object(text: &str) -> Map<String, Value> {
+pub(crate) fn object(text: &str) -> Map<String, Value> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
 /// What the author typed for one end.
-fn entered<'a>(dates: &'a Map<String, Value>, end: &str) -> &'a str {
+pub(crate) fn entered<'a>(dates: &'a Map<String, Value>, end: &str) -> &'a str {
     let text = dates.get(end).and_then(|d| d.get("entered"));
     text.and_then(Value::as_str).unwrap_or_default()
 }
@@ -570,6 +570,66 @@ impl<'a> Look<'a> {
         Ok(out)
     }
 
+    /// `row` as it reads from the page of `entry`, without what doesn't fit. `fields` and `values` are the entry's.
+    fn line(
+        &self,
+        entry: &str,
+        fields: &[FieldDef],
+        values: &Map<String, Value>,
+        row: Row,
+    ) -> Result<Related, CoreError> {
+        let inverse = row.source != entry;
+        let other = if inverse { &row.source } else { &row.target };
+        let kind = &self.rules[&row.kind].kind;
+        let by_field = kind.wording.by_field.as_ref();
+        let choice = by_field
+            .and_then(|by| fields.iter().find(|f| f.id == by.field))
+            .and_then(|f| values.get(&f.key)?.as_str());
+        let dates = object(&row.dates);
+        let bound = |at: i64, open: i64| (at != open).then_some(at);
+        Ok(Related {
+            kind: row.kind.clone(),
+            inverse,
+            phrase: phrase(kind, inverse, choice, row.to != OPEN_END),
+            other: self.entry(other)?,
+            from: entered(&dates, "from").into(),
+            to: entered(&dates, "to").into(),
+            from_lo: bound(row.from.0, i64::MIN),
+            from_hi: bound(row.from.1, i64::MIN),
+            to_lo: bound(row.to.0, i64::MAX),
+            to_hi: bound(row.to.1, i64::MAX),
+            claimed_by: row
+                .perspective
+                .as_ref()
+                .map(|id| self.entry(id))
+                .transpose()?,
+            own_version: row.timeline == self.timeline,
+            removed: row.tombstone,
+            problems: vec![],
+            id: row.lineage,
+            strength: row.strength,
+            status: row.status,
+            canon_status: row.canon_status,
+            source: row.source_ref.unwrap_or_default(),
+            notes: row.notes,
+            metadata: row.metadata,
+        })
+    }
+
+    /// The order on a page: by the kind's name, the side, the words, the start and the other entry.
+    fn in_order(&self, mut lines: Vec<Related>) -> Vec<Related> {
+        lines.sort_by_cached_key(|r| {
+            (
+                self.rules[&r.kind].kind.name.to_lowercase(),
+                r.kind.clone(),
+                r.inverse,
+                r.phrase.clone(),
+                (r.from_lo, r.other.name.to_lowercase(), r.id.clone()),
+            )
+        });
+        lines
+    }
+
     /// An entry a page names. One that isn't in this timeline goes by the name it has elsewhere.
     fn entry(&self, id: &str) -> Result<RelatedEntry, CoreError> {
         if let Some(life) = self.lives.get(id) {
@@ -598,7 +658,29 @@ impl<'a> Look<'a> {
     }
 }
 
-fn named(name: &str) -> &str {
+/// See `Universe::every_relationship`.
+pub(crate) struct EveryRelationship<'a> {
+    look: Look<'a>,
+    rows: Vec<Row>,
+    /// Which of `rows` each entry is in.
+    of: HashMap<String, Vec<usize>>,
+}
+
+impl EveryRelationship<'_> {
+    /// Those of one entry, as they read from its page, without what doesn't fit.
+    pub(crate) fn of(
+        &self,
+        entry: &str,
+        fields: &[FieldDef],
+        values: &Map<String, Value>,
+    ) -> Result<Vec<Related>, CoreError> {
+        let rows = self.of.get(entry).into_iter().flatten();
+        let lines = rows.map(|i| self.look.line(entry, fields, values, self.rows[*i].clone()));
+        Ok(self.look.in_order(lines.collect::<Result<_, _>>()?))
+    }
+}
+
+pub(crate) fn named(name: &str) -> &str {
     if name.is_empty() { "(no name)" } else { name }
 }
 
@@ -1194,6 +1276,26 @@ impl Universe {
         Ok(pairs)
     }
 
+    /// Every relationship the timeline shows, read at once: for one page after another.
+    pub(crate) fn every_relationship<'a>(
+        &'a self,
+        timeline: &'a str,
+    ) -> Result<EveryRelationship<'a>, CoreError> {
+        let rows = self.rows(
+            &resolved(Fact::Relationship, "1"),
+            named_params! {":tl": timeline},
+        )?;
+        let mut look = Look::new(self, timeline)?;
+        look.prepare(&rows)?;
+        let mut of: HashMap<String, Vec<usize>> = HashMap::new();
+        for (i, row) in rows.iter().enumerate() {
+            for end in BTreeSet::from([&row.source, &row.target]) {
+                of.entry(end.clone()).or_default().push(i);
+            }
+        }
+        Ok(EveryRelationship { look, rows, of })
+    }
+
     /// `rows` as they read from the page of `entry`.
     fn seen_from(
         &self,
@@ -1208,8 +1310,10 @@ impl Universe {
         look.read_limits(&rows)?;
         let mut out = vec![];
         for row in rows {
-            let inverse = row.source != entry;
-            let other = if inverse { &row.source } else { &row.target };
+            let other = match row.source == entry {
+                true => &row.target,
+                false => &row.source,
+            };
             if !look.lives.contains_key(other) {
                 continue; // taken out here, and the entry at the other end is gone as well
             }
@@ -1217,49 +1321,11 @@ impl Universe {
                 true => vec![],
                 false => look.problems(&row)?,
             };
-            let kind = &look.rules[&row.kind].kind;
-            let by_field = kind.wording.by_field.as_ref();
-            let choice = by_field
-                .and_then(|by| fields.iter().find(|f| f.id == by.field))
-                .and_then(|f| page.attributes.get(&f.key)?.as_str());
-            let dates = object(&row.dates);
-            let bound = |at: i64, open: i64| (at != open).then_some(at);
-            let related = Related {
-                kind: row.kind.clone(),
-                inverse,
-                phrase: phrase(kind, inverse, choice, row.to != OPEN_END),
-                other: look.entry(other)?,
-                from: entered(&dates, "from").into(),
-                to: entered(&dates, "to").into(),
-                from_lo: bound(row.from.0, i64::MIN),
-                from_hi: bound(row.from.1, i64::MIN),
-                to_lo: bound(row.to.0, i64::MAX),
-                to_hi: bound(row.to.1, i64::MAX),
-                claimed_by: row
-                    .perspective
-                    .as_ref()
-                    .map(|id| look.entry(id))
-                    .transpose()?,
-                own_version: row.timeline == timeline,
-                removed: row.tombstone,
-                problems,
-                id: row.lineage,
-                strength: row.strength,
-                status: row.status,
-                canon_status: row.canon_status,
-                source: row.source_ref.unwrap_or_default(),
-                notes: row.notes,
-                metadata: row.metadata,
-            };
-            out.push((kind.name.to_lowercase(), related));
+            let mut related = look.line(entry, &fields, &page.attributes, row)?;
+            related.problems = problems;
+            out.push(related);
         }
-        out.sort_by(|(a_kind, a), (b_kind, b)| {
-            let key = |r: &Related| (r.from_lo, r.other.name.to_lowercase(), r.id.clone());
-            (a_kind, &a.kind, a.inverse, &a.phrase)
-                .cmp(&(b_kind, &b.kind, b.inverse, &b.phrase))
-                .then_with(|| key(a).cmp(&key(b)))
-        });
-        Ok(out.into_iter().map(|(_, related)| related).collect())
+        Ok(look.in_order(out))
     }
 
     fn shown_entry(&self, timeline: &str, id: &str) -> Result<Page, CoreError> {
