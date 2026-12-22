@@ -1,0 +1,812 @@
+//! Custom entity types (#8): fields stored as data in `entity_type.schema_json`, inheritance along
+//! `parent_type_id`, validation of attributes, and previewed migrations that rename or remove field keys
+//! everywhere they are used. Design: docs/superpowers/specs/2026-12-22-entity-types-design.md.
+
+use std::collections::{HashMap, HashSet};
+
+use regex::Regex;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
+
+use crate::{CoreError, Universe};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FieldKind {
+    Text,
+    RichText,
+    Number,
+    Boolean,
+    Date,
+    Enum,
+    Reference,
+    ReferenceList,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EnumOption {
+    pub key: String,
+    pub label: String,
+}
+
+/// One field of a type. `id` is permanent (it is how a key rename is told apart from remove + add);
+/// `key` names the value in `attributes`; `label` is display only. `min`/`max` mean length for text,
+/// value for numbers and item count for reference lists.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FieldDef {
+    pub id: String,
+    pub key: String,
+    pub label: String,
+    pub kind: FieldKind,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub indexed: bool,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub pattern: Option<String>,
+    #[serde(default)]
+    pub options: Vec<EnumOption>,
+    /// A reference's allowed type (that type or its descendants); `None` allows any entry.
+    #[serde(default)]
+    pub target_type: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct InheritedField {
+    pub from_type_id: String,
+    pub from_type_name: String,
+    pub field: FieldDef,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TypeInfo {
+    pub id: String,
+    pub key: String,
+    pub name: String,
+    pub parent_type_id: Option<String>,
+    #[ts(type = "number")] // small counter; JSON carries it as a plain number
+    pub schema_version: i64,
+    /// The type's own fields, in order.
+    pub fields: Vec<FieldDef>,
+    /// Ancestors' fields, root first.
+    pub inherited: Vec<InheritedField>,
+    /// Entries of this type (not counting child types), archived ones included.
+    pub entry_count: u32,
+    pub child_count: u32,
+}
+
+/// One line of a change preview.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ChangeOp {
+    pub description: String,
+    /// Entry versions (all timelines, this type and its child types) whose stored values change.
+    pub entries_affected: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FieldError {
+    pub key: String,
+    pub message: String,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Schema {
+    #[serde(default)]
+    fields: Vec<FieldDef>,
+}
+
+/// Keys reach SQL (JSON paths, index names), so they are held to this shape before any use.
+fn key_ok(key: &str) -> bool {
+    let mut c = key.chars();
+    c.next().is_some_and(|f| f.is_ascii_lowercase())
+        && key.len() <= 63
+        && c.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+}
+
+fn slug(name: &str) -> String {
+    let mut s: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    s = s
+        .split('_')
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    if !s.starts_with(|c: char| c.is_ascii_lowercase()) {
+        s = format!("type_{s}");
+    }
+    s.truncate(50);
+    s.trim_end_matches('_').to_string()
+}
+
+fn bad(msg: impl Into<String>) -> CoreError {
+    CoreError::InvalidType(msg.into())
+}
+
+/// The placeholder calendar (until M3): "year N" or "year N day D", D from 1 to `year_days`.
+pub fn plain_count_ticks(text: &str, year_days: u32) -> Option<i64> {
+    let lower = text.trim().to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let (year, day) = match words.as_slice() {
+        ["year", y] => (y.parse::<i64>().ok()?, 1),
+        ["year", y, "day", d] => (y.parse::<i64>().ok()?, d.parse::<i64>().ok()?),
+        _ => return None,
+    };
+    if day < 1 || day > i64::from(year_days) {
+        return None;
+    }
+    year.checked_mul(i64::from(year_days))?.checked_add(day - 1)
+}
+
+/// Creates an index for every key some type marks searchable and drops the rest.
+pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError> {
+    let mut wanted = HashSet::new();
+    let mut stmt = conn.prepare("SELECT schema_json FROM entity_type")?;
+    for json in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        let schema: Schema = serde_json::from_str(&json?).unwrap_or_default();
+        wanted.extend(
+            schema
+                .fields
+                .into_iter()
+                .filter(|f| f.indexed && key_ok(&f.key))
+                .map(|f| f.key),
+        );
+    }
+    let existing: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'attr\\_%' ESCAPE '\\'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for name in &existing {
+        if !wanted.contains(&name["attr_".len()..]) {
+            conn.execute(&format!("DROP INDEX \"{name}\""), [])?;
+        }
+    }
+    for key in wanted {
+        conn.execute(
+            &format!("CREATE INDEX IF NOT EXISTS \"attr_{key}\" ON entity_version(json_extract(attributes, '$.{key}'))"),
+            [],
+        )?;
+    }
+    Ok(())
+}
+
+/// Days per year for the placeholder calendar: checked before a universe is created with it.
+pub fn check_year_days(days: u32) -> Result<(), CoreError> {
+    if days == 0 || days > 100_000 {
+        return Err(bad("days per year must be between 1 and 100000"));
+    }
+    Ok(())
+}
+
+const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)";
+
+impl Universe {
+    pub fn create_type(&self, name: &str, parent: Option<&str>) -> Result<TypeInfo, CoreError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(bad("a type needs a name"));
+        }
+        if let Some(p) = parent {
+            self.type_row(p)?;
+        }
+        let base = slug(name);
+        let mut key = base.clone();
+        for n in 2.. {
+            let taken: bool = self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM entity_type WHERE key = ?1)",
+                [&key],
+                |r| r.get(0),
+            )?;
+            if !taken {
+                break;
+            }
+            key = format!("{base}_{n}");
+        }
+        let id = uuid::Uuid::now_v7().to_string();
+        self.conn.execute(
+            "INSERT INTO entity_type(id, key, name, parent_type_id) VALUES (?1, ?2, ?3, ?4)",
+            params![id, key, name, parent],
+        )?;
+        self.type_info(&id)
+    }
+
+    pub fn type_info(&self, id: &str) -> Result<TypeInfo, CoreError> {
+        let (key, name, parent, version, schema) = self.type_row(id)?;
+        let mut inherited = Vec::new();
+        let mut next = parent.clone();
+        let mut seen = HashSet::from([id.to_string()]);
+        while let Some(pid) = next {
+            if !seen.insert(pid.clone()) {
+                break; // a cycle cannot be created through this API; stop rather than loop
+            }
+            let (_, pname, pparent, _, pschema) = self.type_row(&pid)?;
+            let mut own: Vec<InheritedField> = pschema
+                .fields
+                .into_iter()
+                .map(|field| InheritedField {
+                    from_type_id: pid.clone(),
+                    from_type_name: pname.clone(),
+                    field,
+                })
+                .collect();
+            own.extend(inherited);
+            inherited = own;
+            next = pparent;
+        }
+        let count = |sql: &str| -> Result<u32, CoreError> {
+            Ok(self.conn.query_row(sql, [id], |r| r.get(0))?)
+        };
+        Ok(TypeInfo {
+            id: id.to_string(),
+            key,
+            name,
+            parent_type_id: parent,
+            schema_version: version,
+            fields: schema.fields,
+            inherited,
+            entry_count: count("SELECT count(*) FROM entity WHERE type_id = ?1")?,
+            child_count: count("SELECT count(*) FROM entity_type WHERE parent_type_id = ?1")?,
+        })
+    }
+
+    pub fn rename_type(&self, id: &str, name: &str) -> Result<(), CoreError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(bad("a type needs a name"));
+        }
+        self.type_row(id)?;
+        self.conn.execute(
+            "UPDATE entity_type SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        Ok(())
+    }
+
+    /// Only while the type has no entries: their stored values were checked against the old chain.
+    pub fn set_type_parent(&self, id: &str, parent: Option<&str>) -> Result<(), CoreError> {
+        self.type_info(id)?;
+        if let Some(p) = parent {
+            if self.subtree(id)?.contains(p) {
+                return Err(bad(
+                    "a type can't inherit from itself or its own child types",
+                ));
+            }
+            let parent_info = self.type_info(p)?;
+            let mut above: HashSet<String> = parent_info
+                .inherited
+                .iter()
+                .map(|f| f.field.key.clone())
+                .collect();
+            above.extend(parent_info.fields.iter().map(|f| f.key.clone()));
+            if let Some(k) = self
+                .subtree_keys(id)?
+                .into_iter()
+                .find(|k| above.contains(k))
+            {
+                return Err(bad(format!(
+                    "the field key '{k}' already exists in {}",
+                    parent_info.name
+                )));
+            }
+        }
+        let subtree_entries: u32 = self.conn.query_row(
+            &format!("{SUBTREE} SELECT count(*) FROM entity WHERE type_id IN sub"),
+            [id],
+            |r| r.get(0),
+        )?;
+        if subtree_entries > 0 {
+            return Err(bad(
+                "the parent can only change while the type and its child types have no entries",
+            ));
+        }
+        self.conn.execute(
+            "UPDATE entity_type SET parent_type_id = ?2 WHERE id = ?1",
+            params![id, parent],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_type(&self, id: &str) -> Result<(), CoreError> {
+        let info = self.type_info(id)?;
+        if info.child_count > 0 {
+            return Err(bad(format!(
+                "{} has child types; delete or move them first",
+                info.name
+            )));
+        }
+        if info.entry_count > 0 {
+            return Err(bad(format!("{} still has entries", info.name)));
+        }
+        self.conn
+            .execute("DELETE FROM entity_type WHERE id = ?1", [id])?;
+        sync_indexes(&self.conn)?;
+        Ok(())
+    }
+
+    /// What applying `fields` as the type's own fields would do. Changes nothing.
+    pub fn preview_type_change(
+        &self,
+        id: &str,
+        fields: &[FieldDef],
+        base_version: i64,
+    ) -> Result<Vec<ChangeOp>, CoreError> {
+        let info = self.check_change(id, fields, base_version)?;
+        let old: HashMap<&str, &FieldDef> =
+            info.fields.iter().map(|f| (f.id.as_str(), f)).collect();
+        let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
+        let mut ops = Vec::new();
+        for f in fields {
+            match old.get(f.id.as_str()) {
+                None => ops.push(ChangeOp {
+                    description: format!("Add field '{}' ({})", f.label, f.key),
+                    entries_affected: 0,
+                }),
+                Some(o) if o.key != f.key => ops.push(ChangeOp {
+                    description: format!("Rename key '{}' to '{}'", o.key, f.key),
+                    entries_affected: self.holding(id, &o.key)?,
+                }),
+                Some(o) if *o != f => ops.push(ChangeOp {
+                    description: format!("Change settings of '{}'", f.label),
+                    entries_affected: 0,
+                }),
+                _ => {}
+            }
+        }
+        for o in &info.fields {
+            if !new_ids.contains(o.id.as_str()) {
+                ops.push(ChangeOp {
+                    description: format!(
+                        "Remove field '{}' ({}) and delete its values",
+                        o.label, o.key
+                    ),
+                    entries_affected: self.holding(id, &o.key)?,
+                });
+            }
+        }
+        let order_changed = {
+            let kept_old: Vec<&str> = info
+                .fields
+                .iter()
+                .map(|f| f.id.as_str())
+                .filter(|i| new_ids.contains(i))
+                .collect();
+            let kept_new: Vec<&str> = fields
+                .iter()
+                .map(|f| f.id.as_str())
+                .filter(|i| old.contains_key(i))
+                .collect();
+            kept_old != kept_new
+        };
+        if order_changed {
+            ops.push(ChangeOp {
+                description: "Reorder fields".into(),
+                entries_affected: 0,
+            });
+        }
+        Ok(ops)
+    }
+
+    /// Applies `fields` as the type's own fields in one transaction, after a backup. Key renames and
+    /// removals reach every version of this type and its child types in every timeline, their assertions,
+    /// their field references and the searchable indexes.
+    pub fn apply_type_change(
+        &mut self,
+        id: &str,
+        fields: &[FieldDef],
+        base_version: i64,
+    ) -> Result<TypeInfo, CoreError> {
+        let info = self.check_change(id, fields, base_version)?;
+        let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
+        let renames: Vec<(String, String)> = info
+            .fields
+            .iter()
+            .filter_map(|o| {
+                fields
+                    .iter()
+                    .find(|f| f.id == o.id && f.key != o.key)
+                    .map(|f| (o.key.clone(), f.key.clone()))
+            })
+            .collect();
+        let removals: Vec<String> = info
+            .fields
+            .iter()
+            .filter(|o| !new_ids.contains(o.id.as_str()))
+            .map(|o| o.key.clone())
+            .collect();
+        if !renames.is_empty() || !removals.is_empty() {
+            let version: u32 = self
+                .conn
+                .query_row(
+                    "SELECT value FROM universe_meta WHERE key = 'schema_version'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )?
+                .parse()
+                .map_err(|_| CoreError::Db("unreadable schema version".into()))?;
+            crate::migrate::backup_named(
+                std::path::Path::new(&self.info().path),
+                &self.conn,
+                "pre-type-change",
+                version,
+            )?;
+        }
+        let tx = self.conn.transaction()?;
+        let versions = format!(
+            "{SUBTREE} SELECT vid FROM entity_version WHERE entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
+        );
+        let entities = format!("{SUBTREE} SELECT id FROM entity WHERE type_id IN sub");
+        // Removals first: a rename may take a key that this same change frees.
+        for key in &removals {
+            tx.execute(
+                &format!(
+                    "UPDATE entity_version SET attributes = json_remove(attributes, '$.{key}')
+                     WHERE json_type(attributes, '$.{key}') IS NOT NULL AND vid IN ({versions})"
+                ),
+                [id],
+            )?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM assertion WHERE field_key = ?2 AND entity_id IN ({entities})"
+                ),
+                params![id, key],
+            )?;
+            tx.execute(
+                &format!(
+                    "DELETE FROM reference WHERE kind = 'field' AND field_key = ?2 AND source_kind = 'entity_version'
+                     AND CAST(source_id AS INTEGER) IN ({versions})"
+                ),
+                params![id, key],
+            )?;
+        }
+        // Two steps through a temporary key so a swap (a→b, b→a) cannot clobber values.
+        let staged: Vec<(String, String, String)> = renames
+            .iter()
+            .enumerate()
+            .map(|(i, (o, n))| (o.clone(), format!("__sws_rename_{i}"), n.clone()))
+            .collect();
+        for step in [0, 1] {
+            for (old, tmp, new) in &staged {
+                let (from, to) = if step == 0 { (old, tmp) } else { (tmp, new) };
+                tx.execute(
+                    &format!(
+                        "UPDATE entity_version SET attributes = json_remove(json_set(attributes, '$.{to}', json_extract(attributes, '$.{from}')), '$.{from}')
+                         WHERE json_type(attributes, '$.{from}') IS NOT NULL AND vid IN ({versions})"
+                    ),
+                    [id],
+                )?;
+                tx.execute(&format!("UPDATE assertion SET field_key = ?2 WHERE field_key = ?3 AND entity_id IN ({entities})"), params![id, to, from])?;
+                tx.execute(
+                    &format!(
+                        "UPDATE reference SET field_key = ?2 WHERE kind = 'field' AND field_key = ?3 AND source_kind = 'entity_version'
+                         AND CAST(source_id AS INTEGER) IN ({versions})"
+                    ),
+                    params![id, to, from],
+                )?;
+            }
+        }
+        let schema = serde_json::to_string(&Schema {
+            fields: fields.to_vec(),
+        })
+        .map_err(|e| CoreError::Db(e.to_string()))?;
+        tx.execute(
+            "UPDATE entity_type SET schema_json = ?2, schema_version = schema_version + 1 WHERE id = ?1",
+            params![id, schema],
+        )?;
+        sync_indexes(&tx)?;
+        tx.commit()?;
+        self.type_info(id)
+    }
+
+    /// Checks attributes against the type's effective fields (ancestors' and its own). Unknown keys are
+    /// ignored. Used when entries are written (#9).
+    pub fn validate_attributes(
+        &self,
+        type_id: &str,
+        attrs: &Value,
+    ) -> Result<Vec<FieldError>, CoreError> {
+        let info = self.type_info(type_id)?;
+        let mut errors = Vec::new();
+        let fields = info
+            .inherited
+            .iter()
+            .map(|f| &f.field)
+            .chain(info.fields.iter());
+        for f in fields {
+            let v = attrs.get(&f.key).filter(|v| !v.is_null());
+            let empty = match v {
+                None => true,
+                Some(Value::String(s)) => s.is_empty(),
+                Some(Value::Array(a)) => a.is_empty(),
+                _ => false,
+            };
+            let mut err = |m: String| {
+                errors.push(FieldError {
+                    key: f.key.clone(),
+                    message: m,
+                })
+            };
+            if empty {
+                if f.required {
+                    err(format!("{} is required", f.label));
+                }
+                continue;
+            }
+            if let Some(m) = self.value_problem(f, v.unwrap())? {
+                err(m);
+            }
+        }
+        Ok(errors)
+    }
+
+    pub fn calendar_year_days(&self) -> Result<u32, CoreError> {
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM universe_meta WHERE key = 'calendar_year_days'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v.and_then(|s| s.parse().ok()).unwrap_or(365))
+    }
+
+    pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
+        check_year_days(days)?;
+        self.conn.execute(
+            "INSERT INTO universe_meta(key, value) VALUES ('calendar_year_days', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [days.to_string()],
+        )?;
+        Ok(())
+    }
+
+    fn type_row(
+        &self,
+        id: &str,
+    ) -> Result<(String, String, Option<String>, i64, Schema), CoreError> {
+        let row: Option<(String, String, Option<String>, i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT key, name, parent_type_id, schema_version, schema_json FROM entity_type WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        let (key, name, parent, version, json) =
+            row.ok_or_else(|| CoreError::NotFound(format!("type {id}")))?;
+        let schema: Schema = serde_json::from_str(&json)
+            .map_err(|e| CoreError::Db(format!("type {name} has a damaged schema: {e}")))?;
+        // Stored keys reach SQL in migrations, so a hand-edited or imported schema is checked here.
+        if let Some(f) = schema.fields.iter().find(|f| !key_ok(&f.key)) {
+            return Err(CoreError::Db(format!(
+                "type {name} has a damaged schema: the key '{}' isn't valid",
+                f.key
+            )));
+        }
+        Ok((key, name, parent, version, schema))
+    }
+
+    fn subtree(&self, id: &str) -> Result<HashSet<String>, CoreError> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!("{SUBTREE} SELECT id FROM sub"))?;
+        let ids = stmt
+            .query_map([id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(ids)
+    }
+
+    /// Own field keys of every type in the subtree (the type itself included).
+    fn subtree_keys(&self, id: &str) -> Result<Vec<String>, CoreError> {
+        let mut keys = Vec::new();
+        for t in self.subtree(id)? {
+            keys.extend(self.type_row(&t)?.4.fields.into_iter().map(|f| f.key));
+        }
+        Ok(keys)
+    }
+
+    /// Entry versions of the type's subtree that hold a value for `key`.
+    fn holding(&self, id: &str, key: &str) -> Result<u32, CoreError> {
+        Ok(self.conn.query_row(
+            &format!(
+                "{SUBTREE} SELECT count(*) FROM entity_version WHERE json_type(attributes, '$.{key}') IS NOT NULL
+                 AND entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
+            ),
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
+    fn check_change(
+        &self,
+        id: &str,
+        fields: &[FieldDef],
+        base_version: i64,
+    ) -> Result<TypeInfo, CoreError> {
+        let info = self.type_info(id)?;
+        if info.schema_version != base_version {
+            return Err(CoreError::Stale(format!(
+                "{} changed since you opened it; reload it and redo your edits",
+                info.name
+            )));
+        }
+        let mut keys: HashSet<String> =
+            info.inherited.iter().map(|f| f.field.key.clone()).collect();
+        let below: HashSet<String> = self
+            .subtree(id)?
+            .into_iter()
+            .filter(|t| t != id)
+            .map(|t| self.subtree_keys(&t))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        let mut ids = HashSet::new();
+        for f in fields {
+            if !key_ok(&f.key) {
+                return Err(bad(format!(
+                    "'{}' isn't a valid key: use lowercase letters, digits and _, starting with a letter",
+                    f.key
+                )));
+            }
+            if !keys.insert(f.key.clone()) || below.contains(&f.key) {
+                return Err(bad(format!(
+                    "the field key '{}' is already used in this type's family",
+                    f.key
+                )));
+            }
+            if f.id.is_empty() || !ids.insert(f.id.as_str()) {
+                return Err(bad("every field needs its own id"));
+            }
+            if f.label.trim().is_empty() {
+                return Err(bad(format!("the field '{}' needs a label", f.key)));
+            }
+            if let (Some(lo), Some(hi)) = (f.min, f.max)
+                && lo > hi
+            {
+                return Err(bad(format!("{}: min is greater than max", f.label)));
+            }
+            if let Some(p) = &f.pattern {
+                Regex::new(p)
+                    .map_err(|e| bad(format!("{}: the pattern doesn't work: {e}", f.label)))?;
+            }
+            if f.kind == FieldKind::Enum {
+                let mut seen = HashSet::new();
+                if f.options.is_empty()
+                    || f.options
+                        .iter()
+                        .any(|o| o.key.trim().is_empty() || !seen.insert(o.key.trim()))
+                {
+                    return Err(bad(format!(
+                        "{}: a choice field needs at least one option, each with its own key",
+                        f.label
+                    )));
+                }
+            }
+            if let Some(t) = &f.target_type
+                && self.type_row(t).is_err()
+            {
+                return Err(bad(format!("{}: the target type doesn't exist", f.label)));
+            }
+            if let Some(old) = info.fields.iter().find(|o| o.id == f.id)
+                && old.kind != f.kind
+                && self.holding(id, &old.key)? > 0
+            {
+                return Err(bad(format!(
+                    "{}: the field type can't change while entries have values; add a new field instead",
+                    f.label
+                )));
+            }
+        }
+        Ok(info)
+    }
+
+    fn value_problem(&self, f: &FieldDef, v: &Value) -> Result<Option<String>, CoreError> {
+        let range = |n: f64, what: &str| -> Option<String> {
+            match (f.min, f.max) {
+                (Some(lo), _) if n < lo => {
+                    Some(format!("{}: {what} must be at least {lo}", f.label))
+                }
+                (_, Some(hi)) if n > hi => {
+                    Some(format!("{}: {what} must be at most {hi}", f.label))
+                }
+                _ => None,
+            }
+        };
+        Ok(match (f.kind, v) {
+            (FieldKind::Text | FieldKind::RichText, Value::String(s)) => {
+                range(s.chars().count() as f64, "length").or_else(|| {
+                    let p = f.pattern.as_deref().filter(|_| f.kind == FieldKind::Text)?;
+                    let re = Regex::new(&format!("^(?:{p})$")).ok()?;
+                    (!re.is_match(s)).then(|| format!("{} doesn't match its pattern", f.label))
+                })
+            }
+            (FieldKind::Number, Value::Number(n)) => {
+                range(n.as_f64().unwrap_or(f64::NAN), "the value")
+            }
+            (FieldKind::Boolean, Value::Bool(_)) => None,
+            (FieldKind::Enum, Value::String(s)) => (!f.options.iter().any(|o| &o.key == s))
+                .then(|| format!("{}: '{s}' isn't one of its options", f.label)),
+            (FieldKind::Date, Value::Object(o)) => {
+                let tick = |end: &str| o.get(end).map(|e| e.get("ticks").and_then(Value::as_i64));
+                match (tick("from"), tick("to")) {
+                    (Some(None), _) | (_, Some(None)) => {
+                        Some(format!("{}: a date needs a readable year", f.label))
+                    }
+                    (Some(Some(a)), Some(Some(b))) if a > b => {
+                        Some(format!("{}: the start is after the end", f.label))
+                    }
+                    (None, None) => Some(format!("{}: enter a start or an end", f.label)),
+                    _ => None,
+                }
+            }
+            (FieldKind::Reference, Value::String(id)) => self.reference_problem(f, id)?,
+            (FieldKind::ReferenceList, Value::Array(items)) => {
+                let mut problem = range(items.len() as f64, "the number of entries");
+                for item in items {
+                    if problem.is_some() {
+                        break;
+                    }
+                    problem = match item.as_str() {
+                        Some(id) => self.reference_problem(f, id)?,
+                        None => Some(format!("{}: each item must be an entry", f.label)),
+                    };
+                }
+                problem
+            }
+            _ => Some(format!("{} has the wrong kind of value", f.label)),
+        })
+    }
+
+    fn reference_problem(&self, f: &FieldDef, id: &str) -> Result<Option<String>, CoreError> {
+        let ty: Option<String> = self
+            .conn
+            .query_row("SELECT type_id FROM entity WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(match (ty, &f.target_type) {
+            (None, _) => Some(format!("{}: the linked entry doesn't exist", f.label)),
+            (Some(t), Some(target)) if !self.subtree(target)?.contains(&t) => Some(format!(
+                "{}: the linked entry isn't of the allowed type",
+                f.label
+            )),
+            _ => None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_and_slugs() {
+        assert!(
+            key_ok("title")
+                && key_ok("a1_b")
+                && !key_ok("1a")
+                && !key_ok("Title")
+                && !key_ok("a-b")
+                && !key_ok("")
+        );
+        assert_eq!(slug("Living being"), "living_being");
+        assert_eq!(slug("  Ætherial  Places!! "), "therial_places");
+        assert_eq!(slug("42"), "type_42");
+    }
+}

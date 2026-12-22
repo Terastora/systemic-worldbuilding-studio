@@ -83,10 +83,11 @@ test("create_blank_or_from_a_template", async () => {
   fireEvent.change(screen.getByLabelText(/^Folder/), { target: { value: "F:/Worlds" } });
   fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Ash" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Ash", template: null });
+  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Ash", template: null, yearDays: 365 });
   fireEvent.change(screen.getByLabelText(/^Start from/), { target: { value: "F:/Worlds/Vael" } });
+  fireEvent.change(screen.getByLabelText(/^Days per year/), { target: { value: "400" } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
-  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Ash", template: "F:/Worlds/Vael" });
+  expect(invoke).toHaveBeenCalledWith("create_universe", { parent: "F:/Worlds", name: "Ash", template: "F:/Worlds/Vael", yearDays: 400 });
 });
 
 test("open_and_close_follow_core_events", async () => {

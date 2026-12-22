@@ -540,3 +540,157 @@ button[aria-disabled="true"]:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* Entity types (#8): sidebar "New type", category "Edit type", and the three-column type editor. */
+.side-heading.with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: 0.2rem;
+}
+.side-heading.with-action button {
+  padding: 0.15rem;
+}
+.new-type {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.2rem 0.4rem 0.6rem;
+  padding: 0.6rem;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.new-type .row,
+.type-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.type-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+.type-name {
+  font-family: var(--serif);
+  font-size: 1.8rem;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--fg);
+  padding: 0.1rem 0.3rem;
+  min-width: 12rem;
+}
+.type-name:hover,
+.type-name:focus {
+  border-color: var(--border);
+}
+.type-head .inline {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-size: 13px;
+}
+.type-cols {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 260px;
+  gap: 1.25rem;
+  align-items: start;
+}
+.type-fields,
+.type-inspector,
+.type-preview {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem;
+}
+.type-inspector {
+  padding: 1rem;
+}
+.type-fields .locked {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.5rem;
+  color: var(--muted);
+  font-size: 13px;
+}
+.field-row {
+  display: flex;
+  align-items: center;
+}
+.field-row .tree-item {
+  flex: 1;
+  min-width: 0;
+}
+.field-row .icon {
+  padding: 0.2rem;
+}
+.type-fields .add {
+  margin-top: 0.4rem;
+  width: 100%;
+  justify-content: flex-start;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.options {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 13px;
+  color: var(--muted);
+}
+.option-row {
+  display: flex;
+  gap: 0.3rem;
+}
+.option-row input {
+  flex: 1;
+}
+.checks {
+  display: flex;
+  gap: 1.25rem;
+}
+.form .check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.form .check input {
+  width: auto;
+}
+button.danger:hover {
+  color: var(--error);
+}
+.type-preview .side-heading {
+  margin-left: 0;
+  margin-top: 0.2rem;
+}
+.type-actions {
+  margin-top: 1rem;
+}
+.review {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.review ul {
+  margin: 0.5rem 0;
+  padding-left: 1.2rem;
+}

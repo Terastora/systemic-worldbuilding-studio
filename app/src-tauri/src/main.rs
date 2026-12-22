@@ -7,8 +7,8 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use sws_core::{
-    Category, CoreError, CoreEvent, Entry, EntrySummary, EventSink, Session, TimelineInfo,
-    UniverseInfo, UniverseSummary,
+    Category, ChangeOp, CoreError, CoreEvent, Entry, EntrySummary, EventSink, FieldDef, Session,
+    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -58,9 +58,17 @@ fn create_universe(
     parent: String,
     name: String,
     template: Option<String>,
+    year_days: Option<u32>,
 ) -> Result<UniverseInfo, CoreError> {
     let template = template.as_deref().map(absolute).transpose()?;
-    session(&state).create(absolute(&parent)?, &name, template, &TauriSink(app))
+    // Checked first so a bad value can't leave a half-made universe behind.
+    year_days.map(sws_core::check_year_days).transpose()?;
+    let mut s = session(&state);
+    let info = s.create(absolute(&parent)?, &name, template, &TauriSink(app))?;
+    if let Some(days) = year_days {
+        s.with_current(|u| u.set_calendar_year_days(days))?;
+    }
+    Ok(info)
 }
 
 #[tauri::command(async)]
@@ -126,6 +134,61 @@ fn get_entry(
     session(&state).with_current(|u| u.entry(&timeline, &id))
 }
 
+// Entity types (#8).
+
+#[tauri::command(async)]
+fn create_type(
+    state: State<'_, AppState>,
+    name: String,
+    parent: Option<String>,
+) -> Result<TypeInfo, CoreError> {
+    session(&state).with_current(|u| u.create_type(&name, parent.as_deref()))
+}
+
+#[tauri::command(async)]
+fn get_type(state: State<'_, AppState>, id: String) -> Result<TypeInfo, CoreError> {
+    session(&state).with_current(|u| u.type_info(&id))
+}
+
+#[tauri::command(async)]
+fn rename_type(state: State<'_, AppState>, id: String, name: String) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.rename_type(&id, &name))
+}
+
+#[tauri::command(async)]
+fn set_type_parent(
+    state: State<'_, AppState>,
+    id: String,
+    parent: Option<String>,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.set_type_parent(&id, parent.as_deref()))
+}
+
+#[tauri::command(async)]
+fn delete_type(state: State<'_, AppState>, id: String) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.delete_type(&id))
+}
+
+#[tauri::command(async)]
+fn preview_type_change(
+    state: State<'_, AppState>,
+    id: String,
+    fields: Vec<FieldDef>,
+    base_version: i64,
+) -> Result<Vec<ChangeOp>, CoreError> {
+    session(&state).with_current(|u| u.preview_type_change(&id, &fields, base_version))
+}
+
+#[tauri::command(async)]
+fn apply_type_change(
+    state: State<'_, AppState>,
+    id: String,
+    fields: Vec<FieldDef>,
+    base_version: i64,
+) -> Result<TypeInfo, CoreError> {
+    session(&state).with_current_mut(|u| u.apply_type_change(&id, &fields, base_version))
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -144,7 +207,14 @@ fn main() {
             list_timelines,
             list_categories,
             list_entries,
-            get_entry
+            get_entry,
+            create_type,
+            get_type,
+            rename_type,
+            set_type_parent,
+            delete_type,
+            preview_type_change,
+            apply_type_change
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

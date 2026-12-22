@@ -311,7 +311,9 @@ impl Universe {
             Ok(())
         })();
         self.conn.execute("DETACH DATABASE tpl", [])?;
-        copied
+        copied?;
+        // Searchable fields came with the types; their indexes are built here, not copied.
+        crate::types::sync_indexes(&self.conn)
     }
 }
 
