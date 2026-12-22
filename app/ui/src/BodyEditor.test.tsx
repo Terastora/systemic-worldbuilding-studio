@@ -159,11 +159,94 @@ test("a_line_break_is_not_offered_where_markdown_has_none", async () => {
   expect(bodyEditor().state.doc.child(0).childCount).toBe(1);
   typeBody("plain");
   press("Enter");
-  click("Table");
+  newTable(2, 3);
   type("a");
   press("Enter", { shiftKey: true });
   type("b");
-  expect(await lastBody()).toContain("| ab |  |");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toContain("| ab |  |"), { timeout: 2000 });
+});
+
+function newTable(columns: number, rows: number) {
+  click("Table");
+  click(`${columns} columns, ${rows} rows`);
+}
+
+test("a_table_is_made_at_the_size_picked_and_filled_with_tab_and_enter", async () => {
+  await edit("");
+  newTable(3, 2);
+  type("Year");
+  press("Tab");
+  type("Event");
+  press("Enter"); // down the column
+  type("Flood");
+  press("Enter"); // past the last row: a new one
+  type("Truce");
+  expect(await lastBody()).toBe("| Year | Event |  |\n| --- | --- | --- |\n|  | Flood |  |\n|  | Truce |  |");
+});
+
+test("the_size_grid_works_from_the_keyboard", async () => {
+  await edit("");
+  click("Table");
+  const cell = (name: string) => screen.getByRole("button", { name });
+  expect(document.activeElement).toBe(cell("2 columns, 3 rows"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(cell("3 columns, 2 rows"));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(screen.queryByRole("button", { name: "3 columns, 2 rows" })).toBeNull();
+});
+
+test("rows_and_columns_are_added_and_removed_around_the_cursor", async () => {
+  await edit("Text\n\n| a | b |\n| :-: | --- |\n| 1 | 2 |");
+  expect(screen.queryByRole("group", { name: "Table" })).toBeNull();
+  const inCell = (text: string) => {
+    let at = 0;
+    bodyEditor().state.doc.descendants((n, pos) => void (n.isText && n.text === text && (at = pos)));
+    cursor(at);
+  };
+  const body = async (md: string) => vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe(`Text\n\n${md}`), { timeout: 2000 });
+  inCell("1");
+  click("Add row below");
+  await body("| a | b |\n| :-: | --- |\n| 1 | 2 |\n|  |  |");
+  click("Add column to the left");
+  await body("|  | a | b |\n| --- | :-: | --- |\n|  | 1 | 2 |\n|  |  |  |");
+  click("Remove column");
+  await body("|  | b |\n| --- | --- |\n|  | 2 |\n|  |  |");
+  // The top row is the header in Markdown, so whichever row is on top becomes it.
+  inCell("b");
+  click("Remove row");
+  await body("|  | 2 |\n| --- | --- |\n|  |  |");
+  inCell("2");
+  click("Add row above");
+  await body("|  |  |\n| --- | --- |\n|  | 2 |\n|  |  |");
+  click("Delete table");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md.trim()).toBe("Text"), { timeout: 2000 });
+});
+
+test("removing_the_last_row_keeps_the_cursor_in_its_column", async () => {
+  await edit("");
+  newTable(3, 2);
+  type("Year");
+  press("Tab");
+  type("Ruler");
+  press("Tab");
+  type("Seat");
+  press("Tab");
+  type("412");
+  click("Remove row");
+  click("Remove column");
+  expect(await lastBody()).toBe("| Ruler | Seat |\n| --- | --- |");
+  // The only row or column left: the table goes with it.
+  click("Remove column");
+  click("Remove column");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md.trim()).toBe(""), { timeout: 2000 });
+});
+
+test("a_table_pasted_from_a_spreadsheet_becomes_a_plain_table", async () => {
+  await edit("");
+  const html = '<table><tr><td colspan="2">Year</td><td>Who</td></tr><tr><td rowspan="2">412</td><td><b>Flood</b></td><td><p>Ilse</p><p>Varn</p></td></tr><tr><td>Truce</td></tr></table>';
+  act(() => void bodyEditor().view.pasteHTML(html, new Event("paste") as ClipboardEvent));
+  expect(await lastBody()).toBe("| Year |  | Who |\n| --- | --- | --- |\n| 412 | **Flood** | Ilse Varn |\n|  | Truce |  |");
 });
 
 test("the_toolbar_formats_the_text", async () => {
@@ -175,7 +258,7 @@ test("the_toolbar_formats_the_text", async () => {
   click("List");
   expect(await lastBody()).toBe("> - **word**");
   typeBody("");
-  click("Table");
+  newTable(2, 3);
   await vi.waitFor(() => expect(saved[saved.length - 1].body_md).toContain("| --- | --- |"), { timeout: 2000 });
 });
 

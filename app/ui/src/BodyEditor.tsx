@@ -2,10 +2,10 @@ import { autocompletion, completionKeymap, type CompletionContext } from "@codem
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import type { EditorState as DocState } from "@tiptap/pm/state";
+import { type EditorState as DocState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Quote, Table } from "lucide-react";
+import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
 import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded } from "./markdown";
@@ -125,6 +125,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
         if (e.key === "Escape") setLink(null);
         // A Markdown heading or table cell is a single line.
         if (e.key === "Enter" && (e.shiftKey || e.ctrlKey) && (editor.isActive("heading") || editor.isActive("table"))) return true;
+        if (e.key === "Enter" && nextRow(editor)) return true;
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
           startLink();
           return true;
@@ -165,8 +166,8 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       const from = md.load(value);
       const { state, view } = editor;
       view.dispatch(state.tr.replaceWith(0, state.doc.content.size, from.doc.content).setMeta("addToHistory", false).setMeta("preventUpdate", true));
-      // New text for the page already open (this entry was renamed): the cursor stays about where it was.
-      if (loaded.current) editor.commands.setTextSelection(state.selection.from);
+      // A page opens with the cursor at its start; new text for the one already open (this entry was renamed) leaves it in place.
+      editor.commands.setTextSelection(loaded.current ? state.selection.from : 0);
       loaded.current = { from, originals: editor.state.doc.children.slice(0, from.src.length), text: value };
     } catch {
       onUnreadable();
@@ -271,6 +272,44 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   );
 }
 
+/** The table around the cursor (its depth) and the cursor's row and column in it. */
+function cellAt(editor: Editor) {
+  const { $from } = editor.state.selection;
+  let d = $from.depth;
+  while (d && $from.node(d).type.name !== "table") d--;
+  return d ? { table: $from.before(d), rows: $from.node(d).childCount, columns: $from.node(d + 1).childCount, row: $from.index(d), column: $from.index(d + 1) } : null;
+}
+
+/** Puts the cursor at the end of a cell's text, or of the nearest cell there is. */
+function moveToCell(tr: Transaction, tableAt: number, row: number, column: number) {
+  const table = tr.doc.nodeAt(tableAt);
+  if (table?.type.name !== "table") return true;
+  const r = Math.min(row, table.childCount - 1);
+  const c = Math.min(column, table.child(r).childCount - 1);
+  let at = tableAt + 2;
+  for (let i = 0; i < r; i++) at += table.child(i).nodeSize;
+  for (let i = 0; i < c; i++) at += table.child(r).child(i).nodeSize;
+  tr.setSelection(TextSelection.near(tr.doc.resolve(at + table.child(r).child(c).content.size), -1));
+  return true;
+}
+
+/** Moves to the cell below, as in a spreadsheet, adding a row after the last. */
+function nextRow(editor: Editor): boolean {
+  const cell = cellAt(editor);
+  if (!cell) return false;
+  const chain = editor.chain();
+  if (cell.row === cell.rows - 1) chain.addRowAfter();
+  return chain.command(({ tr }) => moveToCell(tr, cell.table, cell.row + 1, cell.column)).scrollIntoView().run();
+}
+
+/** Removes the row or column at the cursor, which stays in the same place in the table. */
+function removeFromTable(editor: Editor, what: "deleteRow" | "deleteColumn") {
+  const cell = cellAt(editor);
+  if (!cell) return;
+  if ((what === "deleteRow" ? cell.rows : cell.columns) === 1) editor.chain().focus().deleteTable().run();
+  else editor.chain().focus()[what]().command(({ tr }) => moveToCell(tr, cell.table, cell.row, cell.column)).run();
+}
+
 function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   const on = useEditorState({
     editor,
@@ -284,6 +323,13 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
     }),
   });
   const run = () => editor.chain().focus();
+  const [sizing, setSizing] = useState<Rect | null>(null);
+  const row = useRef<HTMLSpanElement>(null);
+  const small = (label: string, text: string, Icon: typeof Bold, act: () => unknown) => (
+    <button type="button" className="ghost" aria-label={label} title={label} onClick={act}>
+      <Icon size={13} aria-hidden="true" /> {text}
+    </button>
+  );
   const tool = (label: string, title: string, active: boolean, Icon: typeof Bold, act: () => unknown) => (
     <button type="button" className="ghost icon" aria-label={label} title={title} aria-pressed={active} onClick={act}>
       <Icon size={16} aria-hidden="true" />
@@ -291,17 +337,88 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   );
   return (
     // Pressing a tool must not take the cursor out of the text.
-    <span className="tools-row" role="group" aria-label="Formatting" onMouseDown={(e) => e.preventDefault()}>
+    <>
+    <span ref={row} className="tools-row" role="group" aria-label="Formatting" onMouseDown={(e) => e.preventDefault()}>
       {tool("Bold", "Bold (Ctrl+B)", on.bold, Bold, () => run().toggleBold().run())}
       {tool("Italic", "Italic (Ctrl+I)", on.italic, Italic, () => run().toggleItalic().run())}
       {tool("Heading", "Heading (or type ## and a space)", on.heading, Heading2, () => run().toggleHeading({ level: 2 }).run())}
       {tool("List", "List (or type - and a space)", on.list, List, () => run().toggleBulletList().run())}
       {tool("Quote", "Quote (or type > and a space)", on.quote, Quote, () => run().toggleBlockquote().run())}
-      {tool("Table", "Table (Tab in the last cell adds a row)", on.table, Table, () => !on.table && run().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run())}
+      {tool("Table", "Table", on.table, Table, () => !on.table && setSizing((s) => (s ? null : row.current!.querySelector("[aria-label=Table]")!.getBoundingClientRect())))}
+      {sizing && (
+        <SizeGrid
+          rect={sizing}
+          onClose={(refocus) => {
+            setSizing(null);
+            if (refocus) editor.commands.focus();
+          }}
+          onPick={(cols, rows) => {
+            setSizing(null);
+            run().insertTable({ rows, cols, withHeaderRow: true }).run();
+          }}
+        />
+      )}
       <button type="button" className="ghost link-tool" title="Link to an entry (Ctrl+K, or type [[ or @)" onClick={onLink}>
         <Link2 size={16} aria-hidden="true" /> Link
       </button>
     </span>
+    {on.table && (
+      <span className="table-row" role="group" aria-label="Table" onMouseDown={(e) => e.preventDefault()}>
+        <span>
+          <small>Row</small>
+          {small("Add row above", "Above", Plus, () => run().addRowBefore().run())}
+          {small("Add row below", "Below", Plus, () => run().addRowAfter().run())}
+          {small("Remove row", "Remove", Trash2, () => removeFromTable(editor, "deleteRow"))}
+        </span>
+        <span>
+          <small>Column</small>
+          {small("Add column to the left", "Left", Plus, () => run().addColumnBefore().run())}
+          {small("Add column to the right", "Right", Plus, () => run().addColumnAfter().run())}
+          {small("Remove column", "Remove", Trash2, () => removeFromTable(editor, "deleteColumn"))}
+        </span>
+        {small("Delete table", "Table", Trash2, () => run().deleteTable().run())}
+      </span>
+    )}
+    </>
+  );
+}
+
+const [COLUMNS, ROWS] = [8, 8];
+
+/** Picks a new table's size by pointing at its last cell, or with the arrow keys. */
+function SizeGrid({ rect, onPick, onClose }: { rect: Rect; onPick: (columns: number, rows: number) => void; onClose: (refocus: boolean) => void }) {
+  const [[columns, rows], setSize] = useState([2, 3]);
+  const at = useRef<HTMLButtonElement>(null);
+  useEffect(() => at.current?.focus(), [columns, rows]);
+  const move = (e: { key: string; preventDefault: () => void }) => {
+    const [dx, dy] = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key] ?? [0, 0];
+    if (!dx && !dy) return;
+    e.preventDefault();
+    setSize(([c, r]) => [Math.min(COLUMNS, Math.max(1, c + dx)), Math.min(ROWS, Math.max(1, r + dy))]);
+  };
+  const size = (c: number, r: number) => `${c} ${c === 1 ? "column" : "columns"}, ${r} ${r === 1 ? "row" : "rows"}`;
+  return (
+    <Popup rect={rect} onClose={() => onClose(true)} className="size-grid">
+      <div role="group" aria-label="Table size" onKeyDown={move} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onClose(false)}>
+        {Array.from({ length: COLUMNS * ROWS }, (_, i) => {
+          const [c, r] = [(i % COLUMNS) + 1, Math.floor(i / COLUMNS) + 1];
+          const last = c === columns && r === rows;
+          return (
+            <button
+              key={i}
+              type="button"
+              ref={last ? at : undefined}
+              tabIndex={last ? 0 : -1}
+              aria-label={size(c, r)}
+              className={c <= columns && r <= rows ? "in" : undefined}
+              onMouseEnter={() => setSize([c, r])}
+              onClick={() => onPick(c, r)}
+            />
+          );
+        })}
+      </div>
+      <p>{size(columns, rows)}</p>
+    </Popup>
   );
 }
 

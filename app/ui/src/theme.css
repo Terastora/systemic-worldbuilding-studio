@@ -1036,6 +1036,7 @@ button.primary.danger {
   top: -2rem;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -1105,6 +1106,52 @@ button.primary.danger {
   position: fixed;
   z-index: 9;
   padding: 0.3rem;
+}
+.editor-bar .table-row {
+  order: 1;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem 0.8rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+.table-row > span {
+  display: flex;
+  align-items: center;
+}
+.table-row small {
+  margin-right: 0.2rem;
+  color: var(--muted);
+}
+.table-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem 0.35rem;
+  font-size: 12px;
+}
+.size-grid > div {
+  display: grid;
+  grid-template-columns: repeat(8, 20px);
+}
+.size-grid button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid var(--panel, transparent);
+  border-radius: 5px;
+  background: var(--hover);
+}
+.size-grid button.in {
+  background: var(--accent);
+}
+.size-grid p {
+  margin: 0.3rem 0 0;
+  text-align: center;
+  font-size: 12px;
 }
 .link-popup {
   display: flex;

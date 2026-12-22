@@ -1,10 +1,12 @@
 // Markdown to the visual editor's document and back, without touching text the author didn't edit (#20,
 // ADR-0015). A body is split into top-level blocks that remember their exact source; an edited block is
 // written fresh, every other byte is kept. What the editor can't represent stays as a raw block.
-import { Mark, mergeAttributes, Node as TipTapNode } from "@tiptap/core";
+import { Extension, Mark, mergeAttributes, Node as TipTapNode } from "@tiptap/core";
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { type Node, type Schema } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
+import { TableMap } from "@tiptap/pm/tables";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import MarkdownIt from "markdown-it";
@@ -51,6 +53,61 @@ const listStyle = (marker: string) => ({
   },
 });
 
+/**
+ * Keeps every table a shape Markdown can hold, whatever was pasted, added or removed: the top row is the header, no
+ * cell spans others, and a column has one alignment.
+ */
+const PlainTables = Extension.create({
+  name: "plainTables",
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        // Several lines in a pasted cell become one, instead of a cell each.
+        transformPastedHTML(html) {
+          if (!/<t[dh][\s>]/i.test(html)) return html;
+          const { body } = new DOMParser().parseFromString(html, "text/html");
+          for (const e of body.querySelectorAll("td :is(p, div, br, li, ul, ol, h1, h2, h3, h4, h5, h6), th :is(p, div, br, li, ul, ol, h1, h2, h3, h4, h5, h6)")) e.replaceWith(...e.childNodes, " ");
+          return body.innerHTML;
+        },
+      },
+      appendTransaction(changes, _, { doc, tr, schema }) {
+        if (!changes.some((c) => c.docChanged)) return null;
+        const { tableHeader, tableCell } = schema.nodes;
+        const tables: [Node, number][] = [];
+        doc.descendants((node, pos) => {
+          if (node.type.name === "table") tables.push([node, pos]);
+        });
+        // From the last one, so that a rebuilt table doesn't move the others.
+        for (const [table, pos] of tables.reverse()) {
+          const { map, width, height } = TableMap.get(table);
+          let spans = false;
+          table.descendants((n) => void (spans ||= n.attrs.colspan > 1 || n.attrs.rowspan > 1));
+          if (spans) {
+            const rows = Array.from({ length: height }, (_, r) =>
+              table.child(Math.min(r, table.childCount - 1)).type.create(null, Array.from({ length: width }, (_, c) => {
+                const at = map[r * width + c];
+                // 0 is a place no cell covers; a merged cell's text goes in its first place.
+                const first = at > 0 && map.indexOf(at) === r * width + c;
+                return (r ? tableCell : tableHeader).create(null, first ? table.nodeAt(at)!.content : schema.nodes.paragraph.create());
+              })),
+            );
+            tr.replaceWith(pos, pos + table.nodeSize, table.type.create(table.attrs, rows));
+            continue;
+          }
+          table.forEach((row, offset, r) =>
+            row.forEach((cell, at, c) => {
+              const type = r ? tableCell : tableHeader;
+              const align = table.child(0).maybeChild(c)?.attrs.align ?? null;
+              if (cell.type !== type || cell.attrs.align !== align) tr.setNodeMarkup(pos + 1 + offset + 1 + at, type, { ...cell.attrs, align });
+            }),
+          );
+        }
+        return tr.docChanged ? tr : null;
+      },
+    }),
+  ],
+});
+
 export const extensions = [
   StarterKit.configure({ link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
   BulletList.extend(listStyle("-")),
@@ -64,6 +121,7 @@ export const extensions = [
   RawBlock,
   // A Markdown table cell is one line of text.
   Table,
+  PlainTables,
   TableRow,
   TableCell.extend({ content: "paragraph" }),
   TableHeader.extend({ content: "paragraph" }),
