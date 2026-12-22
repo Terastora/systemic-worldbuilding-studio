@@ -168,7 +168,7 @@ test("a_line_break_is_not_offered_where_markdown_has_none", async () => {
 
 function newTable(columns: number, rows: number) {
   click("Table");
-  click(`${columns} columns, ${rows} rows`);
+  click(`${columns} columns, ${rows} ${rows === 1 ? "row" : "rows"}`);
 }
 
 test("a_table_is_made_at_the_size_picked_and_filled_with_tab_and_enter", async () => {
@@ -221,6 +221,40 @@ test("rows_and_columns_are_added_and_removed_around_the_cursor", async () => {
   await body("|  |  |\n| --- | --- |\n|  | 2 |\n|  |  |");
   click("Delete table");
   await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md.trim()).toBe("Text"), { timeout: 2000 });
+});
+
+const paste = (html: string) => act(() => void bodyEditor().view.pasteHTML(html, new Event("paste") as ClipboardEvent));
+const cursorAfter = (text: string) => {
+  let at = 0;
+  bodyEditor().state.doc.descendants((n, pos) => void (n.isText && n.text!.endsWith(text) && (at = pos + n.nodeSize)));
+  cursor(at);
+};
+
+test("lines_pasted_into_a_cell_stay_in_that_cell", async () => {
+  await edit("| cat | dog |\n| --- | --- |\n| one | two |");
+  cursorAfter("cat");
+  paste("<p>l1</p><p><b>l2</b><br>l3</p>");
+  expect(await lastBody()).toBe("| catl1 **l2** l3 | dog |\n| --- | --- |\n| one | two |");
+});
+
+test("a_new_table_goes_after_the_text_and_keeps_the_selection", async () => {
+  await edit("keep this\n\n- one\n- two");
+  act(() => void bodyEditor().commands.setTextSelection({ from: 1, to: 10 }));
+  newTable(2, 1);
+  type("a");
+  let two = 0;
+  bodyEditor().state.doc.descendants((n, pos) => void (n.text === "two" && (two = pos)));
+  cursor(two);
+  newTable(2, 1);
+  type("b");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe("keep this\n\n| a |  |\n| --- | --- |\n\n- one\n- two\n\n  | b |  |\n  | --- | --- |"), { timeout: 2000 });
+});
+
+test("columns_keep_their_alignment_when_the_table_changes", async () => {
+  await edit("| a | b |\n| :-- | --: |\n| 1 | 2 |");
+  cursorAfter("a");
+  click("Add row above");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe("|  |  |\n| :-- | --: |\n| a | b |\n| 1 | 2 |"), { timeout: 2000 });
 });
 
 test("removing_the_last_row_keeps_the_cursor_in_its_column", async () => {
@@ -366,12 +400,12 @@ test("a_saved_self_rename_updates_the_open_text", async () => {
   await edit("[Ilse Varn](swu://entity/self)", [target("self", "Ilse Varn")]);
   const base = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (cmd: string, args: { patch?: object }) =>
-    cmd === "update_entry" ? { entry: { ...ilse, ...args.patch, body_md: "[Ilsa](swu://entity/self)" }, problems: [] } : base(cmd, args),
+    cmd === "update_entry" ? { entry: { ...ilse, ...args.patch, body_md: "[Il$$a](swu://entity/self)" }, problems: [] } : base(cmd, args),
   );
   const name = screen.getByLabelText("Name");
-  fireEvent.change(name, { target: { value: "Ilsa" } });
+  fireEvent.change(name, { target: { value: "Il$$a" } });
   fireEvent.blur(name);
-  await vi.waitFor(() => expect(bodyEditor().getText()).toBe("Ilsa"));
+  await vi.waitFor(() => expect(bodyEditor().getText()).toBe("Il$$a"));
 });
 
 test("typing_while_a_self_rename_saves_keeps_the_new_name_in_the_text", async () => {
@@ -387,18 +421,18 @@ test("typing_while_a_self_rename_saves_keeps_the_new_name_in_the_text", async ()
   let answer = () => {};
   invoke.mockImplementation((cmd: string, args: { patch?: { name?: string } }) =>
     cmd === "update_entry" && args.patch?.name
-      ? new Promise((r) => (answer = () => r({ entry: { ...ilse, name: "Ilsa", body_md: `[Ilsa](swu://entity/${ilse.id})` }, problems: [] })))
+      ? new Promise((r) => (answer = () => r({ entry: { ...ilse, name: "Il$$a", body_md: `[Il$$a](swu://entity/${ilse.id})` }, problems: [] })))
       : base(cmd, args),
   );
   const name = screen.getByLabelText("Name");
-  fireEvent.change(name, { target: { value: "Ilsa" } });
+  fireEvent.change(name, { target: { value: "Il$$a" } });
   fireEvent.blur(name);
   await vi.waitFor(() => expect(screen.getByText("Saving…")).toBeTruthy());
   cursor("end");
   type(" xy");
   await act(async () => answer());
-  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe(`[Ilsa](swu://entity/${ilse.id}) xy`), { timeout: 2000 });
-  expect(bodyEditor().getText()).toBe("Ilsa xy");
+  await vi.waitFor(() => expect(saved[saved.length - 1]?.body_md).toBe(`[Il$$a](swu://entity/${ilse.id}) xy`), { timeout: 2000 });
+  expect(bodyEditor().getText()).toBe("Il$$a xy");
 });
 
 test("a_blank_name_is_not_saved_and_the_last_one_comes_back", async () => {

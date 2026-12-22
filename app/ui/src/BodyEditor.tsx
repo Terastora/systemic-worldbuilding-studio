@@ -3,6 +3,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { type EditorState as DocState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { selectedRect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
@@ -277,7 +278,7 @@ function cellAt(editor: Editor) {
   const { $from } = editor.state.selection;
   let d = $from.depth;
   while (d && $from.node(d).type.name !== "table") d--;
-  return d ? { table: $from.before(d), rows: $from.node(d).childCount, columns: $from.node(d + 1).childCount, row: $from.index(d), column: $from.index(d + 1) } : null;
+  return d ? { table: $from.before(d), rows: $from.node(d).childCount, row: $from.index(d), column: $from.index(d + 1) } : null;
 }
 
 /** Puts the cursor at the end of a cell's text, or of the nearest cell there is. */
@@ -306,7 +307,8 @@ function nextRow(editor: Editor): boolean {
 function removeFromTable(editor: Editor, what: "deleteRow" | "deleteColumn") {
   const cell = cellAt(editor);
   if (!cell) return;
-  if ((what === "deleteRow" ? cell.rows : cell.columns) === 1) editor.chain().focus().deleteTable().run();
+  const { top, bottom, left, right, map } = selectedRect(editor.state);
+  if (what === "deleteRow" ? bottom - top === map.height : right - left === map.width) editor.chain().focus().deleteTable().run();
   else editor.chain().focus()[what]().command(({ tr }) => moveToCell(tr, cell.table, cell.row, cell.column)).run();
 }
 
@@ -354,7 +356,8 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
           }}
           onPick={(cols, rows) => {
             setSizing(null);
-            run().insertTable({ rows, cols, withHeaderRow: true }).run();
+            // After the text the cursor is in, so that nothing selected is replaced.
+            run().setTextSelection(editor.state.selection.$to.end()).insertTable({ rows, cols, withHeaderRow: true }).run();
           }}
         />
       )}

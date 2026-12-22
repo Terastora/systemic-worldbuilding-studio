@@ -105,20 +105,21 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
       try {
         const saved = await updateEntry(job.timeline, job.id, job.patch);
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
-          setProblems(saved.problems);
+          setProblems((p) => [...p.filter((x) => x.key === "name"), ...saved.problems]);
           setSaveError(null);
         }
         const newer = queue.current.some((j) => sameTarget(j, job));
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
           // The core finds the text's links, and renames this entry's links to itself.
           const { links, body_md, name } = saved.entry;
-          const label = (n: string) => `[${escapeLabel(n)}](${entityHref(job.id)}`;
-          const [old, now] = [label(savedName.current), label(name)];
+          const label = (n: string) => `[${n}](${entityHref(job.id)}`;
+          const old = savedName.current;
+          const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
           savedName.current = name;
           // Text typed since the save left still has the old name in those links.
           const waiting = queue.current.find((j) => sameTarget(j, job))?.patch;
-          if (waiting?.body_md) waiting.body_md = waiting.body_md.replaceAll(old, now);
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, body_md: newer ? d.body_md.replaceAll(old, now) : body_md } : d));
+          if (waiting?.body_md) waiting.body_md = renamed(waiting.body_md);
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, body_md: newer ? renamed(d.body_md) : body_md } : d));
         }
         savedRef.current(saved.entry);
       } catch (err) {

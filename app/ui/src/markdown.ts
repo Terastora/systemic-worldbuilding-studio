@@ -5,7 +5,7 @@ import { Extension, Mark, mergeAttributes, Node as TipTapNode } from "@tiptap/co
 import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { type Node, type Schema } from "@tiptap/pm/model";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { TableMap } from "@tiptap/pm/tables";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
@@ -57,17 +57,42 @@ const listStyle = (marker: string) => ({
  * Keeps every table a shape Markdown can hold, whatever was pasted, added or removed: the top row is the header, no
  * cell spans others, and a column has one alignment.
  */
+const BLOCKS = "p, div, br, li, ul, ol, dl, dt, dd, h1, h2, h3, h4, h5, h6, blockquote, pre, section, article, hr, table, thead, tbody, tr, td, th";
 const PlainTables = Extension.create({
   name: "plainTables",
-  addProseMirrorPlugins: () => [
-    new Plugin({
+  // Its paste handling comes before the table extension's.
+  priority: 1000,
+  addProseMirrorPlugins: () => {
+    /** Whether what is being pasted holds a table. In a cell, plain lines arrive split into cells too. */
+    let grid = false;
+    return [new Plugin({
       props: {
         // Several lines in a pasted cell become one, instead of a cell each.
         transformPastedHTML(html) {
-          if (!/<t[dh][\s>]/i.test(html)) return html;
+          grid = /<t[dh][\s>]/i.test(html);
+          if (!grid) return html;
           const { body } = new DOMParser().parseFromString(html, "text/html");
-          for (const e of body.querySelectorAll("td :is(p, div, br, li, ul, ol, h1, h2, h3, h4, h5, h6), th :is(p, div, br, li, ul, ol, h1, h2, h3, h4, h5, h6)")) e.replaceWith(...e.childNodes, " ");
+          for (const e of body.querySelectorAll(`:is(td, th) :is(${BLOCKS})`)) e.replaceWith(...e.childNodes, " ");
           return body.innerHTML;
+        },
+        transformPastedText(text) {
+          grid = false;
+          return text;
+        },
+        // Lines pasted into a cell go into that cell, instead of replacing it and its neighbours.
+        handlePaste(view, _, slice) {
+          const { $from, from, to } = view.state.selection;
+          if (grid || !(view.state.selection instanceof TextSelection) || !$from.node(-1)?.type.spec.tableRole) return false;
+          const parts: Node[] = [];
+          const space = () => parts.length && parts.push(view.state.schema.text(" "));
+          slice.content.descendants((n) => {
+            if (n.isTextblock || n.type.name === "hardBreak") space();
+            if (n.type.name === "rawBlock") space(), parts.push(view.state.schema.text(n.attrs.text.replace(/\s+/g, " ")));
+            if (n.isText) parts.push(n);
+          });
+          if (!parts.length) return false;
+          view.dispatch(view.state.tr.replaceWith(from, to, parts).scrollIntoView());
+          return true;
         },
       },
       appendTransaction(changes, _, { doc, tr, schema }) {
@@ -80,6 +105,10 @@ const PlainTables = Extension.create({
         // From the last one, so that a rebuilt table doesn't move the others.
         for (const [table, pos] of tables.reverse()) {
           const { map, width, height } = TableMap.get(table);
+          const aligns = Array.from({ length: width }, (_, c) => {
+            const column = Array.from({ length: height }, (_, r) => map[r * width + c]).filter((at) => at > 0);
+            return column.map((at) => table.nodeAt(at)?.attrs.align).find(Boolean) ?? null;
+          });
           let spans = false;
           table.descendants((n) => void (spans ||= n.attrs.colspan > 1 || n.attrs.rowspan > 1));
           if (spans) {
@@ -88,7 +117,7 @@ const PlainTables = Extension.create({
                 const at = map[r * width + c];
                 // 0 is a place no cell covers; a merged cell's text goes in its first place.
                 const first = at > 0 && map.indexOf(at) === r * width + c;
-                return (r ? tableCell : tableHeader).create(null, first ? table.nodeAt(at)!.content : schema.nodes.paragraph.create());
+                return (r ? tableCell : tableHeader).create({ align: aligns[c] }, first ? table.nodeAt(at)!.content : schema.nodes.paragraph.create());
               })),
             );
             tr.replaceWith(pos, pos + table.nodeSize, table.type.create(table.attrs, rows));
@@ -97,15 +126,15 @@ const PlainTables = Extension.create({
           table.forEach((row, offset, r) =>
             row.forEach((cell, at, c) => {
               const type = r ? tableCell : tableHeader;
-              const align = table.child(0).maybeChild(c)?.attrs.align ?? null;
-              if (cell.type !== type || cell.attrs.align !== align) tr.setNodeMarkup(pos + 1 + offset + 1 + at, type, { ...cell.attrs, align });
+              const align = aligns[c];
+              if (cell.type !== type || (cell.attrs.align ?? null) !== align) tr.setNodeMarkup(pos + 1 + offset + 1 + at, type, { ...cell.attrs, align });
             }),
           );
         }
         return tr.docChanged ? tr : null;
       },
-    }),
-  ],
+    })];
+  },
 });
 
 export const extensions = [
@@ -349,7 +378,9 @@ export type Loaded = {
  * formatting of spaces, and blank lines between list items are left out: Markdown can't always hold them.
  */
 function meaning(node: Node): string {
-  if (!node.isTextblock) return JSON.stringify([node.type.name, { ...node.attrs, tight: null }, node.children.map(meaning)]);
+  // Empty paragraphs inside a quote or list item are left out too: Markdown has none.
+  const shown = node.type.name === "doc" || node.type.spec.tableRole ? node.children : node.children.filter((n) => n.type.name !== "paragraph" || n.content.size);
+  if (!node.isTextblock) return JSON.stringify([node.type.name, { ...node.attrs, tight: null }, shown.map(meaning)]);
   const parts: [string, string][] = [];
   const add = (text: string, marks: string) => {
     const last = parts.at(-1);
@@ -395,15 +426,25 @@ export function converter(schema: Schema) {
   const write = (block: Node, references: object = {}): string => {
     const doc = schema.topNodeType.create(null, block);
     if (block.type.name === "rawBlock") return block.attrs.text;
-    let out = "";
+    const written: string[] = [];
     for (const form of forms) {
-      out = form.serialize(doc);
+      const out = form.serialize(doc);
       // Footnote marks are plain text to the editor, but other Markdown tools read them.
       const notes = out.replace(/\\\[\^([^\]\\\s]+)\\\]/g, "[^$1]");
       if (same(notes, references, doc)) return notes;
       if (same(out, references, doc)) return out;
+      written.push(out);
     }
-    return out;
+    // Markdown can't hold this exactly: at least keep the words.
+    const text = (n: Node) => n.textBetween(0, n.content.size, " ", " ").replace(/\s+/g, "");
+    const keeps = (out: string) => {
+      try {
+        return text(parse(out, references)) === text(doc);
+      } catch {
+        return false;
+      }
+    };
+    return written.find(keeps) ?? written.at(-1)!;
   };
 
   /**

@@ -184,6 +184,11 @@ test("raw_blocks_keep_windows_line_endings_when_a_neighbour_changes", () => {
   expect(edited(`a\r\n\r\n${html}\r\n`, 0, para("b"))).toBe(`b\r\n\r\n${html}\r\n`);
 });
 
+test("an_empty_line_in_a_quote_does_not_add_backslashes", () => {
+  const quote = schema.nodes.blockquote.create(null, [para("Hello, it's me (Ilse-Varn)."), schema.nodes.paragraph.create()]);
+  expect(md.write(quote).split("\n")[0]).toBe("> Hello, it's me (Ilse-Varn).");
+});
+
 /** Random documents from awkward pieces, the same ones every run. */
 test("random_documents_survive_untouched_and_rewritten", () => {
   let seed = 20;
