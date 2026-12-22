@@ -20,15 +20,39 @@ test("keys_are_named_the_same_whatever_the_case", () => {
   expect(keysOf(press("Control", { ctrlKey: true }))).toBeNull();
 });
 
+test("other_keyboard_layouts_give_the_same_keys", () => {
+  expect(keysOf(press("я", { ctrlKey: true, code: "KeyZ" }))).toBe("Ctrl+Z");
+  expect(keysOf(press("&", { ctrlKey: true, shiftKey: true, code: "Digit7" }))).toBe("Ctrl+Shift+7");
+  expect(keysOf(press("y", { ctrlKey: true, code: "KeyZ" }))).toBe("Ctrl+Y"); // German: the letter counts
+});
+
+test("damaged_shortcuts_count_as_none", () => {
+  localStorage.setItem("sws.shortcuts", '{"search":"G","back":7,"undo":"F8","redo":""}');
+  render(<ShortcutsDialog onClose={onClose} />);
+  const shown = (label: string) => screen.getByRole("button", { name: new RegExp(`^${label}:`) }).textContent;
+  expect(["Search", "Back", "Undo", "Redo"].map(shown)).toEqual(["Ctrl+Shift+F", "Alt+Left", "F8", "None"]);
+});
+
 test("default_shortcuts_are_all_different", () => {
   const used = Object.values(all).filter(Boolean);
   expect(new Set(used).size).toBe(used.length);
 });
 
 test.each([
-  ["Ctrl+C", "writing"], ["Ctrl+K", "writing"], ["G", "Hold Ctrl"], ["Shift+G", "Hold Ctrl"], ["Ctrl+Alt+Q", "characters"], ["Alt+F4", "system"], ["Ctrl+Shift+F", "Search"], ["Ctrl+Z", "Undo"],
+  ["Ctrl+C", "writing"], ["Ctrl+K", "writing"], ["G", "Hold Ctrl"], ["Shift+G", "Hold Ctrl"], ["Ctrl+Alt+Q", "characters"], ["Alt+F4", "system"], ["Ctrl+Shift+F", "Search"], ["Ctrl+Z", "writing"], ["Ctrl+Shift+7", "writing"], ["Shift+F10", "system"], ["Alt+Home", "Overview"],
 ])("%s_is_refused", (keys, why) => expect(refusal(keys, "back", all)).toContain(why));
 test.each(["Ctrl+G", "Alt+Left", "F8", "Ctrl+Shift+G"])("%s_is_allowed", (keys) => expect(refusal(keys, "back", all)).toBeNull());
+
+test("the_focus_returns_when_a_dialog_closes", () => {
+  render(<button type="button">Before</button>);
+  screen.getByText("Before").focus();
+  for (const dialog of [<Palette commands={[]} onClose={onClose} />, <ShortcutsDialog onClose={onClose} />]) {
+    const { unmount } = render(dialog);
+    expect(document.activeElement).not.toBe(screen.getByText("Before"));
+    unmount();
+    expect(document.activeElement).toBe(screen.getByText("Before"));
+  }
+});
 
 test("the_list_narrows_by_words_and_enter_runs_the_chosen_command", async () => {
   vi.useFakeTimers();

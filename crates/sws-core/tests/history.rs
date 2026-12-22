@@ -222,6 +222,27 @@ fn undo_takes_archiving_back_and_a_restore_leaves_it() {
 }
 
 #[test]
+fn what_an_undo_takes_back_stays_listed_and_undo_works_in_an_alternate_timeline() {
+    let w = world();
+    let id = changed(&w);
+    w.pass("1 minutes");
+    w.save("alt", &id, serde_json::json!({"summary": "Elsewhere"}));
+    w.pass("1 minutes");
+    w.save("alt", &id, serde_json::json!({"summary": "Typed just now"}));
+    let typed = w.seq("alt", &id, 0);
+    // The pause the interface keeps before an undo (undo.ts).
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    let before = w.seq("alt", &id, 1);
+    let undone = w.u.restore_revision("alt", &id, before, true).unwrap();
+    assert_eq!(undone.entry.summary, "Elsewhere");
+    assert_eq!(w.seq("alt", &id, 1), typed);
+    assert_ne!(
+        w.u.entry("canon", &id).unwrap().unwrap().summary,
+        "Elsewhere"
+    );
+}
+
+#[test]
 fn links_and_backlinks_follow_a_restore() {
     let w = world();
     let marsh = w.u.create_entry(&w.people, "canon", "Marsh").unwrap().id;

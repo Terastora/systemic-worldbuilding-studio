@@ -360,7 +360,7 @@ test("right_click_menus_offer_what_fits_each_place", async () => {
   await choose("Archive (can be restored)");
   expect(invoke).toHaveBeenCalledWith("archive_entry", { id: "ilse" });
   fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: "Characters" }));
-  expect(menuNames()).toEqual(["New entry", "Edit type", "BackAlt+Left", "All commandsCtrl+Shift+P", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["New entryCtrl+Shift+N", "Edit type", "BackAlt+Left", "All commandsCtrl+Shift+P", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…"]);
 });
 
 test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
@@ -370,7 +370,7 @@ test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
   await choose("Edit");
   expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
   fireEvent.contextMenu(screen.getByRole("tablist"));
-  expect(menuNames()).toContain("Done editing");
+  expect(menuNames()).toContain("Done editingCtrl+Shift+E");
   expect(menuNames()).not.toContain("Archive (can be restored)");
 });
 
@@ -456,4 +456,15 @@ test("undo_outside_text_boxes_restores_the_save_before_and_says_what", async () 
   await screen.findByText("Undone: Summary");
   expect(document.querySelector(".lede")!.textContent).toBe("As before");
   expect(invoke.mock.calls.filter((c) => c[0] === "restore_revision")).toEqual([["restore_revision", { timeline: "canon", id: "ilse", seq: 1, archiving: true }]]);
+});
+
+test("a_held_key_counts_once_and_an_open_menu_keeps_the_keys", async () => {
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.keyDown(window, { key: "n", ctrlKey: true, shiftKey: true, repeat: true });
+  expect(invoke.mock.calls.some((c) => c[0] === "create_entry")).toBe(false);
+  fireEvent.contextMenu(screen.getByRole("tablist"));
+  fireEvent.keyDown(window, { key: "p", ctrlKey: true, shiftKey: true });
+  expect(screen.queryByRole("dialog", { name: "All commands" })).toBeNull();
 });

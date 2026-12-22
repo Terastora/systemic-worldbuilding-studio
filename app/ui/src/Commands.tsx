@@ -70,7 +70,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
         </label>
         <ul id="commands" role="listbox" aria-label="Commands" className="search-hits">
           {shown.map((c, i) => (
-            <li key={c.label} id={`command-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => run(c)}>
+            <li key={i} id={`command-${i}`} role="option" aria-selected={i === at} onMouseMove={(e) => (e.movementX || e.movementY) && setAt(i)} onClick={() => run(c)}>
               {c.icon} <span className="grow">{c.label}</span>
               {c.id && keys[c.id] && <kbd>{keys[c.id]}</kbd>}
             </li>
@@ -128,7 +128,8 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
                 type="button"
                 aria-label={`${COMMANDS[id][0]}: ${changing === id ? "press the new keys" : keys[id] || "no shortcut"}`}
                 aria-pressed={changing === id}
-                onClick={() => {
+                onClick={(e) => {
+                  e.currentTarget.focus(); // WebKit doesn't by itself
                   setChanging(id);
                   setMessage("");
                 }}

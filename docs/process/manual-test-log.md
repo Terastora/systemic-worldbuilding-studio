@@ -301,3 +301,17 @@ Not run: macOS, Linux, a screen reader.
 | 7 | AG | The dialog in the light theme | Pass |
 
 Not run: macOS, Linux, a screen reader, an alternate timeline in the app (automated tests only).
+
+## 2026-12-22: commands, shortcuts and undo (issue #14, first part), Windows 11 Pro 10.0.26300
+
+**Build AH** = release build of commit 86b1f52 with its own app identifier. New scratch universe. Driven over WebView2's debugging port with real key events.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | AH | Ctrl+Shift+P, type "edit ilse", Enter | Pass: the list shows shortcuts; editing starts |
+| 2 | AH | Rename the entry, Ctrl+Shift+E from inside the name box, Ctrl+Z | Pass: the name, tab and sidebar go back; "Undone: Name" shows |
+| 3 | AH | Ctrl+Z again, then Ctrl+Y, Ctrl+Shift+Z, and Ctrl+Y once more | Pass: both changes come back, then "Nothing to redo" |
+| 4 | AH | Archive the entry, Ctrl+Z | Pass: it is out of the archive |
+| 5 | AH | Type in the article, Ctrl+Z there | Pass: only the typing goes |
+| 6 | AH | Give Search Ctrl+C, then Ctrl+G; reload | Pass: the first is refused with the reason; the second works, the old keys don't, and it is kept |
+| 7 | AH | Ctrl+W on the overview; the command list in the light theme | Pass: the window stays open |

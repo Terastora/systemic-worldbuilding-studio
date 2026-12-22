@@ -56,7 +56,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [dialog, setDialog] = useState<"palette" | "shortcuts" | null>(null);
   const shortcuts = useShortcuts();
   /** What was just undone or redone, for a few seconds. */
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; at: number } | null>(null);
+  const say = (text: string) => setNotice({ text, at: Date.now() });
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 5000);
@@ -172,14 +173,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const word = by > 0 ? "undo" : "redo";
     try {
       await ed.flush();
-      if (ed.unsaved()) return setError(`Your last change isn't saved yet, so there is nothing to ${word}. Try again in a few seconds.`);
+      if (ed.unsaved()) return setError(`Your last change isn't saved, so ${word} would lose it. Try again once it is.`);
       const now = await getEntry(timeline, id);
       if (!now) return;
-      if (!now.own_version) return setNotice(`This timeline shows the entry of the timeline it comes from: ${word} it there.`);
+      if (!now.own_version) return say(`This timeline shows the entry of the timeline it comes from: ${word} it there.`);
       const done = await step(timeline, now, by);
-      if (!done) return setNotice(`Nothing to ${word}`);
+      if (!done) return say(`Nothing to ${word}`);
       renamePages(id, done.saved.entry.name);
-      setNotice(`${by > 0 ? "Undone" : "Done again"}: ${done.changes.join(", ")}`);
+      const typing = shownNow.current === `${timeline}|${id}` && ed.unsaved();
+      say(typing ? `What you typed meanwhile was kept, so it isn't ${by > 0 ? "undone" : "redone"}.` : `${by > 0 ? "Undone" : "Done again"}: ${done.changes.join(", ")}`);
       setEntries({});
       setRevision((r) => r + 1);
       if (shownNow.current !== `${timeline}|${id}`) return; // the author went on to another page
@@ -274,8 +276,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       const inText = (e.target as Element | null)?.closest?.("input:not([type=checkbox]), textarea, [contenteditable=true], .body-source");
       if (inText && (pressed === "Ctrl+Z" || pressed === "Ctrl+Y" || pressed === "Ctrl+Shift+Z")) return;
       e.preventDefault();
-      // Not on top of a question that waits for an answer.
-      if (!document.querySelector("[aria-modal]")) press.current(id);
+      // Once per press, however long, and not on top of a question or menu that waits for an answer.
+      if (!e.repeat && !document.querySelector("[aria-modal], [role=menu]")) press.current(id);
     };
     // Mouse side buttons: 3 is back, 4 is forward.
     const onMouse = (e: MouseEvent) => {
@@ -357,16 +359,17 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
       if (isCard) own.push({ label: "Open", icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
-      own.push({ label: "New entry", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
+      own.push({ label: "New entry", keys: id === typeHere ? shortcuts.newEntry : "", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
       if (active !== EDIT + id) own.push({ label: "Edit type", icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
     } else if (at.owner.startsWith("entry:") && (isCard || entry?.id === id)) {
       const archived = isCard && id !== entry?.id ? at.archived : entry?.archived;
       const here = id === active && !!entry;
       if (!here) own.push({ label: "Open", icon: <BookOpen size={15} aria-hidden="true" />, run: () => open({ id, name: at.name }) });
-      if (here && ed.editing) own.push({ label: "Done editing", icon: <Check size={15} aria-hidden="true" />, run: () => void ed.done() });
+      if (here && ed.editing) own.push({ label: "Done editing", keys: shortcuts.edit, icon: <Check size={15} aria-hidden="true" />, run: () => void ed.done() });
       else if (!archived)
         own.push({
           label: "Edit",
+          keys: here ? shortcuts.edit : "",
           icon: <Pencil size={15} aria-hidden="true" />,
           run: () => {
             if (here) return ed.setEditing(true);
@@ -395,7 +398,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         { label: "New type", icon: <Plus size={15} aria-hidden="true" />, run: () => setNewType((t) => t ?? { name: "", parent: "" }) },
       ],
       [
-        { label: theme === "dark" ? "Light mode" : "Dark mode", icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
+        { label: theme === "dark" ? "Light mode" : "Dark mode", keys: shortcuts.theme, icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
         { label: "Close universe", icon: <LogOut size={15} aria-hidden="true" />, run: leave },
       ],
     ];
@@ -410,7 +413,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={open} onClose={() => setSearching(false)} />}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
-      <p aria-live="polite" className={notice ? "toast" : "sr-only"}>{notice}</p>
+      <p aria-live="polite" className={notice ? "toast" : "sr-only"}>{notice && <span key={notice.at}>{notice.text}</span>}</p>
       <header className="topbar">
         <span className="brand">{universe.name}</span>
         <span className="nav">

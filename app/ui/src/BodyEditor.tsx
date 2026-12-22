@@ -540,6 +540,9 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
   );
 }
 
+/** Without Alt+Left and Alt+Right, which go back and forward. */
+const writingKeys = defaultKeymap.map((k) => (/^Alt-Arrow(Left|Right)$/.test(k.key ?? "") ? { ...k, key: undefined } : k));
+
 /** The Markdown itself, in CodeMirror, with the same `[[` and `@` lookup. */
 function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -562,7 +565,7 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
       doc: text.current,
       extensions: [
         history(),
-        keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap]),
+        keymap.of([...completionKeymap, ...writingKeys, ...historyKeymap]),
         EditorView.lineWrapping,
         EditorState.readOnly.of(!editing),
         EditorView.editable.of(editing),
