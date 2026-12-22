@@ -27,6 +27,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 - Production schema v2 (#6): the core data model (entities and per-timeline versions, typed temporal relationships, assertions, aliases, tags, references, extensible canon statuses, validation issues, full-text search) as a versioned migration. Older universes are backed up to `backups/` and upgraded on open. Full-row revision history on every table. One timeline-resolution function tested against the M0 reviewer cases and a property test; query-plan guards at 10k entities / 100k relationships.
 
 ### Changed
+- An entry's summary is marked with a coloured bar, and its article starts below the picture, under a line.
 - CI checks the libraries of every change (#16): it fails on a known vulnerability (high or critical for the interface's, any for Rust), on a Rust library that is no longer maintained, on a licence outside the allowed list, and on a library from anywhere but crates.io or npm.
 - Long page titles no longer break in the middle of a word.
 - CI builds and tests on Windows and Linux only; macOS was taken out by the owner's choice (2026-12-22).
