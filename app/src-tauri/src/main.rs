@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
-    EntryPatch, EntrySummary, EventSink, FieldDef, LinkTarget, Picture, SavedEntry, Session,
-    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
+    EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, LinkTarget, Picture, SavedEntry,
+    Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Read-held while a backup or restore runs: the app waits for it before it ends.
+/// Read-held while a backup, restore or export runs: the app waits for it before it ends.
 static WORKING: RwLock<()> = RwLock::new(());
 
 fn working() -> std::sync::RwLockReadGuard<'static, ()> {
@@ -325,6 +325,18 @@ fn restore_backup(
     Ok(info)
 }
 
+/// The open export (#13). `folder`: where its new folder goes; the universe's own `exports/` if not given.
+#[tauri::command(async)]
+fn export_universe(
+    path: String,
+    folder: Option<String>,
+    history: bool,
+) -> Result<ExportInfo, CoreError> {
+    let folder = folder.as_deref().map(absolute).transpose()?;
+    let _working = working();
+    sws_core::export(absolute(&path)?, folder, history)
+}
+
 #[tauri::command(async)]
 fn backups_kept(state: State<'_, AppState>) -> Result<u32, CoreError> {
     Ok(session(&state).backups_kept())
@@ -491,6 +503,7 @@ fn main() {
             list_backups,
             back_up,
             restore_backup,
+            export_universe,
             backups_kept,
             set_backups_kept,
             finish_close

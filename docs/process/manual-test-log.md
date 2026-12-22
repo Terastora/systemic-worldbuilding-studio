@@ -234,3 +234,25 @@ Not run: the daily backup (covered by an automated test with a file dated yester
 |---|---|---|---|
 | 8 | AA | Steps 1 to 6 again | Pass |
 | 9 | AA | Add a 300 MB file to the pictures, close the universe, and close the window while its backup is running | Pass: the window went, the app ended when the 300 MB backup was complete, and no unfinished file stayed |
+
+## 2026-12-22: open export (issue #13), Windows 11 Pro 10.0.26300
+
+**Build AB** = release build before the first commit, with its own app identifier. New scratch universe with a type, an entry whose text was changed once, and a picture. Driven over WebView2's debugging port.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 1 | AB | Start page: right-click the card, Export | Pass: `universe.json`, its schema and the picture are in `exports/`; the replaced text is not in the file |
+| 2 | AB | Overview: export to a folder that isn't a full path | Pass: refused, with an example |
+| 3 | AB | Overview: export to another folder, path pasted with quotes, history included | Pass: the replaced text is in the history; the path is told |
+| 4 | AB | Export with the picture's file gone | Pass: the rest is exported and one missing picture is told |
+| 5 | AB | Look for unfinished folders afterwards | Pass: none |
+
+Not run: a large universe, macOS, Linux.
+
+**Build AC** = release build with the review fixes, before they were committed; same setup, new scratch universe.
+
+| # | Build | Step | Result |
+|---|---|---|---|
+| 6 | AC | Take a picture and a tag away again; export without the history, then with it | Pass: neither is in the first export; both are in the second |
+| 7 | AC | Type in an article, go to the overview at once and export | Pass: the last words are in the file |
+| 8 | AC | Damage the picture's file, export | Pass: the picture is left out and the author is told |

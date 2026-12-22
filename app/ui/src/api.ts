@@ -8,6 +8,7 @@ import type { CanonStatus } from "./bindings/CanonStatus";
 import type { ChangeOp } from "./bindings/ChangeOp";
 import type { DeleteOutcome } from "./bindings/DeleteOutcome";
 import type { EntryPatch } from "./bindings/EntryPatch";
+import type { ExportInfo } from "./bindings/ExportInfo";
 import type { FieldError } from "./bindings/FieldError";
 import type { SavedEntry } from "./bindings/SavedEntry";
 import type { CoreEvent } from "./bindings/CoreEvent";
@@ -23,7 +24,7 @@ import type { UniverseSummary } from "./bindings/UniverseSummary";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, LinkTarget, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 
 /** Recently opened universes, newest first; archived ones only when asked. */
 export const listUniverses = (showArchived: boolean) =>
@@ -95,13 +96,24 @@ export async function setPicture(owner: string, file: File) {
 // Backups (#12), by universe folder. A restore always makes a new folder.
 export const listBackups = (path: string) => invoke<BackupInfo[]>("list_backups", { path });
 /** Into the universe's own backups folder unless `folder` is given. */
-export const backUp = (path: string, folder: string | null = null) => invoke<BackupInfo>("back_up", { path, folder });
+export const backUp = async (path: string, folder: string | null = null) => {
+  await beforeClose.save();
+  return invoke<BackupInfo>("back_up", { path, folder });
+};
 /** `folder` is where the new folder goes; next to the original if not given. */
 export const restoreBackup = (archive: string, folder: string | null = null) => invoke<UniverseInfo>("restore_backup", { archive, folder });
+/** The open export (#13): a new folder with one JSON file, its schema and the pictures. */
+export const exportUniverse = async (path: string, folder: string | null = null, history = false) => {
+  await beforeClose.save();
+  return invoke<ExportInfo>("export_universe", { path, folder, history });
+};
+export const exportedText = (e: ExportInfo) =>
+  `Exported ${e.entries} ${e.entries === 1 ? "entry" : "entries"} and ${e.pictures} ${e.pictures === 1 ? "picture" : "pictures"} to ${e.path}` +
+  (e.missing ? `. ${e.missing} picture ${e.missing === 1 ? "file was" : "files were"} missing or damaged and could not be exported.` : "");
 export const backupsKept = () => invoke<number>("backups_kept");
 export const setBackupsKept = (keep: number) => invoke<void>("set_backups_kept", { keep });
 
-/** What the open page must save before the window closes; the workspace sets it. */
+/** What the open page must save before the window closes, a backup or an export; the workspace sets it. */
 export const beforeClose: { save: () => Promise<void> } = { save: async () => {} };
 /** On a close request, save what is waiting, then let the window close. */
 export const onCloseRequest = (): Promise<() => void> =>
