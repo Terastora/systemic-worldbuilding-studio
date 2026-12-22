@@ -90,15 +90,22 @@ export const listEntries = (timeline: string, typeId: string) =>
 export const getEntry = (timeline: string, id: string) => invoke<Entry | null>("get_entry", { timeline, id });
 
 // The author's folders. Every change answers with what it did, for `undoFiling`.
+let filing = 0;
+/** Whether a change to the folders has yet to answer: until then there is no telling what undo would take back. */
+export const filingNow = () => filing > 0;
+const file = (command: string, args: Record<string, unknown>) => {
+  filing++;
+  return write<Filing>(command, args).finally(() => filing--);
+};
 export const listFolders = (timeline: string) => invoke<Folders>("folders", { timeline });
 /** `folder`: null for the entries that are in none. */
 export const folderEntries = (timeline: string, folder: string | null) => invoke<EntrySummary[]>("folder_entries", { timeline, folder });
 export const filterFiled = (timeline: string, text: string) => invoke<FiledMatches>("filter_filed", { timeline, text });
-export const createFolder = (name: string, parent: string | null) => write<Filing>("create_folder", { name, parent });
-export const renameFolder = (id: string, name: string) => write<Filing>("rename_folder", { id, name });
-export const moveToFolder = (entries: string[], folders: string[], to: string | null) => write<Filing>("move_to_folder", { entries, folders, to });
-export const deleteFolder = (id: string) => write<Filing>("delete_folder", { id });
-export const undoFiling = (filing: Filing) => write<Filing>("undo_filing", { filing });
+export const createFolder = (name: string, parent: string | null) => file("create_folder", { name, parent });
+export const renameFolder = (id: string, name: string) => file("rename_folder", { id, name });
+export const moveToFolder = (entries: string[], folders: string[], to: string | null) => file("move_to_folder", { entries, folders, to });
+export const deleteFolder = (id: string) => file("delete_folder", { id });
+export const undoFiling = (filing: Filing) => file("undo_filing", { filing });
 
 // Entity types (#8). Field edits are previewed, then applied against the version they were made on.
 export const createType = (name: string, parent: string | null) => write<TypeInfo>("create_type", { name, parent });

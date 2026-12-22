@@ -13,6 +13,7 @@ import {
   type EntrySummary,
   errorMessage,
   type Filing,
+  filingNow,
   getEntry,
   listFolders,
   moveToFolder,
@@ -116,6 +117,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const timer = setTimeout(() => setNotice(null), notice.undo ? 10000 : 5000);
     return () => clearTimeout(timer);
   }, [notice]);
+  const onUnchanged = (at: number) => {
+    setFiled((f) => (f && f.at === at - 1 ? { ...f, at } : f));
+    setNotice((n) => (n?.filed === at - 1 ? { ...n, filed: at } : n));
+  };
   const [tabs, setTabs] = useState<Tab[]>([]);
   // Browser-style history of pages visited; the current page is history[pos].
   const [history, setHistory] = useState<Tab[]>([{ id: OVERVIEW, name: T.workspace.overview }]);
@@ -283,6 +288,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   /** Undoes (1) or redoes (-1) the last saved change to the open entry. */
   const undo = async (by: 1 | -1) => {
+    if (filingNow()) return;
     if (foldersNext(by)) return undoFolders();
     if (!entry) return;
     const id = entry.id;
@@ -384,7 +390,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     createEntry(typeId, timeline, T.common.untitled)
       .then(async (e) => {
         // Where it can't be put, it is still made and opened.
-        if (folder) await moveToFolder([e.id], [], folder).catch(fail);
+        // Said in the toast: opening the new entry clears the banner.
+        if (folder) await moveToFolder([e.id], [], folder).catch((err) => say(errorMessage(err)));
         editOnLoad.current = e.id;
         setEntries({});
         setRevision((r) => r + 1);
@@ -606,12 +613,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       [
         ...(pos > 0 ? [{ label: T.workspace.back, keys: shortcuts.back, icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
         ...(pos < history.length - 1 ? [{ label: T.workspace.forward, keys: shortcuts.forward, icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
-        ...(entry && entry.id === active
-          ? [
-              { label: T.workspace.undoIt, keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) },
-              { label: T.workspace.redoIt, keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) },
-            ]
-          : []),
+        ...((entry && entry.id === active) || foldersNext(1) ? [{ label: T.workspace.undoIt, keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) }] : []),
+        ...((entry && entry.id === active) || foldersNext(-1) ? [{ label: T.workspace.redoIt, keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) }] : []),
         { label: T.workspace.allCommands, keys: shortcuts.palette, icon: <SquareChevronRight size={15} aria-hidden="true" />, run: () => setDialog("palette") },
         { label: T.workspace.search, keys: shortcuts.search, icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
         { label: T.workspace.newType, icon: <Plus size={15} aria-hidden="true" />, run: askNewType },
@@ -789,6 +792,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           active={active}
           types={(categories ?? []).map((c) => ({ id: c.type_id, name: c.name }))}
           onFiled={onFiled}
+          onUnchanged={onUnchanged}
           onError={setError}
           onOpen={open}
           onNewEntry={(type, folder) => void newEntry(type, folder)}

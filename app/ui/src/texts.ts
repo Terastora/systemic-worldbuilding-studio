@@ -167,6 +167,8 @@ export const T = {
     newEntryHere: "New entry in this folder…",
     name: "Folder name",
     unfiled: "Not in a folder",
+    topLevel: "Top level",
+    theTop: "the top level",
     more: "Show 200 more",
     tooMany: "Only the first 200 are shown. Type more to see others.",
     nothing: "Nothing is called that.",

@@ -436,3 +436,193 @@ test("moving a folder leaves out itself, what is inside and where it is", async 
   await pick(row(/^The Crown/), "Move to folder…");
   expect(within(screen.getByRole("dialog")).getAllByRole("option").map((o) => o.textContent!.trim())).toEqual(["The river country", "New folder…"]);
 });
+
+/** The next call of `cmd` is refused. */
+const refuseOnce = (cmd: string, message: string) => {
+  const plain = invoke.getMockImplementation()!;
+  let used = false;
+  invoke.mockImplementation((c: string, a: unknown) => (c === cmd && !used ? ((used = true), refuse(message)) : plain(c, a)));
+};
+const calls = (cmd: string) => invoke.mock.calls.filter((c) => c[0] === cmd).length;
+const release = async (cmd: string) => {
+  hold = null;
+  held[cmd].forEach((go) => go());
+  held[cmd] = [];
+  await settle();
+};
+const filterBy = async (text: string) => {
+  fireEvent.change(within(sidebar()).getByLabelText("Filter entries"), { target: { value: text } });
+  await settle();
+};
+const moveOrren = async () => {
+  await click(row(/^The Crown/));
+  await pick(row("House Orren"), "Move to folder…");
+  await choose("The river country");
+};
+
+test("Alt+Left on a tree row goes back, and F2 is not left to the browser", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await click(row("House Orren"));
+  row(/^The Crown/).focus();
+  await key("ArrowLeft", document.activeElement!, { altKey: true });
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("region", { name: "Overview" })).toBeTruthy();
+  expect(fireEvent.keyDown(row(/^The Crown/), { key: "F2" })).toBe(false);
+});
+
+test("a new entry that can't be put into its folder says why", async () => {
+  await start();
+  refuseOnce("move_to_folder", "that folder was not found");
+  await pick(row(/^The Crown/), "New entry in this folder…");
+  await choose("People");
+  expect(toast()!.textContent).toBe("that folder was not found");
+});
+
+test("a refused name stays in its box when the box is left for a page", async () => {
+  await start();
+  await click(row(/^Not in a folder/));
+  row(/^The Crown/).focus();
+  await key("F2");
+  fireEvent.change(nameBox(), { target: { value: "The river country" } });
+  await click(row("Hob Miller"));
+  expect(screen.getByRole("region", { name: "Hob Miller" })).toBeTruthy();
+  expect(nameBox().value).toBe("The river country");
+  expect(within(sidebar()).getByRole("alert").textContent).toMatch(/already a folder/);
+});
+
+test("an unchanged or refused name leaves the last folder change to undo", async () => {
+  await start();
+  await moveOrren();
+  row(/^The Crown/).focus();
+  await key("F2");
+  await key("Enter", nameBox());
+  expect(calls("rename_folder")).toBe(0);
+  row(/^The Crown/).focus();
+  await key("F2");
+  await type("The river country");
+  await key("Escape", nameBox());
+  expect(undoButton()).toBeTruthy();
+  await ctrlZ();
+  expect(filed.orren).toBe("crown");
+});
+
+test("the filter shows everything inside a folder it found", async () => {
+  folders.push({ id: "kings", name: "Kings", parent_id: "river" });
+  names.ria = "River Ria";
+  filed.ria = "river";
+  filed.hob = "kings";
+  await start();
+  await filterBy("river");
+  // An entry inside matches too: the folder still lists all of its own.
+  expect(row("River Ria")).toBeTruthy();
+  expect(row("Vailford")).toBeTruthy();
+  await click(row(/^Kings/));
+  expect(row("Hob Miller")).toBeTruthy();
+});
+
+test("rows the filter holds open don't close, and Left goes to their parent", async () => {
+  await start();
+  await filterBy("vail");
+  await click(row(/^Claimants/));
+  row(/^Claimants/).focus();
+  await key("ArrowLeft");
+  expect(document.activeElement).toBe(row(/^The Crown/));
+  await filterBy("");
+  expect(row(/^The Crown/).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("Ctrl+Z keeps the focus in the tree when the row goes away", async () => {
+  await start();
+  await click(row("New folder"));
+  await type("Heirs");
+  await key("z", document.activeElement!, { ctrlKey: true });
+  expect(sidebar().contains(document.activeElement)).toBe(true);
+  expect(document.activeElement!.getAttribute("data-row")).toBeTruthy();
+});
+
+test("Ctrl+Z after a move takes the focus back with the entry", async () => {
+  await start();
+  await moveOrren();
+  expect(document.activeElement).toBe(row("House Orren"));
+  await key("z", document.activeElement!, { ctrlKey: true });
+  expect(document.activeElement).toBe(row("House Orren"));
+  expect(row("House Orren").getAttribute("data-filed")).toBe("crown");
+});
+
+test("the last Show 200 more goes to the first new row", async () => {
+  for (let i = 0; i < 250; i++) names[`n${i}`] = `Entry ${String(i).padStart(3, "0")}`;
+  await start();
+  await click(row(/^Not in a folder/));
+  await click(row("Show 200 more"));
+  expect(document.activeElement).toBe(sidebar().querySelectorAll(".leaf")[200]);
+});
+
+test("leaving the window doesn't keep a half-typed name", async () => {
+  await start();
+  await click(row("New folder"));
+  fireEvent.change(nameBox(), { target: { value: "Hei" } });
+  fireEvent.blur(nameBox()); // as Alt+Tab does: the box stays the focused element
+  await settle();
+  expect(calls("create_folder")).toBe(0);
+  expect(nameBox().value).toBe("Hei");
+});
+
+test("a slow answer for one name leaves the next box alone", async () => {
+  await start();
+  await click(row("New folder"));
+  hold = "create_folder";
+  await type("One");
+  await click(row("New folder"));
+  hold = null;
+  await release("create_folder");
+  expect(nameBox()).toBeTruthy();
+  await type("Two");
+  expect(folders.map((f) => f.name)).toContain("Two");
+});
+
+test("Ctrl+Z before a move has answered leaves the page's text alone", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await click(row("House Orren"));
+  hold = "move_to_folder";
+  await pick(row("House Orren"), "Take out of its folder");
+  await ctrlZ();
+  expect(invoke).not.toHaveBeenCalledWith("entry_history", expect.anything());
+  await release("move_to_folder");
+});
+
+test("a folder moved to the top goes to the top level, and Not in a folder stays shut", async () => {
+  await start();
+  await click(row(/^The Crown/));
+  await pick(row(/^Claimants/), "Move to folder…");
+  await choose("Top level");
+  expect(toast()!.textContent).toBe("Moved Claimants to the top level Undo");
+  expect(row(/^Not in a folder/).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("a click on a row counts while a name is being typed", async () => {
+  await start();
+  await click(row(/^Not in a folder/));
+  await click(row("New folder"));
+  fireEvent.change(nameBox(), { target: { value: "Heirs" } });
+  const hob = row("Hob Miller");
+  fireEvent.mouseDown(hob);
+  hob.focus();
+  await settle();
+  expect(calls("create_folder")).toBe(0); // nothing moves under the pointer
+  fireEvent.mouseUp(hob);
+  fireEvent.click(hob);
+  await settle();
+  expect(screen.getByRole("region", { name: "Hob Miller" })).toBeTruthy();
+  expect(folders.map((f) => f.name)).toContain("Heirs");
+});
+
+test("the page's right-click menu offers undo and redo of a folder change", async () => {
+  await start();
+  await pick(row(/^The Crown/), "Delete folder");
+  await pick(document.querySelector(".page")!, "Undo");
+  expect(folders.some((f) => f.id === "crown")).toBe(true);
+  await pick(document.querySelector(".page")!, "Redo");
+  expect(folders.some((f) => f.id === "crown")).toBe(false);
+});
