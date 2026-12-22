@@ -40,6 +40,8 @@ const pairs: [string, string[], number][] = [
   ["strong", ["border-strong"], 4.5],
   ...["fg", "strong", "muted", "link"].flatMap((c): [string, string[], number][] => [[c, ["back-bg", "raised"], 4.5], [c, ["away-bg", "raised"], 4.5]]),
   ["back", ["back-bg", "raised"], 4.5],
+  ["back", ["bg"], 4.5],
+  ["fg", ["away-bg", "bg"], 4.5],
   ["error", ["away-bg", "raised"], 4.5],
 ];
 for (const [theme, color] of Object.entries(themes))

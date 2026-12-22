@@ -12,7 +12,7 @@ const CODE = new Set(["className", "style", "d", "accept", "seed", "owner"]);
 /** Expressions whose value is one of their parts: `x ? "a" : "b"` in the page shows a or b. */
 const PASSES = new Set(["JSXExpressionContainer", "ConditionalExpression", "LogicalExpression", "TemplateLiteral", "ParenthesizedExpression"]);
 /** Names of keys, of errors from the core, of node types, of files and of styles: never shown. */
-const NAMES = /^(Enter|Esc|Escape|Tab|Backspace|Delete|Home|End|Shift|Alt|Control|Meta|Dead|Process|Space|Unidentified|AltGraph|Arrow\w*|Db|Io|Universe\w*|Ctrl(\+.*)?|(Alt|Shift)\+.*|A B C E I K U V X|0 0 |T|Files|Key|Systemic|Created|the text could not be split into blocks)$/;
+const NAMES = /^(Enter|Esc|Escape|Tab|Backspace|Delete|Home|End|Shift|Alt|Control|Meta|Dead|Process|Space|Unidentified|AltGraph|Arrow\w*|Db|Io|Universe\w*|EntryFilesChanged|Ctrl(\+.*)?|(Alt|Shift)\+.*|A B C E I K U V X|0 0 |T|Files|Key|Systemic|Created|the text could not be split into blocks)$/;
 
 /** The words a file shows: text in the page, and strings that read like words rather than code. */
 function words(file: string, text = source(file)): string[] {

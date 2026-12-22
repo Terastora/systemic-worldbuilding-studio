@@ -10,6 +10,7 @@ import Workspace from "./Workspace";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael: UniverseInfo = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 3, created_at: "", archived: false };
 const target = (id: string, name: string, extra: Partial<LinkTarget> = {}): LinkTarget => ({ id, name, summary: "", type_name: "Places", aliases: [], ...extra });

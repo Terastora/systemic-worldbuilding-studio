@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use ts_rs::TS;
 
 use crate::entries::refused;
 use crate::universe::file_name;
@@ -20,7 +21,7 @@ use crate::{CoreError, Universe};
 mod text;
 use text::{Page, Writer, pages};
 
-const ENTRIES: &str = "Entries";
+pub(crate) const ENTRIES: &str = "Entries";
 /// Files stand here before they get their name, and the app's old ones before they are deleted.
 const PARTIAL: &str = "entries.partial";
 const ABOUT: &str = "About these files";
@@ -38,11 +39,13 @@ const END: &str = " -->\n";
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// What a run did. Places are relative to `path`, with `/` between folders.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
+#[ts(export)]
 pub struct CopyReport {
     /// The folder with the files.
     pub path: String,
     /// The number of the last change of the world that the files show, except those in `skipped`.
+    #[ts(type = "number")]
     pub last_change: i64,
     pub entries: u32,
     pub written: u32,
@@ -55,7 +58,8 @@ pub struct CopyReport {
     pub skipped: Vec<SkippedFile>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
 pub struct SkippedFile {
     pub file: String,
     pub why: String,
@@ -83,7 +87,7 @@ pub fn copy_entries_watched(dir: &Path, watch: Watch) -> Result<CopyReport, Core
                     "{name} in the universe's folder is a link or a file, so nothing is written there"
                 )));
             }
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(refused(why(&e))),
             _ => {}
         }
     }
@@ -108,7 +112,31 @@ pub fn copy_entries_watched(dir: &Path, watch: Watch) -> Result<CopyReport, Core
             fs::remove_dir(&run.partial)
         });
     }
-    made
+    made.map_err(|stop| match stop {
+        Stop::File(e) => refused(why(&e)),
+        Stop::Other(e) => e,
+    })
+}
+
+/// Why a run stopped. A file error is kept as it is until `why` puts it in plain words.
+enum Stop {
+    File(io::Error),
+    Other(CoreError),
+}
+impl From<io::Error> for Stop {
+    fn from(e: io::Error) -> Self {
+        Self::File(e)
+    }
+}
+impl From<CoreError> for Stop {
+    fn from(e: CoreError) -> Self {
+        Self::Other(e)
+    }
+}
+impl From<rusqlite::Error> for Stop {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Other(e.into())
+    }
 }
 
 /// What stands at a place in `Entries`.
@@ -155,7 +183,7 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn all(&mut self, u: &Universe) -> Result<CopyReport, CoreError> {
+    fn all(&mut self, u: &Universe) -> Result<CopyReport, Stop> {
         self.recover()?;
         let mut disk = Disk::default();
         match fs::symlink_metadata(&self.entries) {
@@ -810,12 +838,21 @@ fn stops(e: &io::Error) -> bool {
     matches!(e.kind(), QuotaExceeded | ReadOnlyFilesystem | StorageFull)
 }
 
+/// In plain words, because the author reads it.
 fn why(e: &io::Error) -> String {
     match (e.kind(), e.raw_os_error()) {
         // Sharing and lock violations.
         (_, Some(32 | 33)) if cfg!(windows) => "another program is using it".into(),
         (ErrorKind::AlreadyExists, _) => "another file has taken its name".into(),
-        _ => e.to_string(),
+        (ErrorKind::PermissionDenied, _) => {
+            "the app isn't allowed to read or change what is there".into()
+        }
+        (ErrorKind::NotFound, _) => "it is no longer there".into(),
+        (ErrorKind::StorageFull | ErrorKind::QuotaExceeded, _) => "the disk is full".into(),
+        (ErrorKind::ReadOnlyFilesystem, _) => "the disk can only be read".into(),
+        // The app's own words.
+        (_, None) => e.to_string(),
+        _ => format!("the disk or folder can't be used now ({e})"),
     }
 }
 
@@ -842,4 +879,21 @@ fn only_in_the_cloud(meta: &Metadata) -> bool {
 #[cfg(not(windows))]
 fn only_in_the_cloud(_: &Metadata) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_errors_are_put_in_plain_words() {
+        let full = if cfg!(windows) { 112 } else { 28 };
+        let code = io::Error::from_raw_os_error;
+        assert_eq!(why(&code(full)), "the disk is full");
+        let denied = if cfg!(windows) { 5 } else { 13 };
+        assert!(why(&code(denied)).starts_with("the app isn't allowed"));
+        // Any other: a sentence, with what the system says in brackets.
+        assert!(why(&code(1117)).starts_with("the disk or folder can't be used now ("));
+        assert_eq!(why(&io::Error::other("our own")), "our own");
+    }
 }

@@ -6,6 +6,7 @@ import TypeEditor from "./TypeEditor";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const f = (key: string, extra: Partial<FieldDef> = {}): FieldDef => ({
   id: `f-${key}`,

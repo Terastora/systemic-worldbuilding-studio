@@ -53,6 +53,7 @@ beforeEach(() => {
       get_entry: entry && { ...entry }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
       calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 0, bytes: 0 },
       list_backups: [{ path: "F:/a.swsarchive", created_at: "2026-12-22T10:00:00Z", automatic: true, bytes: 5 }],
+      entry_files: { on: true, path: "F:\\Worlds\\Vael\\Entries", writing: false, waiting: false, ended_at: "2026-12-22T10:00:00Z", stopped: null, report: { path: "", last_change: 1, entries: 2, written: 0, removed: 0, left_alone: ["Oren.md"], skipped: [{ file: "Edda.md", why: "another program is using it" }] } },
       history_info: { changes: 4, bytes: 900, keep_days: 90 },
       entry_history: [{ seq: 2, changed_at: "2026-12-22T10:00:00Z", changes: ["Name"] }, { seq: 1, changed_at: "2026-12-20T10:00:00Z", changes: ["Created"] }],
       past_entry: { ...ilse, name: "Ilse", body_md: "Old." }, find_entries: [], preview_type_change: [{ description: "Rename motto", entries_affected: 1 }],
@@ -164,6 +165,11 @@ for (const [name, show] of Object.entries(screens))
     await settle();
     expect(await problems()).toEqual([]);
   });
+
+test("the_checker_sees_the_copy_of_the_entries_on_the_overview", async () => {
+  await universe();
+  expect(screen.getByRole("region", { name: "Entries as files" }).textContent).toContain("Oren.md");
+});
 
 test("the_page_gets_the_focus_when_what_had_it_is_gone", async () => {
   await universe();

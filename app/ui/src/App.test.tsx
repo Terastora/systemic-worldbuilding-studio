@@ -6,13 +6,13 @@ import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 
 const invoke = vi.fn();
-let coreListener: ((e: { payload: CoreEvent }) => void) | undefined;
+let coreListeners: ((e: { payload: CoreEvent }) => void)[] = [];
 let closeListener: (() => void) | undefined;
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (name: string, cb: (e: { payload: CoreEvent }) => void) => {
-    if (name === "core-event") coreListener = cb;
+    if (name === "core-event") coreListeners.push(cb);
     else closeListener = cb as () => void;
     return Promise.resolve(() => {});
   },
@@ -31,7 +31,7 @@ const gone: UniverseSummary = { path: "F:/Worlds/Gone", last_opened: "2026-12-20
 
 let listed: UniverseSummary[] = [];
 beforeEach(() => {
-  coreListener = undefined;
+  coreListeners = [];
   listed = [row(info("Vael")), gone];
   invoke.mockReset();
   invoke.mockImplementation((cmd: string) =>
@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const rowOf = async (name: string) => (await screen.findByText(name)).closest("li") as HTMLElement;
-const emit = (payload: CoreEvent) => act(() => coreListener!({ payload }));
+const emit = (payload: CoreEvent) => act(() => coreListeners.forEach((tell) => tell({ payload })));
 
 test("lists_recent_universes_including_unavailable_ones", async () => {
   render(<App />);
@@ -94,7 +94,7 @@ test("create_blank_or_from_a_template", async () => {
 
 test("open_and_close_follow_core_events", async () => {
   render(<App />);
-  await vi.waitFor(() => expect(coreListener).toBeDefined());
+  await vi.waitFor(() => expect(coreListeners).not.toEqual([]));
   emit({ type: "UniverseOpened", ...info("Vael") });
   expect(screen.getByRole("status").textContent).toContain("Vael");
   fireEvent.click(screen.getByRole("button", { name: "Close universe" }));

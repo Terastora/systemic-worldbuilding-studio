@@ -105,6 +105,22 @@ export const T = {
     keep: "Automatic backups to keep, for every universe",
     keepHow: "Made when you close the universe or the app, and daily while it stays open, if something changed. 0 turns them off.",
   },
+  entryFiles: {
+    title: "Entries as files",
+    how: "A copy of every Canon entry as a text file, in the same folders as in the sidebar. It is made for reading: changes to these files don't reach the app.",
+    keep: "Keep the copy up to date",
+    off: "Nothing is written now. The files that are there stay.",
+    writing: "Writing…",
+    soon: "The files are written in a moment.",
+    upToDate: (time: string, n: number) => `Up to date since ${time} · ${count(n, "file", "files")}`,
+    written: (time: string, n: number, newer: boolean) =>
+      `Last written ${time} · ${count(n, "file", "files")}${newer ? ". What has changed since follows when you pause for half a minute." : ""}`,
+    stopped: (why: string) => `The copy stopped: ${why}. The app tries again later. Your universe itself is not affected.`,
+    changed: (n: number) => (n === 1 ? "1 file was changed or put there outside the app, so it is left as it is:" : `${n} files were changed or put there outside the app, so they are left as they are:`),
+    beside: "The app's own copy of an entry then stands beside it with a number, like “Vailford (2).md”.",
+    skipped: (n: number) => `${n === 1 ? "1 file is" : `${n} files are`} not up to date. The app tries again later:`,
+    more: (n: number) => `and ${n} more`,
+  },
   export: {
     export: "Export",
     how: "Everything in this universe as one readable JSON file, with the pictures beside it, for use in other programs. To keep a copy for this app, make a backup instead.",

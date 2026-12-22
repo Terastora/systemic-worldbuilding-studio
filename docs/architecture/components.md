@@ -50,6 +50,7 @@ flowchart TB
     subgraph Disk["Universe folder"]
         DB[("universe.sqlite")]
         AssetFiles[("assets/")]
+        EntryCopy["Entries/<br/>(copy for reading)"]
         ScenarioDB[("scenarios/*.sqlite")]
     end
 
@@ -60,6 +61,7 @@ flowchart TB
     Services --> Store
     Store --> DB
     Assets --> AssetFiles
+    Services -- "writes only" --> EntryCopy
     Lab -.-> IPC
     Services -- "read-only CanonSnapshot" --> Kernel
     Kernel --> Modules

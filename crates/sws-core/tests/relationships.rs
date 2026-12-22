@@ -14,11 +14,12 @@ use sws_core::{
 const YEAR: i64 = 365;
 
 struct World {
-    tmp: tempfile::TempDir,
     u: Universe,
     person: String,
     noble: String,
     place: String,
+    /// Last, because Windows deletes no folder with an open database in it.
+    tmp: tempfile::TempDir,
 }
 
 /// Nobles are persons. "alt" leaves canon in year 100 and "alt2" leaves that in year 200.

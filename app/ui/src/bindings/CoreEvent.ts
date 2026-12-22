@@ -4,4 +4,4 @@ import type { UniverseInfo } from "./UniverseInfo";
 /**
  * Changes the core reports to whoever is listening (the UI, via the Tauri layer).
  */
-export type CoreEvent = { "type": "UniverseOpened" } & UniverseInfo | { "type": "UniverseClosed", id: string, };
+export type CoreEvent = { "type": "UniverseOpened" } & UniverseInfo | { "type": "UniverseClosed", id: string, } | { "type": "EntryFilesChanged" };
