@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use generator::{DIVERGES, Size, YEAR, entry_id, generate, type_id};
+use generator::{DIVERGES, Size, YEAR, entry_id, folder_id, generate, type_id};
 use rusqlite::{Connection, OpenFlags, named_params};
 use sws_core::{Fact, FieldFilter, SearchQuery, Universe, resolved};
 
@@ -101,6 +101,7 @@ fn main() {
         results: vec![],
     };
     opening(&mut bench, &dir);
+    filing(&mut bench, &dir);
     searching(&mut bench, &dir, size);
     looking_up(&mut bench, &dir, size);
     exporting(&mut bench, &dir, &tmp.path().join("exports"));
@@ -171,6 +172,29 @@ fn opening(bench: &mut Bench, dir: &Path) {
     });
     bench.time("the entries of a type", 40.0, RUNS, || {
         u.entries("canon", &type_id(3)).unwrap().len()
+    });
+}
+
+fn filing(bench: &mut Bench, dir: &Path) {
+    let u = Universe::open(dir).unwrap();
+    bench.time("the folders, with counts", 80.0, RUNS, || {
+        u.folders("alt").unwrap().folders.len()
+    });
+    bench.time("the entries of a folder", 10.0, RUNS, || {
+        let entries = u.folder_entries("alt", Some(&folder_id(3))).unwrap();
+        entries.len()
+    });
+    bench.time("the entries in no folder", 80.0, RUNS, || {
+        u.folder_entries("alt", None).unwrap().len()
+    });
+    bench.time("filter: folders and entries", 150.0, RUNS, || {
+        u.filter_filed("alt", "person").unwrap().entries.len()
+    });
+    let hundred: Vec<String> = (0..100).map(entry_id).collect();
+    bench.time("move 100 entries and undo it", 100.0, RUNS, || {
+        let to = Some(folder_id(3));
+        let done = u.move_to_folder(&hundred, &[], to.as_deref()).unwrap();
+        u.undo_filing(&done).unwrap().entries.len()
     });
 }
 

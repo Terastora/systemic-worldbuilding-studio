@@ -69,6 +69,9 @@ erDiagram
     CANON_STATUS ||--o{ ENTITY_VERSION : "status"
     ENTITY ||--o{ ENTITY_ALIAS : "has"
     ENTITY ||--o{ ENTITY_TAG : "tagged"
+    ENTITY ||--o| ENTITY_FOLDER : "filed in"
+    FOLDER ||--o{ ENTITY_FOLDER : "holds"
+    FOLDER |o--o{ FOLDER : "is in"
     TAG ||--o{ ENTITY_TAG : "applies"
     RELATIONSHIP_TYPE ||--o{ RELATIONSHIP : "types"
     ENTITY ||--o{ RELATIONSHIP : "source / target"
@@ -99,6 +102,7 @@ erDiagram
 - **`entity`**: permanent identity (see above).
 - **`entity_version`**: per-timeline state: name, summary, `body_md`, `attributes` (JSON, timeless/default values), `schema_version`, `canon_status`, existence interval, `perspective_id`, `source_ref`, `tombstone`.
 - **`entity_alias`**, **`tag`**, **`entity_tag`**: per identity.
+- **`folder`**, **`entity_folder`**: the author's folders (`parent_id` is the folder one is in) and the one folder an entry is in, per identity like tags; no row means none. That a folder isn't inside itself is a service rule in `folders.rs`.
 - **`relationship_type`**: `name`, labels, `wording` (JSON: other words for the past and by a field of the entry), `max_sources`/`max_targets` (how many at one moment; NULL is any number), `directed`, `acyclic`, `source_must_exist`/`target_must_exist` (used by continuity), `allowed_source_types`/`allowed_target_types` (JSON lists of type ids; enforcement is a service rule in `relationships.rs`), `metadata_schema_json`.
 - **`relationship`**: `lineage_id`, `timeline_id`, type, source, target, valid interval, strength, canon status, `status` (a short remark), `notes`, perspective, provenance, metadata, tombstone.
 - **`assertion`**: time-varying attribute value: `lineage_id`, `timeline_id`, `entity_id`, `field_key`, `value` (JSON), valid interval, status, perspective, provenance, tombstone.
@@ -148,7 +152,7 @@ erDiagram
 
 ## Schema evolution
 
-**Database format (implemented, #6).** The per-universe database carries `universe_meta.schema_version`. Migrations are numbered SQL files embedded in `sws-core`, forward-only, one transaction per step. Opening an older universe first copies it to `backups/pre-migration-v<old>-<UTC time>.sqlite` (`VACUUM INTO`); a newer version is refused untouched. Version 2 adds the core tables above plus `dates_meta` (the author's entered date form) on `entity_version`, `relationship` and `assertion`. Version 6 (#21) adds the name, wording and limits of kinds of relationship, `status` and `notes` of relationships, and indexes for their history. Timeline resolution lives in one function (`sws-core` `resolve`), and query-plan tests at 10k entities / 100k relationships fail on any full scan, any sweep through a timeline index, or any AUTOMATIC index on a stored table; the in-query timeline chain (a few rows) may use one, and the whole-timeline listing may scan its own table because its answer is that table, and so may listing a kind that every relationship has.
+**Database format (implemented, #6).** The per-universe database carries `universe_meta.schema_version`. Migrations are numbered SQL files embedded in `sws-core`, forward-only, one transaction per step. Opening an older universe first copies it to `backups/pre-migration-v<old>-<UTC time>.sqlite` (`VACUUM INTO`); a newer version is refused untouched. Version 2 adds the core tables above plus `dates_meta` (the author's entered date form) on `entity_version`, `relationship` and `assertion`. Version 6 (#21) adds the name, wording and limits of kinds of relationship, `status` and `notes` of relationships, and indexes for their history. Version 7 adds the folders. Timeline resolution lives in one function (`sws-core` `resolve`), and query-plan tests at 10k entities / 100k relationships fail on any full scan, any sweep through a timeline index, or any AUTOMATIC index on a stored table; the in-query timeline chain (a few rows) may use one, and the whole-timeline listing may scan its own table because its answer is that table, and so may listing a kind that every relationship has.
 
 **Type schemas.** Type schemas are versioned. Each `entity_version` records the `schema_version` it satisfies. A schema change is a **declarative migration** (add, rename or remove a field; change its type with a conversion; split or merge enum values; move a field to a parent or child type). It is previewed with counts and samples, applied in one transaction after an automatic backup, and recorded in the revision log.
 

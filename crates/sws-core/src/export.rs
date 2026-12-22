@@ -22,7 +22,7 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
@@ -35,6 +35,8 @@ const LISTS: &[(&str, &str, &str)] = &[
     ("entity_aliases", "entity_alias", "entity_id, alias"),
     ("tags", "tag", "id"),
     ("entity_tags", "entity_tag", "entity_id, tag_id"),
+    ("folders", "folder", "id"),
+    ("entity_folders", "entity_folder", "entity_id"),
     ("relationships", "relationship", "vid"),
     ("assertions", "assertion", "vid"),
     (
@@ -203,6 +205,7 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
         match take(list) {
             Some(rows) => lists.push((*table, rows)),
             None if *list == HISTORY => {}
+            None if version < 3 && matches!(*list, "folders" | "entity_folders") => {}
             None => return Err(missing(list)),
         }
     }
@@ -243,6 +246,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
                 "UPDATE revision SET changed_at = (SELECT max(changed_at) FROM revision)",
                 [],
             )?;
+        }
+        if let Some(name) = crate::folders::circles(&tx)?.first() {
+            return Err(refused(format!("the folder {name} is inside itself")));
         }
         tx.commit()
             .map_err(|_| refused("a record refers to one that isn't there"))?;
