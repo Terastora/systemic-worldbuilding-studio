@@ -1,0 +1,2410 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<title>Relationships (#21): mockup</title>
+<style>
+/* ===== app/ui/src/theme.css, unchanged ===== */
+/* "Chart": every page under its own drawn map (docs/superpowers/specs/2026-12-22-chart-redesign-design.md). Everything is local. */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1a24;
+  --panel: #07131b;
+  --surface: #0b1a24;
+  --raised: #0f2431;
+  --border: #1f3745;
+  --border-strong: #2f4c5c;
+  --edge: #5a7a8b;
+  --fg: #dce8ec;
+  --strong: #ffffff;
+  --muted: #8fabb7;
+  --accent: #ff8562;
+  --accent-fg: #2a0c02;
+  --link: #ffa287;
+  --glass: rgba(7, 19, 27, 0.78);
+  --ring: rgba(255, 255, 255, 0.1);
+  --shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+  --hover: rgba(255, 255, 255, 0.07);
+  --selected: rgba(255, 133, 98, 0.18);
+  --tag-bg: #372d2f;
+  --tag-fg: #ffc0ab;
+  --error: #ffb4ab;
+  --error-bg: #4a1613;
+  --back: #8fd9b0;
+  --back-bg: rgba(90, 200, 140, 0.13);
+  --away-bg: rgba(255, 120, 105, 0.12);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f7f8;
+  --panel: #ffffff;
+  --surface: #f3f7f8;
+  --raised: #ffffff;
+  --border: #cfdde2;
+  --border-strong: #a9c0c9;
+  --edge: #77919c;
+  --fg: #203440;
+  --strong: #0c1f29;
+  --muted: #4c6875;
+  --accent: #b8412a;
+  --accent-fg: #ffffff;
+  --link: #a5371d;
+  --glass: rgba(255, 255, 255, 0.86);
+  --ring: rgba(12, 31, 41, 0.12);
+  --shadow: 0 14px 32px rgba(12, 31, 41, 0.14);
+  --hover: rgba(12, 31, 41, 0.06);
+  --selected: rgba(184, 65, 42, 0.13);
+  --tag-bg: #ece1df;
+  --tag-fg: #8d2c17;
+  --error: #a3001d;
+  --error-bg: #fde4e4;
+  --back: #12613a;
+  --back-bg: rgba(20, 140, 80, 0.12);
+  --away-bg: rgba(190, 30, 30, 0.09);
+}
+:root {
+  --display: Bahnschrift, "Barlow Semi Condensed", "Segoe UI", sans-serif;
+  --serif: "Sitka Text", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 14.5px/1.5 var(--sans);
+}
+h1,
+h2 {
+  font-family: var(--display);
+  font-weight: 600;
+  color: var(--strong);
+  margin: 0;
+}
+input,
+select,
+button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  padding: 0.45rem 0.7rem;
+}
+/* Where to type or choose must be seen without knowing (3:1); buttons say what they are. */
+input,
+select,
+textarea {
+  border-color: var(--edge);
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--display);
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+}
+button:hover {
+  background: var(--hover);
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+button.primary:hover {
+  filter: brightness(1.08);
+}
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+button.ghost:hover {
+  background: var(--hover);
+  color: var(--strong);
+}
+button.icon {
+  padding: 0.5rem;
+}
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+small,
+.muted {
+  color: var(--muted);
+}
+.page:focus-visible,
+.review:focus-visible {
+  outline: none;
+}
+.skip {
+  position: absolute;
+  z-index: 10;
+  top: 0.6rem;
+  left: 0.6rem;
+  background: var(--raised);
+}
+.skip:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.spacer {
+  flex: 1;
+}
+.banner {
+  position: relative;
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  color: var(--error);
+  background: var(--error-bg);
+}
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+}
+.empty {
+  padding: 1.25rem;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--ring);
+  background: var(--glass);
+  color: var(--fg);
+}
+.terrain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* The map at the top of a page. It fades out downwards, and behind the sidebar and tabs, so that text stays readable. */
+.backdrop {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 330px;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#000 40%, transparent);
+  mask: linear-gradient(#000 40%, transparent);
+}
+/* Text over the author's own picture stays readable whatever the picture is; cards have their own fade. */
+.scrim {
+  display: none;
+}
+.backdrop .scrim {
+  display: block;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 74%, transparent) 62%, color-mix(in srgb, var(--bg) 25%, transparent) 92%);
+}
+.backdrop.low {
+  height: 250px;
+}
+.workspace > .backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--bg) 0, color-mix(in srgb, var(--bg) 94%, transparent) 215px, transparent 340px), linear-gradient(transparent 56px, color-mix(in srgb, var(--bg) 60%, transparent) 64px 92px, transparent 106px);
+}
+.empty p {
+  margin: 0.25rem 0;
+}
+.empty-title {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* Start screen */
+.start {
+  position: relative;
+  min-height: 100%;
+  padding: 1.1rem clamp(1.5rem, 4vw, 3.75rem) 3rem;
+}
+.start-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1.6rem;
+}
+.start-header h1 {
+  font-size: 18px;
+}
+.start-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 330px);
+  gap: 2.2rem;
+  align-items: start;
+}
+.start-side {
+  display: grid;
+  gap: 1.25rem;
+}
+.panel {
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 16px;
+  padding: 1.1rem 1.25rem 1.3rem;
+}
+.panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 19px;
+  margin-bottom: 0.9rem;
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  margin-bottom: 1.7rem;
+}
+.panel-head h2 {
+  font-size: clamp(38px, 5vw, 58px);
+  line-height: 1.05;
+}
+.check {
+  color: var(--fg);
+  font-size: 13.5px;
+}
+.panel-head .check {
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: var(--glass);
+}
+.universe-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 1.2rem;
+}
+.universe-card {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 1.1rem 1.25rem;
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+/* The most recently opened universe is the big one. */
+.universe-card:first-child {
+  grid-column: 1 / -1;
+  min-height: 250px;
+  flex-direction: row;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.universe-card .terrain,
+.stat-grid .terrain {
+  z-index: -2;
+}
+.universe-card::after,
+.stat-grid .card-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(transparent 5%, color-mix(in srgb, var(--bg) 88%, transparent) 72%, var(--bg));
+}
+.universe-card.openable {
+  cursor: pointer;
+}
+.universe-card.openable:hover {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+.universe-card.unavailable {
+  filter: saturate(0.3);
+}
+.universe-main {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.universe-main small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.universe-name {
+  font: 600 28px/1.1 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+}
+.universe-card:first-child .universe-name {
+  font-size: 46px;
+}
+.universe-actions {
+  display: flex;
+  gap: 0.15rem;
+  flex-shrink: 0;
+  margin-left: -0.2rem;
+}
+.form {
+  display: grid;
+  gap: 0.75rem;
+}
+.form label {
+  display: grid;
+  gap: 0.25rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.form input,
+.form select {
+  width: 100%;
+  font: 14.5px var(--sans);
+}
+.form button {
+  justify-self: start;
+}
+
+/* Workspace */
+.workspace {
+  position: relative;
+  overflow: hidden;
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 306px;
+  grid-template-rows: 58px minmax(0, 1fr);
+  grid-template-areas: "top top top" "side centre details";
+}
+.workspace.no-details {
+  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-areas: "top top" "side centre";
+}
+.backups {
+  margin-top: 2.6rem;
+  display: grid;
+  gap: 0.7rem;
+}
+.backups h2 {
+  font-size: 22px;
+}
+.backups p {
+  margin: 0;
+}
+.backups small {
+  color: var(--muted);
+}
+.backup-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+}
+.backup-form .grow {
+  flex: 1 1 14rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.backup-form label,
+.backups .keep {
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.backup-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+}
+.backup-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.9rem;
+  padding: 0.45rem 0.6rem 0.45rem 1rem;
+  border-radius: 12px;
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.backup-list .grow {
+  flex: 1;
+}
+.backups .keep {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.backups .check input {
+  margin: 0 0.4rem 0 0;
+}
+.backups .keep input {
+  width: 5rem;
+}
+.facts {
+  margin-top: 2.5rem;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.topbar {
+  grid-area: top;
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 1.5rem;
+}
+.title-row .ghost,
+.type-head .ghost,
+.topbar .ghost,
+.topbar .search,
+.topbar .timeline {
+  color: var(--fg);
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.topbar button,
+.title-row button {
+  white-space: nowrap;
+}
+.topbar .timeline {
+  border-radius: 999px;
+  padding: 0 0.3rem 0 0.8rem;
+}
+.timeline select {
+  font-family: var(--display);
+  background: transparent;
+  border: 0;
+  max-width: 170px;
+}
+.timeline option {
+  background: var(--raised);
+}
+.title-row .ghost:hover,
+.type-head .ghost:hover,
+.topbar .ghost:hover {
+  background: var(--raised);
+}
+.brand {
+  font: 600 18px var(--display);
+  color: var(--strong);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 0.3rem;
+}
+.nav {
+  display: flex;
+  gap: 0.4rem;
+}
+button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+button[aria-disabled="true"]:hover {
+  background: transparent;
+}
+.search,
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+}
+.search {
+  width: min(330px, 32vw);
+  margin: 0 auto;
+  border-radius: 999px;
+  padding: 0 0.9rem;
+}
+button.search {
+  padding: 0.45rem 0.9rem;
+  color: var(--muted);
+  font: 14px var(--sans);
+}
+.search kbd {
+  margin-left: auto;
+  font: 12px var(--sans);
+}
+.side-filter {
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+.sidebar,
+.details {
+  position: relative;
+  z-index: 1;
+  overflow-y: auto;
+  padding: 0 0 1.5rem;
+}
+.sidebar {
+  grid-area: side;
+  padding: 0.4rem 0.6rem 1.5rem 1.1rem;
+}
+.details {
+  grid-area: details;
+  padding: 0.4rem 1.5rem 3rem 1.2rem;
+}
+.side-heading {
+  font: 13.5px var(--display);
+  color: var(--muted);
+  margin: 1.1rem 0 0.35rem 0.4rem;
+}
+.details .side-heading {
+  margin-left: 0;
+}
+.side-empty {
+  color: var(--muted);
+  margin: 0.2rem 0.4rem;
+  font-size: 13.5px;
+}
+.sheet {
+  background: var(--glass);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 16px;
+  padding: 0.1rem 1.1rem 1rem;
+}
+.tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tree .tree {
+  padding-left: 1.1rem;
+}
+.tree-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  padding: 0.28rem 0.45rem;
+  font-size: 15px;
+  text-align: left;
+  color: var(--fg);
+}
+.tree-item .grow {
+  flex: 1;
+}
+.tree-item .count {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tree-item.leaf {
+  color: var(--muted);
+}
+.tree-item.leaf:hover {
+  color: var(--fg);
+}
+.tree-item.selected {
+  background: transparent;
+  color: var(--strong);
+  font-weight: 600;
+}
+.tree-item.selected::before {
+  content: "";
+  width: 14px;
+  height: 2px;
+  margin-left: -0.35rem;
+  background: var(--accent);
+}
+.tree-item.link {
+  color: var(--link);
+  padding-left: 0;
+}
+.tools li {
+  cursor: default;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  font-family: var(--display);
+  color: var(--muted);
+}
+.tools small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.centre {
+  /* No z-index: popups opened in a page must be able to cover the details panel. */
+  grid-area: centre;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0 2.2rem;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  box-shadow: inset 0 -2px transparent;
+  color: var(--fg);
+}
+.tab button {
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  padding: 0.4rem 0.55rem;
+  white-space: nowrap;
+}
+.tab button:focus-visible {
+  outline-offset: -2px;
+}
+.tab .tab-close {
+  padding: 0.2rem;
+  margin-left: -0.4rem;
+}
+.tab.active {
+  color: var(--strong);
+  font-weight: 600;
+  box-shadow: inset 0 -2px var(--accent);
+}
+.page {
+  overflow-y: auto;
+  flex: 1;
+  padding: 3rem 1.5rem 4rem 2.75rem;
+}
+.page article {
+  font-size: 16px;
+  line-height: 1.7;
+}
+.doc,
+.body-source {
+  max-width: 72ch;
+}
+.title {
+  font: 600 clamp(44px, 6vw, 70px)/1.05 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+  overflow-wrap: break-word;
+}
+.title,
+.subtitle,
+.lede {
+  text-shadow: 0 0 14px var(--bg);
+}
+.subtitle {
+  color: var(--fg);
+  margin: 0.4rem 0 1.25rem;
+  font: 14.5px var(--display);
+}
+.lede {
+  font: 19px/1.5 var(--serif);
+  color: var(--fg);
+  max-width: 62ch;
+  margin: 0.5rem 0 0;
+}
+p.lede {
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--accent);
+}
+/* Name, type and summary lie on the map; the article starts below it, whatever their length. */
+.entry-head {
+  min-height: 190px;
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 1px solid var(--edge);
+}
+.entry-head:has(.edit) {
+  border-color: transparent; /* the boxes have lines of their own */
+}
+.stat-grid {
+  list-style: none;
+  margin: 2.5rem 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 1.1rem;
+}
+.stat-grid .card-button {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 200px;
+  align-content: end;
+  color: var(--fg);
+  font-size: 17px;
+}
+.stat-grid .muted {
+  color: inherit;
+}
+.card-button {
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+  text-align: left;
+  padding: 1rem 1.25rem;
+  border: 0;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.card-button:hover {
+  background: var(--panel);
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+.entry-list {
+  list-style: none;
+  margin: 2.2rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+.entry-list .card-button {
+  position: relative;
+  overflow: hidden;
+  min-height: 96px;
+  align-content: center;
+  padding-left: 200px;
+}
+.entry-list .terrain {
+  right: auto;
+  width: 176px;
+}
+.entry-list .muted {
+  font: 15px/1.4 var(--serif);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.entry-name {
+  font: 600 22px/1.2 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+}
+.stat {
+  font: 600 50px/1 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+}
+.infobox {
+  margin: 0;
+}
+.infobox div {
+  padding: 0.3rem 0;
+}
+.infobox dt {
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.infobox dd {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* Entity types (#8): sidebar "New type", category "Edit type", and the three-column type editor. */
+.side-heading.with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: 0.2rem;
+}
+.side-heading h2 {
+  font: inherit;
+  color: inherit;
+}
+.side-heading.with-action button {
+  padding: 0.15rem;
+}
+.new-type {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.2rem 0 0.8rem;
+  padding: 0.7rem;
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 12px;
+}
+.new-type .row,
+.type-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+.title-row {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.type-head {
+  display: flex;
+  align-items: end;
+  gap: 1.1rem;
+  flex-wrap: wrap;
+  margin-bottom: 2.2rem;
+}
+.type-name {
+  font: 600 clamp(38px, 5vw, 58px)/1.1 var(--display);
+  font-stretch: 75%;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+  border-radius: 0;
+  color: var(--strong);
+  padding: 0;
+  width: min(100%, 9em);
+}
+.type-head .inline {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--fg);
+  font: 13.5px var(--display);
+}
+.type-head .muted {
+  color: var(--fg);
+  padding-bottom: 0.4rem;
+}
+.type-cols {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 260px;
+  gap: 1.25rem;
+  align-items: start;
+}
+.type-fields,
+.type-inspector,
+.type-preview {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 16px;
+  padding: 0.8rem;
+}
+.type-inspector {
+  padding: 1.2rem 1.3rem;
+}
+.type-fields .locked {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.5rem;
+  color: var(--muted);
+  font-size: 13px;
+}
+.field-row {
+  display: flex;
+  align-items: center;
+}
+.field-row .tree-item {
+  flex: 1;
+  min-width: 0;
+}
+.field-row .icon {
+  padding: 0.2rem;
+}
+.type-fields .add {
+  margin-top: 0.4rem;
+  width: 100%;
+  justify-content: flex-start;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.options {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.7rem;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.option-row {
+  display: flex;
+  gap: 0.3rem;
+}
+.option-row input {
+  flex: 1;
+}
+.checks {
+  display: flex;
+  gap: 1.25rem;
+}
+.form .check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.form .check input {
+  width: auto;
+}
+button.danger:hover {
+  color: var(--error);
+}
+.type-preview .side-heading {
+  margin-left: 0;
+  margin-top: 0.2rem;
+}
+.type-actions {
+  margin-top: 1rem;
+}
+.review {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring);
+  border-radius: 16px;
+}
+.review ul {
+  margin: 0.5rem 0;
+  padding-left: 1.2rem;
+}
+
+/* Entries (#9): edit in place, field controls, chips, archive banner, delete dialog. */
+.banner.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  color: var(--fg);
+  background: var(--raised);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.save-status {
+  margin-left: auto;
+  padding-bottom: 0.5rem;
+  font-size: 13px;
+  color: var(--fg);
+  max-width: 24rem;
+}
+/* Whole words first: the buttons move to the next line before a name is broken. */
+.title-row .title {
+  flex: 1 1 3em;
+  max-width: 100%;
+}
+/* Buttons move together. */
+.title-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+.title-row .spacer {
+  display: none;
+}
+.title-row .save-status + button,
+.title-row button + button {
+  flex: none;
+}
+input.title.edit {
+  flex: 1;
+  min-width: 0;
+  font: 600 clamp(40px, 5vw, 60px)/1.1 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+  border-radius: 0;
+  padding: 0;
+}
+textarea.edit {
+  display: block;
+  width: 100%;
+  max-width: 62ch;
+  margin: 0.5rem 0;
+  padding: 0.3rem 0;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+  border-radius: 0;
+  line-height: 1.5;
+  resize: vertical;
+}
+input.title.edit:focus,
+textarea.edit:focus,
+.type-name:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 1px var(--accent);
+}
+.field-problem {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 12px;
+  color: var(--error);
+}
+.infobox.editing input:not([type="checkbox"]),
+.infobox.editing select,
+.infobox.editing textarea {
+  width: 100%;
+  margin-top: 0.15rem;
+  font-size: 14.5px;
+}
+.infobox dl {
+  margin: 0 0 0 0.8rem;
+}
+.infobox button.link {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.infobox button.link:hover {
+  text-decoration: underline;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.6rem;
+}
+.infobox .chips {
+  margin: 0;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 13.5px;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+}
+.chip-remove {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.chips input {
+  flex: 1;
+  min-width: 6rem;
+  font-size: 14px;
+}
+.archived {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+.archived-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.archived-row .card-button {
+  flex: 1;
+}
+.archived-row .terrain {
+  opacity: 0.5;
+}
+button.danger {
+  color: var(--error);
+}
+button.primary.danger {
+  color: #fff;
+  background: #b3382c;
+  border-color: #b3382c;
+}
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 10, 15, 0.6);
+  z-index: 10;
+}
+.dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1.4rem 1.6rem;
+  background: var(--raised);
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.dialog h2 {
+  margin: 0 0 0.6rem;
+  font: 600 24px/1.2 var(--display);
+}
+.dialog .row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.banner.notice button {
+  white-space: nowrap;
+  flex: none;
+}
+
+/* Article text (#20): formatted reading and editing, links, toolbar, finder and Markdown source. */
+.doc {
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.doc > :first-child {
+  margin-top: 0;
+}
+.body-editor .doc {
+  min-height: 14rem;
+}
+.doc h1,
+.doc h2,
+.doc h3,
+.doc h4,
+.doc h5,
+.doc h6 {
+  margin: 1.6rem 0 0.4rem;
+  font: 600 17px/1.3 var(--display);
+  color: var(--strong);
+}
+.doc h1 {
+  font-size: 25px;
+}
+.doc h2 {
+  font-size: 22px;
+}
+.doc h3 {
+  font-size: 19px;
+}
+.doc blockquote {
+  margin: 1rem 0;
+  padding: 0.1rem 1rem;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+  font-family: var(--serif);
+  font-style: italic;
+}
+.doc li > p {
+  margin: 0.2rem 0;
+}
+.doc ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0.3rem;
+}
+.doc ul[data-type="taskList"] li {
+  display: flex;
+  gap: 0.5rem;
+}
+.doc[contenteditable="false"] input {
+  pointer-events: none;
+}
+.doc ul[data-type="taskList"] li > div {
+  flex: 1;
+}
+.doc table {
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+.doc th,
+.doc td {
+  position: relative;
+  min-width: 4rem;
+  padding: 0.5rem 0.9rem 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.body-editor .doc th,
+.body-editor .doc td {
+  border: 1px solid var(--border);
+}
+.doc th[align="center"],
+.doc td[align="center"] {
+  text-align: center;
+}
+.doc th[align="right"],
+.doc td[align="right"] {
+  text-align: right;
+}
+.doc th {
+  font: 14px var(--display);
+  color: var(--muted);
+}
+.doc td p,
+.doc th p {
+  margin: 0;
+}
+.doc .selectedCell {
+  background: var(--selected);
+}
+.doc code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  background: var(--raised);
+  font: 0.9em Consolas, monospace;
+}
+.doc pre,
+.body-source .cm-editor {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  font: 14px/1.6 Consolas, monospace;
+}
+.doc pre {
+  padding: 0.7rem 0.9rem;
+  white-space: pre-wrap;
+}
+.doc pre code {
+  padding: 0;
+  background: none;
+}
+.doc hr {
+  margin: 1.5rem 0;
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+}
+/* Underlined, not only coloured: some readers don't see the difference. */
+.doc .live {
+  color: var(--link);
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.doc .live:hover {
+  text-decoration-thickness: 2px;
+}
+.doc .gone {
+  color: var(--muted);
+  text-decoration: underline dashed;
+}
+.doc .web {
+  text-decoration: underline dotted;
+}
+.raw-block {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.raw-block > span {
+  display: block;
+  padding: 0.35rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.raw-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.ProseMirror-selectednode {
+  outline: 2px solid var(--link);
+}
+.ProseMirror-gapcursor {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+}
+.ProseMirror-gapcursor::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--fg);
+}
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+.editor-bar {
+  position: sticky;
+  top: -2.6rem;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin: 1rem 0 1.4rem;
+  padding: 0.35rem 0.5rem;
+  /* No backdrop-filter here: it would shift the size picker, which is placed by window position. */
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 16px;
+}
+.editor-bar small {
+  padding-left: 0.5rem;
+}
+.editor-bar .icon {
+  padding: 0.45rem;
+  border-radius: 10px;
+}
+.editor-bar .link-tool {
+  padding: 0.35rem 0.6rem;
+}
+.tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.editor-bar button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.editor-bar .link-tool {
+  color: var(--link);
+}
+.segmented {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+}
+.segmented button {
+  border: 0;
+  background: transparent;
+  font-size: 13.5px;
+  padding: 0.35rem 0.8rem;
+}
+.editor-bar .segmented button[aria-pressed="true"] {
+  background: var(--border-strong);
+  color: var(--strong);
+}
+.body-source .cm-editor {
+  min-height: 14rem;
+  border-color: var(--edge);
+  color: var(--fg);
+}
+.body-source .cm-editor.cm-focused {
+  outline: 2px solid var(--link);
+}
+.body-source .cm-content {
+  padding: 0.8rem 0.6rem;
+  font-family: inherit;
+  caret-color: var(--fg);
+}
+.body-source .cm-cursor {
+  border-left-color: var(--fg);
+}
+.body-source .cm-tooltip,
+.popup {
+  color: var(--fg);
+  background: var(--raised);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow);
+}
+.body-source .cm-tooltip-autocomplete ul li[aria-selected] {
+  color: var(--fg);
+  background: var(--selected);
+}
+.popup {
+  position: fixed;
+  z-index: 9;
+  padding: 0.45rem;
+}
+.page-menu {
+  display: grid;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  min-width: 230px;
+}
+.page-menu small {
+  padding: 0.2rem 0.95rem 0.35rem;
+}
+.page-menu button {
+  justify-content: flex-start;
+  border-radius: 9px;
+}
+/* One list, not a stack of buttons, also inside the top bar, which draws its own buttons as pills. */
+.page-menu[role] .ghost:not(:hover, :focus) {
+  background: none;
+}
+.page-menu[role] .ghost {
+  backdrop-filter: none;
+}
+.page-menu[role] .ghost:not(:focus-visible) {
+  box-shadow: none;
+}
+.page-menu [aria-disabled="true"] {
+  opacity: 0.5;
+}
+.page-menu hr {
+  width: 100%;
+  margin: 0.35rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.page-menu kbd {
+  margin-left: auto;
+  padding-left: 1.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+}
+.editor-bar .table-row {
+  order: 1;
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem 0.8rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+.table-row > span {
+  display: flex;
+  align-items: center;
+}
+.table-row small {
+  margin-right: 0.2rem;
+  color: var(--muted);
+}
+.table-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 13.5px;
+}
+.size-grid > div {
+  display: grid;
+  grid-template-columns: repeat(8, 20px);
+}
+.size-grid button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid var(--raised);
+  border-radius: 6px;
+  background: var(--edge);
+}
+.size-grid button.in {
+  background: var(--accent);
+}
+.size-grid p {
+  margin: 0.3rem 0 0;
+  text-align: center;
+  font-size: 12px;
+}
+.link-popup {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 440px;
+  padding-left: 0.7rem;
+}
+.link-popup strong {
+  font: 600 16px var(--display);
+}
+.link-popup button {
+  flex: none;
+}
+.link-popup small {
+  min-width: 4rem;
+  overflow-wrap: anywhere;
+}
+.finder {
+  width: 340px;
+}
+.finder input {
+  width: 100%;
+  margin-bottom: 0.3rem;
+}
+.finder ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.finder li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.finder li:hover {
+  background: var(--hover);
+}
+.finder li[aria-selected="true"] {
+  background: var(--accent);
+}
+.finder li[aria-selected="true"] * {
+  color: var(--accent-fg);
+}
+.finder li .entry-name {
+  font-size: 17px;
+}
+.finder li small {
+  margin-left: auto;
+}
+.finder p {
+  margin: 0.2rem 0 0;
+  padding: 0.25rem 0.5rem 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Search (#11). */
+.search-backdrop {
+  place-items: start center;
+  padding-top: min(12vh, 7rem);
+}
+.search-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, calc(100vw - 2rem));
+  max-height: 74vh;
+  background: var(--raised);
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  overflow: hidden;
+}
+.search-dialog:focus-visible {
+  outline: none;
+}
+.search-line {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 1rem 1.3rem 0.5rem;
+  color: var(--muted);
+}
+.search-line input {
+  flex: 1;
+  padding: 0.3rem 0;
+  border: none;
+  background: transparent;
+  color: var(--strong);
+  font: 600 24px/1.3 var(--display);
+}
+.search-line input:focus-visible {
+  outline: none;
+}
+.search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.3rem 1.3rem 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.search-filters select,
+.search-filters input {
+  max-width: 12rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.search-filters .on {
+  color: var(--tag-fg);
+  background: var(--tag-bg);
+  border-color: transparent;
+}
+.search-hits {
+  flex: 1;
+  margin: 0;
+  padding: 0.5rem;
+  overflow-y: auto;
+  list-style: none;
+}
+.search-hits:empty {
+  display: none;
+}
+.search-hits li {
+  padding: 0.55rem 0.8rem;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.search-hits li[aria-selected="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.hit-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.hit-top .entry-name {
+  color: var(--strong);
+  font: 600 18px/1.3 var(--display);
+}
+.hit-top small,
+.search-hits p {
+  color: var(--muted);
+}
+.hit-type {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.search-hits p {
+  display: -webkit-box;
+  margin: 0.1rem 0 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.search-hits mark {
+  background: none;
+  color: var(--link);
+  font-weight: 600;
+}
+.search-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  padding: 0.7rem 1.3rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.search-foot span {
+  white-space: nowrap;
+}
+.search-foot kbd {
+  margin: 0 0.1rem 0 0.4rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font: 11.5px var(--sans);
+}
+
+@media (max-width: 1000px) {
+  .workspace {
+    grid-template-columns: 200px minmax(0, 1fr) 266px;
+  }
+  .workspace.no-details {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .type-cols {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+  .start-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* An entry's history (#10): saves on the left, what restoring changes on the right. */
+.history-dialog {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / 17.5rem minmax(0, 1fr);
+  width: min(68rem, calc(100vw - 2rem));
+  height: min(46rem, calc(100vh - 2rem));
+  background: var(--raised);
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  overflow: hidden;
+}
+.history-dialog:focus-visible {
+  outline: none;
+}
+.past-head,
+.history-dialog > footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.8rem 1.3rem;
+}
+.past-head {
+  border-bottom: 1px solid var(--border);
+}
+.history-dialog > footer {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+}
+.history-dialog > footer button {
+  flex: none;
+}
+.history-dialog h2 {
+  margin: 0;
+  overflow: hidden;
+  font: 600 22px/1.3 var(--display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-dialog small {
+  color: var(--muted);
+}
+.past-list {
+  padding: 0 0.7rem 1rem;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.past-list h3 {
+  margin: 1rem 0.6rem 0.3rem;
+}
+.past-run {
+  display: flex;
+  align-items: start;
+  gap: 0.2rem;
+}
+.past-line {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.45rem 0.6rem;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  text-align: left;
+}
+.past-line:hover {
+  background: var(--hover);
+}
+.past-line[aria-pressed="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.past-time {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 600 14.5px var(--display);
+  color: var(--strong);
+}
+.past-more {
+  flex: none;
+  margin-top: 0.35rem;
+  padding: 0.15rem 0.4rem;
+  font-size: 12px;
+}
+.past-saves {
+  margin: 0 0 0.4rem 0.8rem;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--border-strong);
+}
+.past-saves .past-line {
+  width: 100%;
+}
+.past-view {
+  padding: 1rem 1.4rem 1.6rem;
+  overflow-y: auto;
+}
+.past-view:focus-visible {
+  outline-offset: -2px;
+}
+.past-values {
+  width: 100%;
+  border-collapse: collapse;
+}
+.past-values th,
+.past-values td {
+  width: 40%;
+  padding: 0.5rem 0.7rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.past-values th {
+  font: 600 13px var(--display);
+  color: var(--muted);
+}
+.past-values tr > :first-child {
+  width: 20%;
+}
+.past-values .away {
+  background: var(--away-bg);
+}
+.past-values .back {
+  background: var(--back-bg);
+}
+.past-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 1.2rem 0 0.5rem;
+}
+.past-heading h3 {
+  margin: 0;
+}
+.past-block {
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.9rem;
+  border-left: 3px solid transparent;
+  border-radius: 4px 10px 10px 4px;
+}
+.past-block.joined {
+  margin-top: -0.4rem;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.past-block.back {
+  background: var(--back-bg);
+  border-color: var(--back);
+}
+.past-block.away {
+  background: var(--away-bg);
+  border-color: var(--error);
+}
+.past-sign {
+  font: 600 12px var(--display);
+}
+.past-block.back .past-sign {
+  color: var(--back);
+}
+.past-block.away .past-sign {
+  color: var(--error);
+}
+.past-block .doc > * {
+  margin: 0.15rem 0;
+}
+.past-fold {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin: 0.6rem 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.past-fold::before,
+.past-fold::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--border-strong);
+}
+@media (max-width: 760px) {
+  .history-dialog {
+    grid-template: auto 13rem minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
+}
+
+/* All commands and their shortcuts (#14); the list shares the search dialog's look. */
+.palette .search-hits li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.palette .search-hits svg {
+  flex: none;
+  color: var(--muted);
+}
+.palette .grow,
+.shortcuts .grow {
+  flex: 1;
+}
+.palette kbd,
+.shortcuts kbd {
+  font: 600 12px var(--display);
+  color: var(--muted);
+}
+.dialog.shortcuts {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 3rem);
+}
+.shortcuts:focus-visible {
+  outline: none;
+}
+.shortcuts ul {
+  flex: 1;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.shortcuts li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.25rem 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+.shortcuts li button {
+  min-width: 8.5rem;
+  padding: 0.25rem 0.7rem;
+  font-size: 13px;
+}
+.shortcuts li button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.shortcut-message {
+  min-height: 1.5em;
+  margin: 0.7rem 0 0;
+}
+.toast {
+  position: fixed;
+  z-index: 9;
+  bottom: 1.4rem;
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.55rem 1.2rem;
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  color: var(--strong);
+}
+/* Windows' high-contrast themes drop backgrounds and shadows: what is chosen, and where a panel ends, need lines. */
+@media (forced-colors: active) {
+  input:focus,
+  textarea:focus {
+    outline: 2px solid Highlight !important;
+  }
+  .workspace > .backdrop,
+  .start > .backdrop {
+    display: none;
+  }
+  [aria-current]:not([aria-current="false"]),
+  [aria-selected="true"],
+  [aria-pressed="true"],
+  .size-grid button.in {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .panel,
+  .sheet,
+  .popup,
+  .dialog,
+  .search-dialog,
+  .history-dialog,
+  .card-button,
+  .toast {
+    border: 1px solid;
+  }
+}
+
+/* ===== the mockup page itself, not part of the app ===== */
+html, body { height: auto; }
+body { background: #050d13; }
+:root[data-theme="light"] body { background: #dfe8eb; }
+.sheet-of-screens { width: 1280px; margin: 0 auto; padding: 2rem 0 5rem; }
+.caption { margin: 3.5rem 0 1rem; max-width: 118ch; }
+.caption h2 { font-size: 26px; }
+.caption p { margin: 0.3rem 0 0; color: var(--muted); }
+.frame { position: relative; width: 1280px; border-radius: 14px; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--border-strong); transform: translateZ(0); }
+.frame .workspace { height: var(--h); }
+.frame .page { overflow: hidden; }
+/* ===== new rules this design needs ===== */
+.rels { margin-top: 2.6rem; }
+.rels > header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
+.rels > header h2 { font-size: 22px; }
+.rels > header button { margin-left: auto; }
+.rel-group { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); padding: 0.7rem 0; border-top: 1px solid var(--border); }
+.rel-group > h3 { margin: 0; padding: 0.75rem 1rem 0 0; font: 15.5px/1.3 var(--display); color: var(--muted); }
+.rel-group > ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.rel { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 0 0.85rem; align-items: center; padding: 0.35rem 0.6rem 0.35rem 0.4rem; border-radius: 12px; }
+.rel:hover, .rel.at { background: var(--hover); }
+.seal { position: relative; width: 42px; height: 42px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px var(--ring); }
+.rel-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; min-width: 0; }
+.rel-name button { padding: 0; border: 0; background: none; font: 600 19px/1.35 var(--display); font-stretch: 75%; color: var(--link); border-radius: 3px; }
+.rel-name button:hover { text-decoration: underline; }
+.rel-name small { font-size: 13.5px; }
+.rel-when { font-size: 14px; color: var(--fg); text-align: right; }
+.rel-do { display: flex; }
+.rel.edits { grid-template-columns: 42px minmax(0, 1fr) auto auto; }
+.rel-note { grid-column: 2 / -1; margin: 0; font: 14.5px/1.45 var(--serif); color: var(--muted); }
+.rel .field-problem { grid-column: 2 / -1; margin-top: 0.1rem; }
+.rel.claim .seal { opacity: 0.55; }
+/* A line of reigns, only where three or more of a group have dates. */
+.reigns { margin: 0.5rem 0 0.7rem; }
+.reigns ol { position: relative; height: 46px; margin: 0; padding: 0; list-style: none; border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px var(--ring); overflow: hidden; }
+.reigns li { position: absolute; top: 0; bottom: 0; left: var(--a); width: var(--w); display: flex; align-items: center; padding-left: 0.7rem; font: 600 14.5px var(--display); color: var(--strong); background: var(--raised); border-left: 2px solid var(--accent); white-space: nowrap; }
+.reigns li.fuzzy::before { content: ""; position: absolute; inset: 0 auto 0 -2px; width: 7px; background: repeating-linear-gradient(135deg, var(--accent) 0 2px, transparent 2px 5px); }
+.reigns li.claimed { top: auto; height: 9px; padding: 0; background: repeating-linear-gradient(135deg, var(--link) 0 2px, transparent 2px 5px); border: 1px solid var(--link); }
+.reigns .years { display: flex; justify-content: space-between; margin-top: 0.3rem; font-size: 12px; color: var(--muted); }
+/* Editing: one relationship is a sentence with its blanks. */
+.sentence { margin: 0.4rem 0 0.7rem; padding: 1rem 1.15rem 1.1rem; border-radius: 16px; background: var(--raised); box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+.sentence .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.55rem; font: 600 21px/1.6 var(--display); font-stretch: 75%; color: var(--strong); }
+.sentence .line input { field-sizing: content; min-width: 6.5rem; max-width: 100%; padding: 0 0.1rem; border: 0; border-bottom: 2px solid var(--edge); border-radius: 0; background: transparent; font: 600 19px/1.5 var(--display); font-stretch: 75%; color: var(--strong); }
+.sentence .line input::placeholder { font-weight: 400; }
+.sentence .line input.now { border-color: var(--accent); }
+.sentence .line .who { color: var(--link); }
+.sentence .line .word { font-weight: 400; color: var(--muted); }
+.sentence .hint { margin: 0.35rem 0 0; font-size: 13px; color: var(--muted); }
+.sentence .more { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.7rem 0.9rem; margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--border); }
+.sentence .more label { display: grid; gap: 0.2rem; font: 13.5px var(--display); color: var(--muted); }
+.sentence .more input, .sentence .more select, .sentence .more textarea { width: 100%; font: 14.5px var(--sans); }
+.sentence .more .wide { grid-column: 1 / -1; }
+.sentence .more textarea { padding: 0.45rem 0.7rem; color: var(--fg); background: var(--raised); border: 1px solid var(--edge); border-radius: 9px; font: 14.5px/1.45 var(--serif); }
+.sentence footer { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.9rem; }
+.phrases { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.6rem; }
+.phrases button { padding: 0.3rem 0.85rem; font-size: 15px; background: transparent; }
+.phrases button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+.phrases .new { border-style: dashed; color: var(--link); }
+.frame .popup { position: absolute; }
+.finder li { align-items: center; }
+.finder .seal { width: 30px; height: 30px; flex: none; }
+/* The kind of relationship, drawn as the link it makes. */
+.link-map { position: relative; display: grid; grid-template-columns: 218px minmax(0, 1fr) 218px; align-items: stretch; gap: 0; margin-bottom: 1.6rem; }
+.pole { position: relative; isolation: isolate; overflow: hidden; min-height: 232px; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.45rem; padding: 1rem 1.1rem; border-radius: 16px; box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+.pole .terrain { z-index: -2; }
+.pole::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent 5%, color-mix(in srgb, var(--bg) 88%, transparent) 62%, var(--bg)); }
+.pole small { color: var(--fg); font: 13.5px var(--display); }
+.pole .chips { margin: 0; }
+.ways { display: grid; grid-template-rows: 1fr 1fr; }
+.way { position: relative; display: grid; align-content: center; gap: 0.4rem; padding: 0.4rem 2.6rem 1.3rem; }
+.way::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 0.45rem; height: 2px; background: var(--accent); }
+.way::before { content: ""; position: absolute; bottom: calc(0.45rem - 4px); width: 9px; height: 9px; border: solid var(--accent); border-width: 2px 2px 0 0; }
+.way.there::before { right: 14px; rotate: 45deg; }
+.way.back::before { left: 14px; rotate: -135deg; }
+.way label { display: grid; grid-template-columns: 8.4rem minmax(0, 1fr); align-items: center; gap: 0.6rem; font: 13.5px var(--display); color: var(--muted); }
+.way input { font: 600 18px var(--display); font-stretch: 75%; padding: 0.25rem 0.7rem; color: var(--strong); }
+.way input.quiet { font: 14.5px var(--sans); color: var(--fg); }
+.kind-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 250px; gap: 1.25rem; align-items: start; }
+.kind-cols > section { padding: 1rem 1.2rem 1.2rem; border-radius: 16px; background: var(--panel); box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+.kind-cols h2 { font-size: 18px; margin-bottom: 0.5rem; }
+.rule { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.4rem 0; }
+.rule input[type="checkbox"] { accent-color: var(--accent); margin: 0; translate: 0 1px; }
+.rule small { display: block; font-size: 12.5px; }
+.rule select { padding: 0.1rem 0.5rem; font-size: 14px; }
+.wording { width: 100%; border-collapse: collapse; }
+.wording th { font: 13px var(--display); color: var(--muted); text-align: left; padding: 0.2rem 0.3rem; }
+.wording td { padding: 0.2rem 0.3rem 0.2rem 0; }
+.wording input { width: 100%; padding: 0.3rem 0.5rem; }
+.reads { margin: 0; padding: 0; list-style: none; font: 15.5px/1.5 var(--serif); }
+.reads li { padding: 0.45rem 0; border-bottom: 1px solid var(--border); }
+.reads li:last-child { border: 0; }
+.reads b { color: var(--link); font-weight: 400; }
+/* Moments */
+.moments { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+.moment { position: relative; padding: 1.1rem 1.3rem 1.3rem; border-radius: 16px; background: var(--bg); box-shadow: 0 0 0 1px var(--border-strong); }
+.moment > p.what { margin: 0 0 0.8rem; font: 13.5px var(--display); color: var(--muted); }
+.moment .banner { margin: 0.5rem 0; }
+.moment .toast { position: static; translate: none; display: inline-flex; align-items: center; gap: 0.8rem; }
+.gone-here { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem; color: var(--muted); }
+.gone-here s { font: 600 17px var(--display); }
+#theme { position: fixed; z-index: 20; right: 1rem; bottom: 1rem; background: var(--raised); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol><symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol><symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol><symbol id="i-panel-right-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></symbol><symbol id="i-image-plus" viewBox="0 0 24 24"><path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/></symbol><symbol id="i-log-out" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol><symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol><symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></symbol><symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol><symbol id="i-file-clock" viewBox="0 0 24 24"><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M14.5 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v4.512"/><path d="M7 15.5v1.7l1 .625"/><circle cx="7" cy="17" r="5"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></symbol><symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></symbol><symbol id="i-copy-plus" viewBox="0 0 24 24"><line x1="15" x2="15" y1="12" y2="18"/><line x1="12" x2="18" y1="15" y2="15"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol><symbol id="i-unlink" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="M17 20v2"/><path d="M2 7h2"/><path d="M20 17h2"/><path d="M7 2v2"/></symbol><symbol id="i-waypoints" viewBox="0 0 24 24"><path d="m10.586 5.414-5.172 5.172"/><path d="m18.586 13.414-5.172 5.172"/><path d="M6 12h12"/><circle cx="12" cy="20" r="2"/><circle cx="12" cy="4" r="2"/><circle cx="20" cy="12" r="2"/><circle cx="4" cy="12" r="2"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol><symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol><symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol><symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></symbol><symbol id="i-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/></symbol></svg>
+<div class="sheet-of-screens">
+
+<div class="caption" style="margin-top:0">
+<h2>1. Reading an entry</h2>
+<p>Edda's page in The Crown of Orrenmark. Each line starts from Edda: “Daughter of”, “Mother of”, “Ruled”. The past form is used because the reign has an end. Right-click any relationship for its menu. The names, dates, status and claim are from the medieval test world. Its Edda has no text, so the summary and article are written here from those facts. Words such as “ruled” and “mother of” are what its author would enter (the file says “holds” and “parent of”).</p>
+</div>
+<div class="frame"><div class="workspace" style="--h:950px">
+<div class="backdrop"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001b" data-zoom="250"></canvas></div>
+<header class="topbar"><span class="brand">The Crown of Orrenmark</span><span class="nav"><button class="ghost icon" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-left"/></svg></button><button class="ghost icon" aria-label="Forward" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-right"/></svg></button></span><button class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-search"/></svg> Search everything <kbd>Ctrl+Shift+F</kbd></button><span class="spacer"></span><label class="timeline"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg><select aria-label="Timeline"><option>Canon</option></select></label><button class="ghost icon" aria-label="Hide the panel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button><button class="ghost icon" aria-label="Page picture"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-image-plus"/></svg></button><button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-log-out"/></svg> Close universe</button></header>
+<nav class="sidebar"><div class="side-heading with-action"><h2>Encyclopedia</h2><button class="ghost icon" aria-label="New type"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><input class="side-filter" placeholder="Filter entries" aria-label="Filter entries"><ul class="tree"><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Holding</span> <span class="count">4</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">House</span> <span class="count">2</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Law</span> <span class="count">1</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-down"/></svg><span class="grow">Noble</span> <span class="count">8</span></button><ul class="tree"><li><button class="tree-item leaf">Aldric I</button></li><li><button class="tree-item leaf">Aldric II</button></li><li><button class="tree-item leaf selected">Edda</button></li><li><button class="tree-item leaf">Maud of Vail</button></li><li><button class="tree-item leaf">Osric</button></li><li><button class="tree-item leaf">Osric the Younger</button></li><li><button class="tree-item leaf">Robin Vail</button></li><li><button class="tree-item leaf">Ysolde Orren</button></li></ul></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Person</span> <span class="count">1</span></button></li></ul><div class="side-heading with-action"><h2>Kinds of relationship</h2><button class="ghost icon" aria-label="New kind of relationship"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><ul class="tree"><li><button class="tree-item"><span class="grow">Marriage</span> <span class="count">2</span></button></li><li><button class="tree-item"><span class="grow">Parentage</span> <span class="count">7</span></button></li><li><button class="tree-item"><span class="grow">Reign</span> <span class="count">5</span></button></li><li><button class="tree-item"><span class="grow">Vassalage</span> <span class="count">1</span></button></li></ul><h2 class="side-heading">Tools</h2><ul class="tree tools"><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg> Timeline <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-map"/></svg> Maps <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-network"/></svg> Graph <small>later</small></li></ul></nav>
+<main class="centre"><nav><ul class="tabs"><li class="tab"><button>Overview</button></li><li class="tab active"><button>Edda</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li><li class="tab"><button>Orrenmark</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li></ul></nav>
+<div class="page"><article>
+<div class="entry-head">
+<div class="title-row"><h1 class="title">Edda</h1><span class="title-actions"><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-pencil"/></svg> Edit</button><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-file-clock"/></svg> History</button><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-archive"/></svg> Archive</button></span></div>
+<p class="subtitle">Noble · <span class="tag">Canon</span></p>
+<p class="lede">The fourth of House Orren to wear the crown, and the only one who had to argue for it.</p>
+</div>
+<div class="doc"><p style="margin-top:0">Edda was crowned in year 1077, the year <span class="live">Aldric II</span> died. <span class="live">Robin Vail</span> claimed the crown within the month, in the right of <span class="live">Maud of Vail</span>. <span class="live">The Law of the Eldest</span> spoke for her.</p></div>
+<section class="rels" aria-label="Relationships"><header><h2>Relationships</h2><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg> Add</button></header>
+<div class="rel-group"><h3>Daughter of</h3><ul><li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001a" data-zoom="60"></canvas></span><span class="rel-name"><button>Aldric II</button><small class="muted">Noble</small></span><span class="rel-when"></span></li></ul></div>
+<div class="rel-group"><h3>Mother of</h3><ul><li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001d" data-zoom="60"></canvas></span><span class="rel-name"><button>Osric the Younger</button><small class="muted">Noble</small></span><span class="rel-when"></span></li></ul></div>
+<div class="rel-group"><h3>Married to</h3><ul><li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001c" data-zoom="60"></canvas></span><span class="rel-name"><button>Robin Vail</button><small class="muted">Noble</small><span class="tag">Disputed</span></span><span class="rel-when">year 1078 to<br>between year 1081 and year 1084</span></li></ul></div>
+<div class="rel-group"><h3>Ruled</h3><ul><li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001f" data-zoom="60"></canvas></span><span class="rel-name"><button>Orrenmark</button><small class="muted">Holding</small></span><span class="rel-when">year 1077 to year 1101 day 3</span></li></ul></div>
+</section>
+</article></div></main>
+<aside class="details"><div class="sheet"><h2 class="side-heading">Noble</h2><dl class="infobox"><div><dt>From</dt><dd>year 1055</dd></div><div><dt>To</dt><dd>year 1101 day 3</dd></div><div><dt>Sex</dt><dd>Female</dd></div><div><dt>House</dt><dd><button class="link">House Orren</button></dd></div></dl><h2 class="side-heading">Tags</h2><div class="chips"><span class="chip">claimant</span></div><h2 class="side-heading">Linked from</h2><p class="side-empty">Nothing links here yet.</p></div></aside>
+</div></div>
+
+<div class="caption"><h2>2. The same relationships from the other side, with the right-click menu</h2>
+<p>Orrenmark lists who ruled it. Where three or more have dates, they are also drawn to scale: a hatched edge is an uncertain date, the small hatched bar is a claim. The menu belongs to Edda's line, so it holds what can be done with the relationship, with Edda and with this kind of relationship.</p></div>
+<div class="frame"><div class="workspace" style="--h:960px">
+<div class="backdrop"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001f" data-zoom="250"></canvas></div>
+<header class="topbar"><span class="brand">The Crown of Orrenmark</span><span class="nav"><button class="ghost icon" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-left"/></svg></button><button class="ghost icon" aria-label="Forward" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-right"/></svg></button></span><button class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-search"/></svg> Search everything <kbd>Ctrl+Shift+F</kbd></button><span class="spacer"></span><label class="timeline"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg><select aria-label="Timeline"><option>Canon</option></select></label><button class="ghost icon" aria-label="Hide the panel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button><button class="ghost icon" aria-label="Page picture"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-image-plus"/></svg></button><button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-log-out"/></svg> Close universe</button></header>
+<nav class="sidebar"><div class="side-heading with-action"><h2>Encyclopedia</h2><button class="ghost icon" aria-label="New type"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><input class="side-filter" placeholder="Filter entries" aria-label="Filter entries"><ul class="tree"><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-down"/></svg><span class="grow">Holding</span> <span class="count">4</span></button><ul class="tree"><li><button class="tree-item leaf">Duchy of Vail</button></li><li><button class="tree-item leaf">Orrenkeep</button></li><li><button class="tree-item leaf selected">Orrenmark</button></li><li><button class="tree-item leaf">Vailford</button></li></ul></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">House</span> <span class="count">2</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Law</span> <span class="count">1</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Noble</span> <span class="count">8</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Person</span> <span class="count">1</span></button></li></ul><div class="side-heading with-action"><h2>Kinds of relationship</h2><button class="ghost icon" aria-label="New kind of relationship"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><ul class="tree"><li><button class="tree-item"><span class="grow">Marriage</span> <span class="count">2</span></button></li><li><button class="tree-item"><span class="grow">Parentage</span> <span class="count">7</span></button></li><li><button class="tree-item"><span class="grow">Reign</span> <span class="count">5</span></button></li><li><button class="tree-item"><span class="grow">Vassalage</span> <span class="count">1</span></button></li></ul><h2 class="side-heading">Tools</h2><ul class="tree tools"><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg> Timeline <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-map"/></svg> Maps <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-network"/></svg> Graph <small>later</small></li></ul></nav>
+<main class="centre"><nav><ul class="tabs"><li class="tab"><button>Overview</button></li><li class="tab"><button>Edda</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li><li class="tab active"><button>Orrenmark</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li></ul></nav>
+<div class="page"><article>
+<div class="entry-head">
+<div class="title-row"><h1 class="title">Orrenmark</h1><span class="title-actions"><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-pencil"/></svg> Edit</button><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-file-clock"/></svg> History</button><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-archive"/></svg> Archive</button></span></div>
+<p class="subtitle">Holding · <span class="tag">Canon</span></p>
+</div>
+<section class="rels" style="margin-top:0" aria-label="Relationships"><header><h2>Relationships</h2><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg> Add</button></header>
+<div class="rel-group"><h3>Ruled by</h3><div>
+<div class="reigns" aria-hidden="true"><ol>
+<li class="fuzzy" style="--a:0.4%;--w:27.8%">Aldric I</li><li style="--a:28.2%;--w:20.5%">Osric</li><li style="--a:48.7%;--w:30.2%">Aldric II</li><li style="--a:78.9%;--w:21.1%">Edda</li><li class="claimed" style="--a:79.2%;--w:1.9%"></li></ol>
+<div class="years"><span>year 987</span><span>year 1101</span></div></div>
+<ul>
+<li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-000000000016" data-zoom="60"></canvas></span><span class="rel-name"><button>Aldric I</button><small class="muted">Noble</small></span><span class="rel-when">between year 987 and year 988<br>to year 1019 day 40</span></li>
+<li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-000000000018" data-zoom="60"></canvas></span><span class="rel-name"><button>Osric</button><small class="muted">Noble</small></span><span class="rel-when">year 1019 day 40<br>to year 1042 day 200</span></li>
+<li class="rel "><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001a" data-zoom="60"></canvas></span><span class="rel-name"><button>Aldric II</button><small class="muted">Noble</small></span><span class="rel-when">year 1042 day 200 to year 1077</span></li>
+<li class="rel at"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001b" data-zoom="60"></canvas></span><span class="rel-name"><button>Edda</button><small class="muted">Noble</small></span><span class="rel-when">year 1077 to year 1101 day 3</span></li>
+<li class="rel claim"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001c" data-zoom="60"></canvas></span><span class="rel-name"><button>Robin Vail</button><small class="muted">Noble</small><span class="tag">Disputed</span></span><span class="rel-when">year 1077 day 30 to year 1079</span><p class="rel-note">Claimed by House Vail. Source: Chronicle of Vailford, leaf 12.</p></li>
+</ul></div></div>
+</section></article></div></main>
+<aside class="details"><div class="sheet"><h2 class="side-heading">Holding</h2><dl class="infobox"><div><dt>Rank</dt><dd>Kingdom</dd></div></dl><h2 class="side-heading">Linked from</h2><ul class="tree"><li><button class="tree-item leaf link">Duchy of Vail</button></li><li><button class="tree-item leaf link">Orrenkeep</button></li></ul></div></aside>
+<div class="popup page-menu" role="menu" style="left:838px;top:512px" id="menu">
+<small class="muted">Edda, ruled Orrenmark</small>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-book-open"/></svg> Open Edda</button>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-pencil"/></svg> Edit Edda</button>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-archive"/></svg> Archive Edda</button>
+<hr>
+<button class="ghost" style="background:var(--hover)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-link"/></svg> Edit this relationship…</button>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-copy-plus"/></svg> Add another “ruled by”…</button>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg> Add a relationship…</button>
+<button class="ghost danger"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-unlink"/></svg> Remove this relationship</button>
+<hr>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-waypoints"/></svg> Edit the kind “Reign”</button>
+<button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-image-plus"/></svg> Choose a picture…</button>
+</div>
+</div></div>
+
+<div class="caption"><h2>3. Editing: one relationship open, another being added</h2>
+<p>A relationship is a sentence with blanks, on the page where it is read. It is saved as you type, like the rest of the entry. Below it, a new one: pick how it reads from Edda's side (only kinds that fit a Noble are offered), then who. In the app only one of the two is open at a time; both are shown here to save a screen. The note is made up.</p></div>
+<div class="frame"><div class="workspace" style="--h:1560px">
+<div class="backdrop low"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001b" data-zoom="250"></canvas></div>
+<header class="topbar"><span class="brand">The Crown of Orrenmark</span><span class="nav"><button class="ghost icon" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-left"/></svg></button><button class="ghost icon" aria-label="Forward" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-right"/></svg></button></span><button class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-search"/></svg> Search everything <kbd>Ctrl+Shift+F</kbd></button><span class="spacer"></span><label class="timeline"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg><select aria-label="Timeline"><option>Canon</option></select></label><button class="ghost icon" aria-label="Hide the panel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button><button class="ghost icon" aria-label="Page picture"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-image-plus"/></svg></button><button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-log-out"/></svg> Close universe</button></header>
+<nav class="sidebar"><div class="side-heading with-action"><h2>Encyclopedia</h2><button class="ghost icon" aria-label="New type"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><input class="side-filter" placeholder="Filter entries" aria-label="Filter entries"><ul class="tree"><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Holding</span> <span class="count">4</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">House</span> <span class="count">2</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Law</span> <span class="count">1</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-down"/></svg><span class="grow">Noble</span> <span class="count">8</span></button><ul class="tree"><li><button class="tree-item leaf">Aldric I</button></li><li><button class="tree-item leaf">Aldric II</button></li><li><button class="tree-item leaf selected">Edda</button></li><li><button class="tree-item leaf">Maud of Vail</button></li><li><button class="tree-item leaf">Osric</button></li><li><button class="tree-item leaf">Osric the Younger</button></li><li><button class="tree-item leaf">Robin Vail</button></li><li><button class="tree-item leaf">Ysolde Orren</button></li></ul></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Person</span> <span class="count">1</span></button></li></ul><div class="side-heading with-action"><h2>Kinds of relationship</h2><button class="ghost icon" aria-label="New kind of relationship"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><ul class="tree"><li><button class="tree-item"><span class="grow">Marriage</span> <span class="count">2</span></button></li><li><button class="tree-item"><span class="grow">Parentage</span> <span class="count">7</span></button></li><li><button class="tree-item"><span class="grow">Reign</span> <span class="count">5</span></button></li><li><button class="tree-item"><span class="grow">Vassalage</span> <span class="count">1</span></button></li></ul><h2 class="side-heading">Tools</h2><ul class="tree tools"><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg> Timeline <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-map"/></svg> Maps <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-network"/></svg> Graph <small>later</small></li></ul></nav>
+<main class="centre"><nav><ul class="tabs"><li class="tab"><button>Overview</button></li><li class="tab active"><button>Edda</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li><li class="tab"><button>Orrenmark</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li></ul></nav>
+<div class="page"><article>
+<div class="entry-head">
+<div class="title-row"><input class="title edit" value="Edda" aria-label="Name"><span class="save-status">Saved</span><button class="primary"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-check"/></svg> Done</button></div>
+<p class="subtitle">Noble · <span class="tag">Canon</span></p>
+<textarea class="lede edit" rows="2" aria-label="Summary">The fourth of House Orren to wear the crown, and the only one who had to argue for it.</textarea>
+</div>
+<p class="muted" style="margin:0">(the article and its toolbar, as today)</p>
+<section class="rels" aria-label="Relationships"><header><h2>Relationships</h2></header>
+<div class="rel-group"><h3>Daughter of</h3><ul><li class="rel  edits"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001a" data-zoom="60"></canvas></span><span class="rel-name"><button>Aldric II</button><small class="muted">Noble</small></span><span class="rel-when"></span><span class="rel-do"><button class="ghost icon" aria-label="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-pencil"/></svg></button><button class="ghost icon" aria-label="Remove"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-unlink"/></svg></button></span></li></ul></div>
+<div class="rel-group"><h3>Mother of</h3><ul><li class="rel  edits"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001d" data-zoom="60"></canvas></span><span class="rel-name"><button>Osric the Younger</button><small class="muted">Noble</small></span><span class="rel-when"></span><span class="rel-do"><button class="ghost icon" aria-label="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-pencil"/></svg></button><button class="ghost icon" aria-label="Remove"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-unlink"/></svg></button></span></li></ul></div>
+<div class="rel-group"><h3>Married to</h3><ul><li class="rel  edits"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001c" data-zoom="60"></canvas></span><span class="rel-name"><button>Robin Vail</button><small class="muted">Noble</small><span class="tag">Disputed</span></span><span class="rel-when">year 1078 to<br>between year 1081 and year 1084</span><span class="rel-do"><button class="ghost icon" aria-label="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-pencil"/></svg></button><button class="ghost icon" aria-label="Remove"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-unlink"/></svg></button></span></li></ul></div>
+<div class="sentence">
+<div class="line"><span>Edda</span><span>ruled</span><span class="who">Orrenmark</span><span class="word">from</span><input value="year 1077" aria-label="From"><span class="word">to</span><input class="now" value="year 1101 day 3" aria-label="To"></div>
+<p class="hint">“year 1077”, “year 1077 day 12” or “between year 1081 and year 1084”. Leave an end empty if it is open or not known.</p>
+<div class="more">
+<label>Canon status<select><option>Canon</option></select></label>
+<label>State<input placeholder="secret, estranged, in name only…"></label>
+<label>Strength<input type="number" placeholder="Any number"></label>
+<label class="wide">Source<input placeholder="Where this is written: a chronicle, a chapter, your notes"></label>
+<label class="wide">Notes<textarea rows="2">Crowned at Orrenkeep while the claimants' trial was still sitting.</textarea></label>
+</div>
+<footer><button class="ghost danger"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-unlink"/></svg> Remove</button><span class="spacer"></span><button class="ghost">Fewer details</button><button><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-check"/></svg> Close</button></footer>
+</div>
+<div class="sentence" style="margin-top:1.4rem">
+<div class="phrases" role="group" aria-label="How is it related?">
+<button>daughter of</button><button aria-pressed="true">mother of</button><button>married to</button><button>ruled</button><button class="new"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg> New kind…</button></div>
+<div class="line"><span>Edda</span><span>mother of</span><input class="now" value="os" aria-label="Who?" style="min-width:14rem"></div>
+<div class="popup finder" style="position:static;margin:0.5rem 0 0 7.6rem"><ul role="listbox">
+<li aria-selected="true"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-000000000018" data-zoom="60"></canvas></span><span class="entry-name">Osric</span><small>Noble, year 990 to 1042</small></li>
+<li><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001d" data-zoom="60"></canvas></span><span class="entry-name">Osric the Younger</span><small>Noble, from year 1080</small></li>
+<li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg> New Noble “os”</li></ul>
+<p>Only a Person or a Noble can have a mother here.</p></div>
+
+<footer><small class="muted">Saved once you choose who.</small><span class="spacer"></span><button class="ghost">Cancel</button></footer>
+</div>
+</section></article></div></main>
+<aside class="details"><div class="sheet"><h2 class="side-heading">Noble</h2><dl class="infobox editing"><div><dt>Canon status</dt><dd><select><option>Canon</option></select></dd></div><div><dt>From</dt><dd><input value="year 1055"></dd></div><div><dt>To</dt><dd><input value="year 1101 day 3"></dd></div><div><dt>Sex</dt><dd><select><option>Female</option></select></dd></div><div><dt>Epithet</dt><dd><input></dd></div><div><dt>House</dt><dd><select><option>House Orren</option></select></dd></div></dl><h2 class="side-heading">Tags</h2><div class="chips"><span class="chip">claimant <button class="chip-remove"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></span></div></div></aside>
+</div></div>
+
+<div class="caption"><h2>4. A kind of relationship</h2>
+<p>Drawn as the link it makes: who is on each side, and how it reads in each direction. The rules are sentences about this world's own words. “How it reads” uses real entries of the world.</p></div>
+<div class="frame"><div class="workspace no-details" style="--h:1040px">
+<div class="backdrop low"><canvas class="terrain" data-seed="01900000-0001-7000-8000-000000000010" data-zoom="170"></canvas></div>
+<header class="topbar"><span class="brand">The Crown of Orrenmark</span><span class="nav"><button class="ghost icon" aria-label="Back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-left"/></svg></button><button class="ghost icon" aria-label="Forward" aria-disabled="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-arrow-right"/></svg></button></span><button class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-search"/></svg> Search everything <kbd>Ctrl+Shift+F</kbd></button><span class="spacer"></span><label class="timeline"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg><select aria-label="Timeline"><option>Canon</option></select></label><button class="ghost icon" aria-label="Hide the panel"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-panel-right-close"/></svg></button><button class="ghost icon" aria-label="Page picture"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-image-plus"/></svg></button><button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-log-out"/></svg> Close universe</button></header>
+<nav class="sidebar"><div class="side-heading with-action"><h2>Encyclopedia</h2><button class="ghost icon" aria-label="New type"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><input class="side-filter" placeholder="Filter entries" aria-label="Filter entries"><ul class="tree"><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Holding</span> <span class="count">4</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">House</span> <span class="count">2</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Law</span> <span class="count">1</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Noble</span> <span class="count">8</span></button></li><li><button class="tree-item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-chevron-right"/></svg><span class="grow">Person</span> <span class="count">1</span></button></li></ul><div class="side-heading with-action"><h2>Kinds of relationship</h2><button class="ghost icon" aria-label="New kind of relationship"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg></button></div><ul class="tree"><li><button class="tree-item"><span class="grow">Marriage</span> <span class="count">2</span></button></li><li><button class="tree-item selected"><span class="grow">Parentage</span> <span class="count">7</span></button></li><li><button class="tree-item"><span class="grow">Reign</span> <span class="count">5</span></button></li><li><button class="tree-item"><span class="grow">Vassalage</span> <span class="count">1</span></button></li></ul><h2 class="side-heading">Tools</h2><ul class="tree tools"><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-history"/></svg> Timeline <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-map"/></svg> Maps <small>later</small></li><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-network"/></svg> Graph <small>later</small></li></ul></nav>
+<main class="centre"><nav><ul class="tabs"><li class="tab"><button>Overview</button></li><li class="tab"><button>Edda</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li><li class="tab"><button>Orrenmark</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li><li class="tab active"><button>Edit Parentage</button><button class="tab-close" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></li></ul></nav>
+<div class="page"><div class="type-editor">
+<div class="type-head"><input class="type-name" value="Parentage" aria-label="Name of this kind"><span class="muted">7 relationships</span><span class="spacer"></span><button class="ghost"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-trash-2"/></svg> Delete kind</button></div>
+<div class="link-map">
+<div class="pole"><canvas class="terrain" data-seed="01900000-0001-7000-8000-000000000002" data-zoom="110"></canvas><small>From</small><div class="chips"><span class="chip">Person <button class="chip-remove" aria-label="Remove Person"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></span></div><small>Nobles too: they are Persons</small><select aria-label="Add a type"><option>Add a type…</option></select></div>
+<div class="ways">
+<div class="way there"><label>Reads<input value="parent of" aria-label="From the first side"></label><label>Once it has ended<input class="quiet" placeholder="parent of" aria-label="Past form"></label></div>
+<div class="way back"><label>Reads<input value="child of" aria-label="From the other side"></label><label>Once it has ended<input class="quiet" placeholder="child of" aria-label="Past form, other side"></label></div>
+</div>
+<div class="pole"><canvas class="terrain" data-seed="01900000-0001-7000-8000-000000000011" data-zoom="110"></canvas><small>To</small><div class="chips"><span class="chip">Person <button class="chip-remove" aria-label="Remove Person"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-x"/></svg></button></span></div><small>Nobles too: they are Persons</small><select aria-label="Add a type"><option>Add a type…</option></select></div>
+</div>
+<div class="kind-cols">
+<section><h2>Rules</h2>
+<label class="rule"><input type="checkbox"><span>It is the same from both sides<small class="muted">Like a marriage: one wording, no direction.</small></span></label>
+<label class="rule"><input type="checkbox" checked><span>It never runs in a circle<small class="muted">Nobody can be their own ancestor. A relationship that would close a circle is refused.</small></span></label>
+<div class="rule"><span>At one time, an entry is parent of <select aria-label="How many at most"><option>any number</option></select></span></div>
+<div class="rule"><span>At one time, an entry is child of <select aria-label="How many at most, other side"><option>at most 2</option></select></span></div>
+<label class="rule"><input type="checkbox"><span>The parent must exist while it lasts</span></label>
+<label class="rule"><input type="checkbox"><span>The child must exist while it lasts</span></label>
+<small class="muted">Only circles and types that don't fit are refused. Everything else is saved and pointed out.</small></section>
+<section><h2>Words that depend on the entry</h2>
+<table class="wording"><thead><tr><th style="width:26%">When Sex is</th><th>parent of</th><th>child of</th></tr></thead><tbody>
+<tr><td>Female</td><td><input value="mother of" aria-label="Female, parent of"></td><td><input value="daughter of" aria-label="Female, child of"></td></tr>
+<tr><td>Male</td><td><input value="father of" aria-label="Male, parent of"></td><td><input value="son of" aria-label="Male, child of"></td></tr></tbody></table>
+<p class="hint muted" style="font-size:13px">Uses a choice field of the types above. Change field: <select style="padding:0.1rem 0.5rem;font-size:13px"><option>Sex</option></select></p>
+<h2 style="margin-top:1.1rem">What it records</h2>
+<p class="side-empty" style="margin-left:0">Dates, canon status, state, strength, source and notes are always there.</p>
+<button class="ghost" style="margin-left:-0.8rem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-plus"/></svg> Add a field</button></section>
+<section><h2>How it reads</h2><ul class="reads">
+<li>Edda: daughter of <b>Aldric II</b></li><li>Edda: mother of <b>Osric the Younger</b></li><li>Aldric I: father of <b>Osric</b> and <b>Ysolde Orren</b></li><li>Osric: son of <b>Aldric I</b> and <b>Maud of Vail</b></li></ul></section>
+</div>
+<div class="type-actions"><button class="ghost">Discard</button><button class="primary">Review and apply</button></div>
+</div></div></main>
+</div></div>
+
+<div class="caption"><h2>5. Four moments</h2></div>
+<div class="moments">
+<div class="moment"><p class="what">A circle is refused. The words name the way round, so the mistake can be found.</p>
+<div class="sentence"><div class="line"><span>Edda</span><span>mother of</span><span class="who">Ysolde Orren</span></div>
+<p class="banner" role="alert">Not added, because it would run in a circle: Ysolde Orren is parent of Aldric II, Aldric II is parent of Edda.</p></div></div>
+<div class="moment"><p class="what">A date that doesn't fit is saved and pointed out, in reading too.</p>
+<ul style="list-style:none;margin:0;padding:0"><li class="rel"><span class="seal"><canvas class="terrain" data-seed="01900000-0001-7000-8000-00000000001f" data-zoom="60"></canvas></span><span class="rel-name"><button>Orrenmark</button><small class="muted">Holding</small></span><span class="rel-when">year 1077 to year 1103</span><span class="field-problem">This lasts longer than Edda, who ends in year 1101 day 3.</span></li></ul></div>
+<div class="moment"><p class="what">Another timeline has its own version, or none, of a relationship. (The medieval world has one timeline; “The claimant wins” is made up for this picture.)</p>
+<div class="banner notice" style="margin-top:0">Changes here apply only to The claimant wins.</div>
+<div class="gone-here"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-unlink"/></svg><s>Ruled Orrenmark</s><small>not in this timeline</small><span class="spacer"></span><button class="ghost"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-rotate-ccw"/></svg> Bring back</button></div></div>
+<div class="moment"><p class="what">Removing asks nothing, because it can be undone.</p>
+<p class="toast"><span>Removed: Edda ruled Orrenmark</span><button class="ghost" style="color:var(--link)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-undo-2"/></svg> Undo</button></p></div>
+</div>
+</div>
+<button id="theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-sun-moon"/></svg> Light or dark</button>
+<script>
+/* ===== app/ui/src/drawTerrain.ts without its types ===== */
+// The drawn map behind a page (redesign "Chart"): decoration, the same every time for the same id. Not real geography.
+
+                                              
+                                                                                                                                                   
+
+const PALETTES                                    = {
+  dark: { land: [[38, 72, 78], [68, 94, 82]], sea: [[17, 48, 64], [10, 26, 36]], landLine: [214, 205, 170], seaLine: [92, 150, 168], coast: [255, 133, 98], lines: [0.5, 0.34] },
+  light: { land: [[240, 232, 205], [222, 210, 170]], sea: [[212, 230, 235], [168, 203, 214]], landLine: [122, 100, 52], seaLine: [52, 110, 130], coast: [194, 71, 42], lines: [0.45, 0.45] },
+};
+
+const SEA = 0.47;
+const LINES = 30;
+/** Heights are worked out every few pixels and blended between: far quicker, and the lines stay smooth. */
+const STEP = 4;
+
+/** Heights from 0 to 1 at any point, decided by the seed alone. */
+function heights(seed        ) {
+  let s = 0;
+  for (const c of seed) s = (Math.imul(s, 31) + c.charCodeAt(0)) >>> 0;
+  const corner = (x        , y        ) => {
+    let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + s) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const ease = (t        ) => t * t * t * (t * (t * 6 - 15) + 10);
+  const noise = (x        , y        ) => {
+    const [i, j] = [Math.floor(x), Math.floor(y)];
+    const [a, b] = [ease(x - i), ease(y - j)];
+    return (corner(i, j) * (1 - a) + corner(i + 1, j) * a) * (1 - b) + (corner(i, j + 1) * (1 - a) + corner(i + 1, j + 1) * a) * b;
+  };
+  return (x        , y        ) => noise(x, y) * 0.6 + noise(x * 2.1 + 9, y * 2.1) * 0.26 + noise(x * 4.3, y * 4.3 + 5) * 0.1 + noise(x * 9, y * 9) * 0.04;
+}
+
+/** RGBA pixels of a map with contour lines. `zoom` is the size of its larger features in pixels, `ratio` the screen's pixel ratio. */
+function drawTerrain(seed        , width        , height        , zoom        , palette         , ratio = 1)                                 {
+  const at = heights(seed);
+  const across = Math.ceil(width / STEP) + 2;
+  const coarse = new Float32Array(across * (Math.ceil(height / STEP) + 2));
+  for (let i = 0; i < coarse.length; i++) coarse[i] = at(((i % across) * STEP) / (zoom * ratio), (Math.floor(i / across) * STEP) / (zoom * ratio));
+  const field = new Float32Array((width + 1) * (height + 1));
+  for (let y = 0; y <= height; y++) {
+    const row = Math.floor(y / STEP) * across;
+    const b = (y % STEP) / STEP;
+    for (let x = 0; x <= width; x++) {
+      const i = row + Math.floor(x / STEP);
+      const a = (x % STEP) / STEP;
+      field[y * (width + 1) + x] = (coarse[i] * (1 - a) + coarse[i + 1] * a) * (1 - b) + (coarse[i + across] * (1 - a) + coarse[i + across + 1] * a) * b;
+    }
+  }
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * (width + 1) + x;
+      const h = field[i];
+      const slope = (Math.hypot(field[i + 1] - h, field[i + width + 1] - h) * LINES + 1e-5) * ratio;
+      const level = Math.round(h * LINES);
+      const major = level % 5 === 0;
+      const land = h > SEA;
+      const line = Math.max(0, 1 - Math.max(0, Math.abs(h * LINES - level) / slope - (major ? 0.45 : 0.1))) * (major ? 1 : 0.55) * palette.lines[land ? 0 : 1];
+      const coast = Math.min(1, Math.max(0, 1.6 - (Math.abs(h - SEA) * LINES) / slope));
+      const far = Math.min(1, Math.abs(h - SEA) * 4);
+      const [near, end] = land ? palette.land : palette.sea;
+      const ink = land ? palette.landLine : palette.seaLine;
+      for (let c = 0; c < 3; c++) {
+        const ground = near[c] + (end[c] - near[c]) * far;
+        const drawn = ground + (ink[c] - ground) * line;
+        pixels[(y * width + x) * 4 + c] = drawn + (palette.coast[c] - drawn) * coast;
+      }
+      pixels[(y * width + x) * 4 + 3] = 255;
+    }
+  }
+  return pixels;
+}
+
+function drawAll() {
+  const theme = document.documentElement.dataset.theme;
+  for (const c of document.querySelectorAll("canvas[data-seed]")) {
+    const [w, h] = [c.clientWidth, c.clientHeight];
+    if (!w || !h) continue;
+    c.width = w; c.height = h;
+    c.getContext("2d").putImageData(new ImageData(drawTerrain(c.dataset.seed, w, h, Number(c.dataset.zoom), PALETTES[theme]), w, h), 0, 0);
+  }
+}
+drawAll();
+document.getElementById("theme").onclick = () => {
+  document.documentElement.dataset.theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  drawAll();
+};
+// Right-click works on every relationship line of the mockup: the drawn menu, with that line's names.
+const drawn = document.getElementById("menu");
+const strip = document.createElement("div");
+document.body.append(strip);
+document.addEventListener("contextmenu", (e) => {
+  const line = e.target.closest(".rel");
+  if (!line) return;
+  e.preventDefault();
+  const name = line.querySelector(".rel-name button").textContent;
+  const phrase = line.closest(".rel-group")?.querySelector("h3").textContent ?? "";
+  const kind = { "Ruled": "Reign", "Ruled by": "Reign", "Married to": "Marriage" }[phrase] ?? "Parentage";
+  const menu = drawn.cloneNode(true);
+  menu.removeAttribute("id");
+  menu.querySelector("small").textContent = `${phrase} ${name}`;
+  for (const b of menu.querySelectorAll("button")) {
+    const t = b.lastChild;
+    t.textContent = t.textContent.replace("Edda", name).replace("Reign", kind).replace("Add another “ruled by”…", `Add another “${phrase.toLowerCase()}”…`);
+  }
+  strip.replaceChildren(menu);
+  const box = menu.getBoundingClientRect();
+  menu.style.cssText = `position:fixed;left:${Math.min(e.clientX, innerWidth - box.width - 8)}px;top:${Math.min(e.clientY, innerHeight - box.height - 8)}px`;
+});
+document.addEventListener("click", () => strip.replaceChildren());
+document.addEventListener("keydown", (e) => e.key === "Escape" && strip.replaceChildren());
+</script>
+</body>
+</html>
