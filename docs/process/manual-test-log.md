@@ -451,3 +451,26 @@ A release build with its own identifier and profile, on scratch copies of The Cr
 Also run for part 2, after its merge request was written: a half-typed tag stays when the window crosses 1000 pixels; a new kind made in the editor is saved and listed; one without words is refused (the reason was out of sight; part 3 scrolls to it, covered by a test only).
 
 Not run: Linux by hand; a screen reader; a slow or failing disk (the lost-text fixes are covered by tests only).
+
+## 2026-12-23: folders in the sidebar, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, on a scratch copy of The Crown of Orrenmark, driven with real mouse and key events. Steps 1 to 6 were run on the first build, 7 to 14 on the last one.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open a universe without folders; switch to Folders | Pass: opens with Types, and with Folders the next time |
+| 2 | Make folders, one inside another; a taken name; Esc | Pass: the refusal stands beside the box, Esc leaves nothing |
+| 3 | Move by "Move to folder…", by mouse and with Shift+F10 only; Ctrl+Z, Ctrl+Y | Pass |
+| 4 | Rename with F2, filter, a new entry in a folder | Pass |
+| 5 | Delete a folder with a folder inside, then Undo | Pass: what was inside moves up, and comes back |
+| 6 | At 480 pixels, dark and light | The menu opened behind the drawer: **failed**, fixed, and seen on top afterwards |
+| 7 | Drag one entry, three at once, and a folder, onto a closed folder and to "Top level" | Pass, each with one Undo |
+| 8 | Esc in a drag; a folder onto its own child; a click that shakes by 2 pixels | Pass: nothing moves, and the click opens the entry |
+| 9 | Drop on an entry inside an open folder | Pass: goes into that folder |
+| 10 | Pick, unpick, pick another with Ctrl+click | Pass: only the last is picked |
+| 11 | Type a taken name, then click an entry | Pass: the entry opens, the name and the reason stay |
+| 12 | Alt+Left with a row focused | Pass: goes back |
+| 13 | Drop a file and a web link on the page, the sidebar and both editors (drops sent through the browser's own test interface) | Pass: the app never leaves its page; in the visual editor the link's text is inserted |
+| 14 | "New folder" twice | **Failed**: the cursor wasn't in the second box. Fixed, covered by a test only |
+
+Not run: Linux by hand; touch; a screen reader; a real drag from Explorer or a browser window; Alt+Tab while a name is typed (tests only); scrolling at the edge of a long list.
