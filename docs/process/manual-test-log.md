@@ -362,3 +362,15 @@ Not run: macOS, Linux, a real screen reader, Windows' own high-contrast setting,
 | 8 | before the review fixes | `validate` and `migrate --dry-run` on 10,000 entries (116 MB) | 9 s and 13 s, unoptimised build |
 
 Not run: Linux (CI runs the automated tests there), an optimised build, the app open on the same universe (the reviewer ran `validate` and `--dry-run` against another program writing to the database: no failures).
+
+## 2026-12-22: checks of the libraries (issue #16), Windows 11 Pro 10.0.26300
+
+cargo-deny 0.22.3 and npm, run by hand with the rules CI uses.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | `cargo-deny --all-features check` and `npm audit --audit-level=high` on the app | Pass: nothing found, also with `--locked` and withdrawn versions refused, added after the review |
+| 2 | `node tools/check_npm_licences.mjs` on the app | Pass: 81 shipped libraries, none refused |
+| 3 | `npm audit` on a project with lodash 4.17.15 | Fails, as it should |
+| 4 | The licence check on a lock file with one GPL-3.0 library and one without a licence | Fails and names both. After the review: also fails on a library from a Git address |
+| 5 | cargo-deny on projects with smallvec 1.6.0 (RUSTSEC-2021-0003), term_size 0.3 (unmaintained), gmp-mpfr-sys (LGPL), and a library from GitHub | Each fails, for that reason |
