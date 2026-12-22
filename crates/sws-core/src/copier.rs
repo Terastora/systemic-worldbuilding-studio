@@ -21,7 +21,7 @@ const QUIET: Duration = Duration::from_secs(30);
 /// Before the first new try after a run that left something undone. Each further one waits twice as long.
 const RETRY: Duration = Duration::from_secs(60);
 /// On closing, the copy is only written if the last run was quicker than this.
-const QUICK: Duration = Duration::from_secs(2);
+pub const QUICK: Duration = Duration::from_secs(2);
 
 /// The copy of a universe's entries as files, for its overview.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -215,22 +215,23 @@ impl Copier {
         self.entry_files(u)
     }
 
-    /// Just before the open universe is closed: its folder, if `write_last` should then be called.
-    pub fn leave(&self, session: &Session) -> Option<PathBuf> {
+    /// Just before the open universe is closed: its folder, if `write_last` should then be called. `quick` is `QUICK`,
+    /// except in tests, which must not depend on how busy the computer is.
+    pub fn leave(&self, session: &Session, quick: Duration) -> Option<PathBuf> {
         let c = self.known().take()?;
         let last = session
             .with_current(|u| Ok(u.has_entry_files()?.then_some(u.last_change()?)))
             .ok()??;
         let here = Path::new(&session.current()?.path) == c.dir;
         // Otherwise the next opening brings the files up to date.
-        let quick = c.report.is_some() && !c.writing && c.took < QUICK;
+        let quick = c.report.is_some() && !c.writing && c.took < quick;
         (here && quick && c.tried != Some(last)).then_some(c.dir)
     }
 }
 
 /// Writes what is new when a universe has been closed. Gives up after a moment: the next opening goes on.
-pub fn write_last(dir: &Path) {
-    let end = Instant::now() + 2 * QUICK;
+pub fn write_last(dir: &Path, quick: Duration) {
+    let end = Instant::now() + 2 * quick;
     if let Err(e) = copy_until(dir, || Instant::now() > end) {
         eprintln!("the entries were not written as files on closing: {e}");
     }

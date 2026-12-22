@@ -103,7 +103,7 @@ fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), Core
     let open = open_folder(&state);
     let unwritten = {
         let mut s = session(&state);
-        let unwritten = COPIER.leave(&s);
+        let unwritten = COPIER.leave(&s, sws_core::QUICK);
         s.close(&TauriSink(app));
         unwritten
     };
@@ -118,7 +118,7 @@ fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), Core
         None => Ok(()),
     };
     if let Some(dir) = unwritten {
-        sws_core::write_last(&dir);
+        sws_core::write_last(&dir, sws_core::QUICK);
     }
     backed_up
 }
@@ -664,9 +664,9 @@ fn finish_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(),
     {
         eprintln!("automatic backup failed: {e}");
     }
-    let unwritten = COPIER.leave(&session(&state));
+    let unwritten = COPIER.leave(&session(&state), sws_core::QUICK);
     if let Some(dir) = unwritten {
-        sws_core::write_last(&dir);
+        sws_core::write_last(&dir, sws_core::QUICK);
     }
     // Any other backup or restore still running, and a run of the copy, which ends early.
     let _done = WORKING.write().unwrap_or_else(|e| e.into_inner());

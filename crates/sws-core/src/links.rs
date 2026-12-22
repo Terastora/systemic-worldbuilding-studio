@@ -13,7 +13,7 @@ fn entity_id(url: &str) -> Option<&str> {
     (!id.is_empty()).then_some(id)
 }
 
-fn parser(body: &str) -> Parser<'_> {
+pub(crate) fn parser(body: &str) -> Parser<'_> {
     let gfm = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     Parser::new_ext(body, gfm)
 }

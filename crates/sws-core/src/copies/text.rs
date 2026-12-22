@@ -2,11 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use pulldown_cmark::{CodeBlockKind, Event, Tag};
 use rusqlite::named_params;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::links::{escape, readdress};
+use crate::links::{escape, parser, readdress};
 use crate::relationships::{EveryRelationship, Related, entered, named, object};
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, FieldDef, FieldKind, Universe};
@@ -134,7 +135,8 @@ impl<'a> Writer<'a> {
         if !page.body.trim().is_empty() {
             let to = |id: &str| Some((self.name(self.names.get(id)?), self.address(place, id)?));
             let body = readdress(&page.body, to);
-            out += &format!("\n{}\n", body.as_ref().unwrap_or(&page.body).trim_end());
+            let body = body.as_ref().unwrap_or(&page.body).trim_end();
+            out += &format!("\n{body}\n{}", missing_fence(body));
         }
         let related = self.relationships.of(&page.id, fields, &page.values)?;
         if !related.is_empty() {
@@ -255,6 +257,29 @@ impl<'a> Writer<'a> {
         }
         out + "\n"
     }
+}
+
+/// The line that ends a code block the article leaves open, which would swallow what follows.
+fn missing_fence(body: &str) -> String {
+    if !body.contains("```") && !body.contains("~~~") {
+        return String::new();
+    }
+    let more = format!("{body}\n\n# x");
+    let open = parser(&more)
+        .into_offset_iter()
+        .find(|(event, range)| {
+            matches!(
+                event,
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+            ) && range.end == more.len()
+        })
+        .map(|(_, range)| more[range].trim_start());
+    let Some(open) = open else {
+        return String::new();
+    };
+    let sign = open.chars().next().unwrap_or('`');
+    let fence: String = open.chars().take_while(|c| *c == sign).collect();
+    fence + "\n"
 }
 
 fn is_empty(value: &Value) -> bool {
