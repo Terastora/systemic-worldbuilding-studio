@@ -294,8 +294,9 @@ fn restore_revision(
     timeline: String,
     id: String,
     seq: i64,
+    archiving: bool,
 ) -> Result<SavedEntry, CoreError> {
-    session(&state).with_current(|u| u.restore_revision(&timeline, &id, seq))
+    session(&state).with_current(|u| u.restore_revision(&timeline, &id, seq, archiving))
 }
 
 #[tauri::command(async)]

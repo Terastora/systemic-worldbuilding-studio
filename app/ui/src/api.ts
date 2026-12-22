@@ -146,7 +146,9 @@ export function errorMessage(err: unknown): string {
 /** The saves of the version the timeline shows, newest first; the first is the present state. */
 export const entryHistory = (timeline: string, id: string) => invoke<Revision[]>("entry_history", { timeline, id });
 export const pastEntry = (timeline: string, id: string, seq: number) => invoke<PastEntry>("past_entry", { timeline, id, seq });
-export const restoreRevision = (timeline: string, id: string, seq: number) => invoke<SavedEntry>("restore_revision", { timeline, id, seq });
+/** `archiving` (undo): also puts the entry in or out of the archive, as it was then. */
+export const restoreRevision = (timeline: string, id: string, seq: number, archiving = false) =>
+  invoke<SavedEntry>("restore_revision", { timeline, id, seq, archiving });
 export const historyInfo = () => invoke<HistoryInfo>("history_info");
 /** What keeping only `days` would delete now. */
 export const historyOlderThan = (days: number) => invoke<HistoryInfo>("history_older_than", { days });

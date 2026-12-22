@@ -144,7 +144,10 @@ fn restoring_puts_every_part_back_as_a_new_change() {
         ("Ilse", "Draft")
     );
     let (older, rows) = (w.list("canon", &id), w.count());
-    let now = w.u.restore_revision("canon", &id, full).unwrap().entry;
+    let now =
+        w.u.restore_revision("canon", &id, full, false)
+            .unwrap()
+            .entry;
     assert_eq!(
         (
             now.name.as_str(),
@@ -174,13 +177,69 @@ fn restoring_puts_every_part_back_as_a_new_change() {
     assert_eq!(list[1..], older);
     // And back again.
     let undone = w.seq("canon", &id, 1);
-    let now = w.u.restore_revision("canon", &id, undone).unwrap().entry;
+    let now =
+        w.u.restore_revision("canon", &id, undone, false)
+            .unwrap()
+            .entry;
     assert_eq!((now.name.as_str(), now.body_md.as_str()), ("Ilse Varn", ""));
     // The names of links to it follow, as with any rename; a wrong number is refused.
     assert!(matches!(
-        w.u.restore_revision("canon", &id, 1),
+        w.u.restore_revision("canon", &id, 1, false),
         Err(CoreError::NotFound(_))
     ));
+}
+
+#[test]
+fn undo_takes_archiving_back_and_a_restore_leaves_it() {
+    let w = world();
+    let id = changed(&w);
+    w.u.archive_entry(&id).unwrap();
+    w.pass("1 minutes");
+    let before = w.seq("canon", &id, 1);
+    assert!(
+        w.u.restore_revision("canon", &id, before, false)
+            .unwrap()
+            .entry
+            .archived
+    );
+    w.pass("1 minutes");
+    let undone =
+        w.u.restore_revision("canon", &id, before, true)
+            .unwrap()
+            .entry;
+    assert_eq!(
+        (undone.archived, undone.name.as_str()),
+        (false, "Ilse Varn")
+    );
+    w.pass("1 minutes");
+    let archived = w.seq("canon", &id, 1);
+    assert!(
+        w.u.restore_revision("canon", &id, archived, true)
+            .unwrap()
+            .entry
+            .archived
+    );
+}
+
+#[test]
+fn what_an_undo_takes_back_stays_listed_and_undo_works_in_an_alternate_timeline() {
+    let w = world();
+    let id = changed(&w);
+    w.pass("1 minutes");
+    w.save("alt", &id, serde_json::json!({"summary": "Elsewhere"}));
+    w.pass("1 minutes");
+    w.save("alt", &id, serde_json::json!({"summary": "Typed just now"}));
+    let typed = w.seq("alt", &id, 0);
+    // The pause the interface keeps before an undo (undo.ts).
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    let before = w.seq("alt", &id, 1);
+    let undone = w.u.restore_revision("alt", &id, before, true).unwrap();
+    assert_eq!(undone.entry.summary, "Elsewhere");
+    assert_eq!(w.seq("alt", &id, 1), typed);
+    assert_ne!(
+        w.u.entry("canon", &id).unwrap().unwrap().summary,
+        "Elsewhere"
+    );
 }
 
 #[test]
@@ -204,7 +263,7 @@ fn links_and_backlinks_follow_a_restore() {
     );
     let back = w.seq("canon", &id, 1);
     assert_eq!(
-        w.u.restore_revision("canon", &id, back)
+        w.u.restore_revision("canon", &id, back, false)
             .unwrap()
             .entry
             .links[0]
@@ -230,7 +289,10 @@ fn an_alternate_timeline_restores_into_its_own_version() {
         "it shows canon's version"
     );
     let first = w.seq("alt", &id, 1);
-    let own = w.u.restore_revision("alt", &id, first).unwrap().entry;
+    let own =
+        w.u.restore_revision("alt", &id, first, false)
+            .unwrap()
+            .entry;
     assert_eq!((own.body_md.as_str(), own.own_version), ("First.", true));
     assert_eq!(w.u.entry("canon", &id).unwrap().unwrap().body_md, "Second.");
     assert_eq!(w.list("alt", &id), ["This timeline's own version"]);
@@ -256,7 +318,10 @@ fn values_return_under_the_keys_their_fields_have_now() {
     // motto goes, and rank takes its key.
     w.u.apply_type_change(&w.people, &[field("f1", "motto")], version)
         .unwrap();
-    let now = w.u.restore_revision("canon", &id, full).unwrap().entry;
+    let now =
+        w.u.restore_revision("canon", &id, full, false)
+            .unwrap()
+            .entry;
     let values: serde_json::Value = serde_json::from_str(&now.attributes).unwrap();
     assert_eq!(
         values,

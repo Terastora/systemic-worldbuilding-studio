@@ -327,3 +327,37 @@ test("closing_while_the_cursor_is_in_the_name_box_saves_the_name", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Close universe" }));
   await vi.waitFor(() => expect(saved).toEqual([{ name: "Ilse Voss" }]), { timeout: 300 });
 });
+
+test("undo_while_editing_puts_the_date_box_back_too", async () => {
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Dates"] })));
+    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, dates_meta: '{"from":{"entered":"year 389","ticks":1}}' }), problems: [] });
+    return plain(cmd, args);
+  });
+  await edit();
+  const from = (await within(details()).findByLabelText("From")) as HTMLInputElement;
+  fireEvent.change(from, { target: { value: "year 500 " } });
+  expect(from.value).toBe("year 500 ");
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByText("Undone: Dates");
+  expect(from.value).toBe("year 389");
+});
+
+test.each(["Db", "Validation"])("undo_keeps_away_from_text_a_failed_save_left_on_the_page_%s", async (kind) => {
+  await edit();
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => (cmd === "update_entry" ? Promise.reject({ kind, message: "no" }) : plain(cmd, args)));
+  fireEvent.change(await within(details()).findByLabelText("From"), { target: { value: "year 500" } });
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByText(/isn't saved, so undo would lose it/);
+  expect(invoke.mock.calls.some((c) => c[0] === "restore_revision")).toBe(false);
+});
+
+test("undo_leaves_an_inherited_entry_alone", async () => {
+  ilse = { ...ilse, own_version: false };
+  await openIlse();
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByText(/the timeline it comes from/);
+  expect(invoke.mock.calls.some((c) => c[0] === "restore_revision")).toBe(false);
+});

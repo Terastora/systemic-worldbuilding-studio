@@ -81,6 +81,8 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
   const shown = useRef<Job | null>(null);
+  /** The last save was refused for good: what was typed is only on the page. */
+  const refused = useRef(false);
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
 
@@ -104,6 +106,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
       if (mounted.current) setStatus("saving");
       try {
         const saved = await updateEntry(job.timeline, job.id, job.patch);
+        refused.current = false;
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
           setProblems((p) => [...p.filter((x) => x.key === "name"), ...saved.problems]);
           setSaveError(null);
@@ -124,6 +127,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         savedRef.current(saved.entry);
       } catch (err) {
         if (!transient(err)) {
+          refused.current = true;
           if (mounted.current) setSaveError(errorMessage(err));
           return;
         }
@@ -165,6 +169,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     setProblems([]);
     setSaveError(null);
     setStatus("idle");
+    refused.current = false;
     savedName.current = entry?.name ?? "";
     shown.current = entry ? { timeline, id: entry.id, patch: {} } : null;
     if (!entry) return;
@@ -248,7 +253,9 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   /** Shows a change saved some other way (aliases, tags) without queueing a save. */
   const adopt = (next: Partial<Entry>) => setDraft((d) => (d ? { ...d, ...next } : d));
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
-  return { draft, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
+  /** Whether a change still waits to be saved or couldn't be. */
+  const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current;
+  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -418,7 +425,10 @@ function Chips({ label, items, onChange, editing }: { label: string; items: stri
 }
 
 function DateInput({ label, end, dates, ed }: { label: string; end: "from" | "to"; dates: Dates; ed: Editor }) {
-  const [text, setText] = useState(dates[end]?.entered ?? "");
+  const entered = dates[end]?.entered ?? "";
+  const [text, setText] = useState(entered);
+  // Undo changes the date from outside; while typing, only spaces around it differ.
+  useEffect(() => setText((t) => (t.trim() === entered.trim() ? t : entered)), [entered]);
   const ticks = plainTicks(text, ed.yearDays);
   const bad = text.trim() !== "" && ticks === null;
   return (
