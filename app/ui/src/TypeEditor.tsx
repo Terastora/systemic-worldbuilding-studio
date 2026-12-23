@@ -29,7 +29,7 @@ import FactBox, { type Group, grouped } from "./FactBox";
 import type { MenuItem } from "./pictures";
 import { chosenOf } from "./recipes";
 import { named } from "./shown";
-import { hasSides, taken } from "./sideRows";
+import { doubled, hasSides, taken } from "./sideRows";
 import { T } from "./texts";
 
 /** Same shape the core accepts for keys: lowercase letters, digits and _, starting with a letter. */
@@ -171,8 +171,10 @@ export default function TypeEditor({ typeId, timeline, types, kinds = none, onCh
   const saved = new Map(info.fields.map((f) => [f.id, f]));
   const dirty = !isSame(draft, info);
   const empty = unkept(lines);
-  const remarks = new Map([...[...empty].map((id): [string, string] => [id, T.type.headingEmpty]), ...draft.filter((f) => missing(f, kinds)).map((f): [string, string] => [f.id, T.sides.missing])]);
-  const family = [info.id, ...(info.parent_type_id ? [info.parent_type_id] : []), ...info.inherited.map((i) => i.from_type_id)];
+  const remarks = new Map([...[...empty].map((id): [string, string] => [id, T.type.headingEmpty]), ...draft.filter((f) => f.kind === "sides" && doubled(f.parts ?? [], kinds).size).map((f): [string, string] => [f.id, T.sides.doubled]), ...draft.filter((f) => missing(f, kinds)).map((f): [string, string] => [f.id, T.sides.missing])]);
+  const family = [info.id];
+  // Bounded: an import could make types each other's parent.
+  for (let up = info.parent_type_id; up && !family.includes(up); up = types.find((t) => t.type_id === up)?.parent_type_id ?? null) family.push(up);
   const heading = lines.find((l): l is HeadingLine => l.id === selected && isHeading(l));
   const takenKeys = (except?: string) =>
     new Set([...info.inherited.map((i) => i.field.key), ...draft.filter((f) => f.id !== except).map((f) => f.key)]);

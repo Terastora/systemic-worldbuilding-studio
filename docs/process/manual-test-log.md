@@ -712,3 +712,20 @@ After the review, a release build of `9fad1fc` and a universe of schema version 
 | 9 | Edit, go through the fields, leave them | Pass: nothing was written |
 | 10 | Add "!" at the end of each | Pass: only the "!" was added |
 | 11 | Rename the linked entry, never saved since the upgrade | Pass: its name in the field followed |
+
+## 2026-12-24: sides, Windows 11 Pro 10.0.26300
+
+A release build of `3e25965` and a universe of schema version 12, dark mode, 1400×900, with real mouse and key events through the web view's debugging port.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open the older universe | Pass: upgraded to schema version 13 |
+| 2 | Edit a type, make a field "Sides, next to each other" with two lines | Pass |
+| 3 | On an entry, name two sides | Pass |
+| 4 | Add someone to a side by keyboard | Pass |
+| 5 | Ctrl+Z twice, then redo | Pass: the first takes back the relationship and its place together, the second the names; redo brings them back |
+| 6 | Right-click someone on a side | Pass: the menu opens |
+| 7 | Remove the relationship, undo | Pass: back on the same side |
+| 8 | Open the other entry | Pass: its page shows the relationship |
+
+Found and fixed after the run, not run again by hand: kinds without a verb read "Who married to it" in the type editor, and in the narrow panel the line for someone new opened under the last side instead of its own. The corrections from the review came after this run too.

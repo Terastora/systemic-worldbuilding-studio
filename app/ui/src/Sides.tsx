@@ -1,14 +1,14 @@
 import { ArrowLeft, ArrowRight, Ellipsis, Pencil, Plus, Trash2, Undo2, Users } from "lucide-react";
 import { type FocusEvent, Fragment, type MouseEvent as Click, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import AddRelationship from "./AddRelationship";
-import { type Category, errorMessage, type FieldDef, type Related, type RelationshipType, relationships } from "./api";
+import { type Category, errorMessage, type FieldDef, type Related, type RelationshipType, relationships, relationshipsOfKind } from "./api";
 import type { SidesPart } from "./bindings/SidesPart";
 import type { RelationshipsOf } from "./bindings/RelationshipsOf";
 import { type Editor, LinkedEntry, parse } from "./EntryEditor";
 import type { MenuItem } from "./pictures";
 import type { RelationshipActions } from "./Relationships";
 import { named, show, when } from "./shown";
-import { atLeastTwo, byDates, lineData, MOST_SIDES, put, type Row, rowsOf, type Side, sideName, sideOf, sidesIn, taken, toStore } from "./sideRows";
+import { atLeastTwo, byDates, canRemove, doubled, lineData, MOST_SIDES, put, type Row, rowsOf, type Side, sideName, sideOf, sidesIn, taken, toStore } from "./sideRows";
 import { T } from "./texts";
 
 /** More in one cell than this are only counted until asked for. */
@@ -86,7 +86,9 @@ function Person({ r, how, told, children }: { r: Related; how: How; told?: strin
 function People({ lines, label, how, dated, told }: { lines: Related[]; label: string; how: How; dated?: boolean; told?: (r: Related) => string }) {
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  let room = all ? Infinity : MOST;
+  // While editing none hides: it may be the one just added.
+  const whole = all || how.editing;
+  let room = whole ? Infinity : MOST;
   const runs = (dated ? byDates(lines) : [{ when: "", lines }]).map((run) => {
     const here = run.lines.slice(0, room);
     room -= here.length;
@@ -111,7 +113,7 @@ function People({ lines, label, how, dated, told }: { lines: Related[]; label: s
           </Fragment>
         ) : null,
       )}
-      {!all && lines.length > MOST && (
+      {!whole && lines.length > MOST && (
         <button type="button" className="ghost and-more" aria-label={T.sides.andMoreOf(lines.length - MOST, label)} onClick={more}>
           {T.sides.andMore(lines.length - MOST)}
         </button>
@@ -136,15 +138,25 @@ function useKeptFocus(root: RefObject<HTMLElement | null>, editing: boolean) {
 }
 
 /** Adds to a column or a row, where the kind is known: only who is asked. */
-function Adder({ from, label, ed, ties, lines, waiting, onAdded, onClose }: { from: RelationshipsOf; label: string; ed: Editor; ties: Tied; lines: Related[]; waiting: Related[]; onAdded: (r: Related) => void; onClose: () => void }) {
-  // A new one is of a type that is there already, or of any.
-  const here = new Set(lines.map((r) => r.other.type_name));
+function Adder({ from, label, ed, ties, lines, waiting, says, onAdded, onClose }: { from: RelationshipsOf; label: string; ed: Editor; ties: Tied; lines: Related[]; waiting: Related[]; says: (other: string, type: string) => string; onAdded: (r: Related) => void; onClose: () => void }) {
+  const [elsewhere, setElsewhere] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    const both = ties.kinds.find((k) => k.id === from.kind)?.directed === false;
+    relationshipsOfKind(ed.timeline, from.kind, 50)
+      .then((pairs) => live && setElsewhere((pairs ?? []).flatMap((p) => [...(both || from.inverse ? [p.source.type_name] : []), ...(both || !from.inverse ? [p.target.type_name] : [])])))
+      // Only a help for the list: without it every type is offered.
+      .catch(() => {});
+    return () => void (live = false);
+  }, [ed.timeline, from.kind, from.inverse]);
+  // A new one is of a type that is there already, or has this kind elsewhere, or of any.
+  const here = new Set([...lines.map((r) => r.other.type_name), ...elsewhere]);
   const types = ties.types.filter((t) => here.has(t.name));
   return (
     <div className="side-add">
       <p aria-hidden="true">{label}</p>
       <AddRelationship
-        only={{ label, types: (types.length ? types : ties.types).map((t) => t.type_id), there: (other) => waiting.find((r) => r.other.id === other), onClose }}
+        only={{ label, types: (types.length ? types : ties.types).map((t) => t.type_id), there: (other) => waiting.find((r) => r.other.id === other), says, onClose }}
         timeline={ed.timeline}
         entry={ed.draft!}
         types={ties.types}
@@ -186,7 +198,7 @@ export function RelationshipRow({ f, lines, how, ed, ties, add }: { f: FieldDef;
         !usable(how.kinds, f.from) ? (
           <small className="muted">{T.sides.goneKind}</small>
         ) : adding ? (
-          <Adder from={f.from!} label={T.sides.addTo(f.label)} ed={ed} ties={ties} lines={people} waiting={[]} onAdded={(r) => (add?.(r), ties.onChanged())} onClose={() => setAdding(false)} />
+          <Adder from={f.from!} label={T.sides.addTo(f.label)} ed={ed} ties={ties} lines={people} waiting={[]} says={(other, type) => (people.some((r) => r.other.id === other) ? T.sides.alreadyHere(type) : type)} onAdded={(r) => (add?.(r), ties.onChanged())} onClose={() => setAdding(false)} />
         ) : (
           <AddButton label={T.sides.addTo(f.label)} onClick={() => setAdding(true)} />
         )
@@ -257,7 +269,7 @@ export function Sides({ f, value, lines, how, ed, ties, add }: Props) {
           { label: T.sides.toLeft, icon: <ArrowLeft {...icon} />, disabled: i === 0, run: swap(-1) },
           { label: T.sides.toRight, icon: <ArrowRight {...icon} />, disabled: i === sides.length - 1, run: swap(1) },
           { label: T.sides.addSide, icon: <Plus {...icon} />, disabled: sides.length >= MOST_SIDES, run: addSide },
-          { label: T.sides.remove(name), icon: <Trash2 {...icon} />, run: () => (change((all) => all.filter((_, j) => j !== i)), void ed.flush().then(() => root.current && !latest.current!.unsaved() && ties!.onSay(T.sides.removed(name), true))) },
+          { label: T.sides.remove(name), icon: <Trash2 {...icon} />, disabled: !canRemove(sides, i), run: () => (change((all) => all.filter((_, j) => j !== i)), void ed.flush().then(() => root.current && !latest.current!.unsaved() && ties!.onSay(T.sides.removed(name), true))) },
         ];
       },
     };
@@ -282,65 +294,67 @@ export function Sides({ f, value, lines, how, ed, ties, add }: Props) {
       </div>
     );
 
-  const cols = `side-cols${sides.length > 2 ? " many" : ""}`;
+  const cols = `side-cols${sides.length > 2 ? " many" : ""}${sides.length === 3 ? " three" : ""}`;
   /** The side's name again, seen where its column doesn't stand under it. */
   const ofSide = (i: number) => <small className="of-side" aria-hidden="true">{sideName(sides, i)}</small>;
+  const again = doubled(parts, how.kinds);
   const left = rows.filter((r) => r.left.length);
   /** What is told of someone who is on no side. */
   const waits = (part: SidesPart, r: Related) => [parts.filter((p) => p.from).length > 1 && part.label, when(r.from, r.to)].filter(Boolean).join(", ");
-  const row = ({ part, cells }: Row) => {
+  const row = ({ part, cells, left }: Row) => {
     const all = cells.flat();
     if (!sides.length || (!editing && !(part.from ? all.length : sides.some((s) => s.text[part.id]?.trim())))) return null;
     const dated = part.by_dates && new Set(all.map((r) => when(r.from, r.to))).size > 1;
     const open = editing && adding?.part === part.id && adding.side < sides.length ? adding : null;
-    const gone = editing && part.from && !usable(how.kinds, part.from);
+    const gone = editing && part.from && (again.has(part.id) ? T.sides.double(again.get(part.id)!) : !usable(how.kinds, part.from) && T.sides.goneKind);
     return (
       <div key={part.id} className="side-row">
         <h4>{part.label}</h4>
-        {gone && <small className="muted">{T.sides.goneKind}</small>}
+        {gone && <small className="muted">{gone}</small>}
         <div className={cols}>
           {cells.map((here, i) => (
-            <div key={i} className="side-cell" data-cell={`${part.id} ${i}`}>
-              {ofSide(i)}
-              {part.from ? (
-                <>
-                  {here.length > 0 && <People lines={here} label={sideName(sides, i)} how={how} dated={dated} />}
-                  {editing && !gone && open?.side !== i && <AddButton label={T.sides.addToSide(part.label, sideName(sides, i))} onClick={() => setAdding({ part: part.id, side: i })} />}
-                </>
-              ) : editing ? (
-                <textarea rows={1} aria-label={T.sides.said(part.label, sideName(sides, i))} value={sides[i].text[part.id] ?? ""} onChange={(e) => edit(i, { text: { ...sides[i].text, [part.id]: e.target.value } })} onBlur={() => void ed.flush()} />
-              ) : (
-                sides[i].text[part.id]?.trim() && (
-                  <p className="as-typed">
-                    <span className="sr-only">{T.sides.said(sideName(sides, i), "")}</span>
-                    {sides[i].text[part.id]}
-                  </p>
-                )
+            <Fragment key={i}>
+              <div className="side-cell" data-cell={`${part.id} ${i}`}>
+                {ofSide(i)}
+                {part.from ? (
+                  <>
+                    {here.length > 0 && <People lines={here} label={sideName(sides, i)} how={how} dated={dated} />}
+                    {editing && !gone && open?.side !== i && <AddButton label={T.sides.addToSide(part.label, sideName(sides, i))} onClick={() => setAdding({ part: part.id, side: i })} />}
+                  </>
+                ) : editing ? (
+                  <textarea rows={1} aria-label={T.sides.said(part.label, sideName(sides, i))} value={sides[i].text[part.id] ?? ""} onChange={(e) => edit(i, { text: { ...sides[i].text, [part.id]: e.target.value } })} onBlur={() => void ed.flush()} />
+                ) : (
+                  sides[i].text[part.id]?.trim() && (
+                    <p className="as-typed">
+                      <span className="sr-only">{T.sides.said(sideName(sides, i), "")}</span>
+                      {sides[i].text[part.id]}
+                    </p>
+                  )
+                )}
+              </div>
+              {open?.side === i && (
+                <div className="side-adder" data-cell={`${part.id} ${i}`}>
+                  <Adder
+                    from={part.from!}
+                    label={T.sides.addToSide(part.label, sideName(sides, i))}
+                    ed={ed!}
+                    ties={ties!}
+                    lines={[...all, ...left]}
+                    waiting={left}
+                    says={(other, type) => (here.some((r) => r.other.id === other) && !left.some((r) => r.other.id === other) ? T.sides.already(type) : type)}
+                    onAdded={(r) => {
+                      add?.(r);
+                      // Gone from the page meanwhile, it waits among those not on a side.
+                      if (root.current) place(r.id, i);
+                      ties!.onChanged();
+                    }}
+                    onClose={() => setAdding(null)}
+                  />
+                </div>
               )}
-            </div>
+            </Fragment>
           ))}
         </div>
-        {open && (
-          <div data-cell={`${part.id} ${open.side}`}>
-            <Adder
-              key={open.side}
-              from={part.from!}
-              label={T.sides.addToSide(part.label, sideName(sides, open.side))}
-              ed={ed!}
-              ties={ties!}
-              lines={[...all, ...rows.find((r) => r.part.id === part.id)!.left]}
-              waiting={rows.find((r) => r.part.id === part.id)!.left}
-              onAdded={(r) => {
-                // Gone from the page meanwhile, it waits among those not on a side.
-                if (!root.current) return;
-                add?.(r);
-                place(r.id, open.side);
-                ties!.onChanged();
-              }}
-              onClose={() => setAdding(null)}
-            />
-          </div>
-        )}
       </div>
     );
   };

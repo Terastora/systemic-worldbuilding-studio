@@ -244,6 +244,11 @@ test("forty_people_are_counted_until_asked_for", async () => {
   await settle(40);
   expect(people()[0]).toHaveLength(40);
   expect(document.activeElement!.textContent).toBe("Realm 12");
+  cleanup();
+  // While editing none hides, or someone just added would.
+  await open();
+  await click(button("Edit"));
+  expect(people()[0]).toHaveLength(40);
 });
 
 test("relationships_of_a_kind_are_a_row_that_can_be_added_to", async () => {
@@ -266,6 +271,130 @@ test("relationships_of_a_kind_are_a_row_that_can_be_added_to", async () => {
   expect(names(document.querySelector(".tie-row"))).toContain("Free Ferrymen");
 });
 
+test("an_empty_side_that_would_come_back_cannot_be_removed", async () => {
+  war.attributes = JSON.stringify({ sides: [{ name: "The Crown", of: [], text: {} }, { name: "", of: [], text: {} }] });
+  await open();
+  await click(button("Edit"));
+  const item = (name: RegExp) => screen.getByRole("menuitem", { name });
+  await click(button("What can be done with Side 2"));
+  expect(item(/Remove the side/).getAttribute("aria-disabled") ?? String((item(/Remove the side/) as HTMLButtonElement).disabled)).toBe("true");
+  fireEvent.click(item(/Remove the side/));
+  await settle();
+  expect(sent("update_entry")).toEqual([]);
+  expect(document.body.textContent).not.toContain("Removed the side");
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await settle();
+  // The other one says something, so it can go.
+  await click(button("What can be done with The Crown"));
+  await choose(/Remove the side/);
+  expect(document.body.textContent).toContain("Removed the side “The Crown”");
+});
+
+test("leaving_the_view_while_someone_is_added_loses_only_the_place", async () => {
+  await open();
+  await click(button("Edit"));
+  await click(button("Add to Fighters, The Crown"));
+  await type(within(block()).getByRole("combobox"), "Free");
+  let answer = () => {};
+  instead = (cmd) => (cmd === "add_relationship" ? new Promise((r) => (answer = () => (ties.push(tie("new", "Free Ferrymen")), r(ties.at(-1))))) : undefined);
+  fireEvent.keyDown(within(block()).getByRole("combobox"), { key: "Enter" });
+  await settle();
+  await click(screen.getByRole("button", { name: "Facts" }));
+  answer();
+  await settle(60);
+  expect(names(block().querySelector(".unsided"))).toContain("Free Ferrymen");
+  expect(sent("relationships").length).toBeGreaterThan(1);
+});
+
+const options = () => within(block()).getAllByRole("option");
+test("enter_never_makes_an_entry_of_a_type_nobody_chose", async () => {
+  ties = [];
+  await open();
+  await click(button("Edit"));
+  await click(button("Add to Fighters, The Crown"));
+  const who = within(block()).getByRole("combobox");
+  instead = (cmd) => (cmd === "find_entries" ? [] : undefined);
+  await type(who, "Nobody");
+  expect(options().map((o) => o.textContent)).toEqual(["New Wars “Nobody”", "New Realm “Nobody”"]);
+  expect(options().map((o) => o.getAttribute("aria-selected"))).toEqual(["false", "false"]);
+  fireEvent.keyDown(who, { key: "Enter" });
+  await settle();
+  expect(sent("create_entry")).toEqual([]);
+  fireEvent.keyDown(who, { key: "ArrowUp" });
+  expect(options().map((o) => o.getAttribute("aria-selected"))).toEqual(["false", "true"]);
+});
+
+test("a_new_one_is_of_a_type_the_kind_has_elsewhere", async () => {
+  ties = [];
+  const end = (type_name: string) => ({ id: type_name, name: type_name, type_name, archived: false });
+  instead = (cmd) => (cmd === "find_entries" ? [] : cmd === "relationships_of_kind" ? [{ source: end("Realm"), target: end("Wars"), forward: "", inverse: "" }] : undefined);
+  await open();
+  await click(button("Edit"));
+  await click(button("Add to Fighters, The Crown"));
+  await type(within(block()).getByRole("combobox"), "Nobody");
+  expect(options().map((o) => [o.textContent, o.getAttribute("aria-selected")])).toEqual([["New Realm “Nobody”", "true"]]);
+});
+
+test("whoever_stands_on_the_side_already_is_said_and_can_be_added_again", async () => {
+  await open();
+  await click(button("Edit"));
+  instead = (cmd) => (cmd === "find_entries" ? [{ id: "e-crown", name: "Orrenmark", type_name: "Realm", summary: "", aliases: [] }] : undefined);
+  await click(button("Add to Fighters, The League"));
+  await type(within(block()).getByRole("combobox"), "Orr");
+  expect(options()[0].textContent).toBe("OrrenmarkRealm");
+  fireEvent.keyDown(within(block()).getByRole("combobox"), { key: "Escape" });
+  fireEvent.keyDown(within(block()).getByRole("combobox"), { key: "Escape" });
+  await settle();
+  await click(button("Add to Fighters, The Crown"));
+  // It opens right under the side it adds to.
+  expect(block().querySelector(".side-add")!.closest("[data-cell]")!.previousElementSibling).toBe(cells()[0]);
+  await type(within(block()).getByRole("combobox"), "Orr");
+  expect(options()[0].textContent).toBe("OrrenmarkRealm, already on this side");
+  fireEvent.keyDown(within(block()).getByRole("combobox"), { key: "Enter" });
+  await settle(60);
+  expect(sent("add_relationship")).toHaveLength(1);
+});
+
+test("two_ends_of_a_kind_that_lost_its_direction_are_one_line", async () => {
+  sidesField.parts!.push({ id: "o", label: "Others", from: { kind: "fight", inverse: false }, by_dates: false });
+  kinds[0].directed = false;
+  try {
+    const twice = vi.spyOn(console, "error");
+    await open();
+    expect([...block().querySelectorAll("h4")].map((h) => h.textContent)).toEqual(["Fighters", "Strength", "Also took part"]);
+    expect(names(block().querySelector(".unsided"))).toEqual(["The Lantern Fighters"]);
+    expect(twice).not.toHaveBeenCalled();
+    await click(button("Edit"));
+    expect(block().textContent).toContain("“Fighters” already takes these relationships");
+    expect(screen.queryByRole("button", { name: "Add to Others, The Crown" })).toBeNull();
+    fireEvent.contextMenu(within(screen.getByRole("navigation", { name: "Encyclopedia" })).getByRole("button", { name: /^Wars/ }));
+    await choose(/Edit type/);
+    await click(within(screen.getByRole("list", { name: "Fields" })).getByRole("button", { name: /^Sides/ }));
+    expect(document.querySelector(".side-parts")!.textContent).toContain("“Fighters” already takes these relationships");
+    expect(screen.getByRole("list", { name: "Fields" }).textContent).toContain("Two lines take the same relationships");
+  } finally {
+    sidesField.parts!.pop();
+    kinds[0].directed = true;
+  }
+});
+
+test("a_kind_meant_for_a_type_far_above_fits", async () => {
+  kinds[1].allowed_source_types = kinds[1].allowed_target_types = ["conflict"];
+  instead = (cmd) => (cmd === "list_categories" ? [{ type_id: "conflict", key: "conflict", name: "Conflict", count: 0, parent_type_id: null }, { type_id: "strife", key: "strife", name: "Strife", count: 0, parent_type_id: "conflict" }, { type_id: "war", key: "war", name: "Wars", count: 1, parent_type_id: "strife" }]
+    : cmd === "get_type" ? { id: "war", key: "war", name: "War", parent_type_id: "strife", schema_version: 1, fields, inherited: [], entry_count: 1, child_count: 0 } : undefined);
+  try {
+    render(<Workspace universe={vael} onClose={() => {}} />);
+    await settle();
+    fireEvent.contextMenu(within(screen.getByRole("navigation", { name: "Encyclopedia" })).getByRole("button", { name: /^Wars/ }));
+    await choose(/Edit type/);
+    await click(within(screen.getByRole("list", { name: "Fields" })).getByRole("button", { name: /^Sides/ }));
+    expect(document.querySelector("optgroup")).toBeNull();
+    expect(screen.getAllByRole("option", { name: "… ended it" })).toHaveLength(2);
+  } finally {
+    kinds[1].allowed_source_types = kinds[1].allowed_target_types = [];
+  }
+});
+
 test("the_type_says_what_stands_on_each_side_in_plain_words", async () => {
   fields = [field("near", { label: "Near", kind: "relationships", from: { kind: "lost", inverse: true } })];
   await open();
@@ -278,7 +407,7 @@ test("the_type_says_what_stands_on_each_side_in_plain_words", async () => {
   expect(list.getByText("Sides")).toBeTruthy();
   const group = within(screen.getByRole("group", { name: "What stands on each side?" }));
   const from = group.getByLabelText("What stands in line 1") as HTMLSelectElement;
-  expect([...from.options].map((o) => o.textContent)).toEqual(["Written by hand", "Who fought in it", "Who was fought by it", "Who ended it", "Who was ended by it", "Who is near it"]);
+  expect([...from.options].map((o) => o.textContent)).toEqual(["Written by hand", "… fought in it", "… was fought by it", "… ended it", "… was ended by it", "… is near it"]);
   await type(group.getByLabelText("Name of line 1"), "Fighters");
   await type(from, "fight true");
   fireEvent.click(group.getByLabelText("under their years"));
@@ -286,7 +415,7 @@ test("the_type_says_what_stands_on_each_side_in_plain_words", async () => {
   expect(document.activeElement).toBe(group.getByLabelText("Name of line 2"));
   await type(group.getByLabelText("Name of line 2"), "Strength");
   // The same people can't stand in two lines.
-  expect([...(group.getByLabelText("What stands in line 2") as HTMLSelectElement).options].find((o) => o.textContent === "Who fought in it")!.disabled).toBe(true);
+  expect([...(group.getByLabelText("What stands in line 2") as HTMLSelectElement).options].find((o) => o.textContent === "… fought in it")!.disabled).toBe(true);
   // The preview is the real thing, with a real entry.
   expect([...block().querySelectorAll(".unsided li, .side-row li")].length).toBe(4);
   await click(button("Review and apply"));
@@ -298,6 +427,9 @@ test("the_history_tells_sides_by_names", () => {
   const value = JSON.parse(war.attributes as string).sides;
   expect(sidesInWords(sidesField, value, ties, kinds)).toBe("The Crown (Fighters: Orrenmark, Saltmere; Strength: 22,000) · The League (Fighters: House Vail; someone who is no longer here)");
   expect(sidesInWords(sidesField, "odd", ties, kinds)).toBe("odd");
+  // Missing in both versions it is no difference; missing in one, or elsewhere, it is.
+  expect(sidesInWords(sidesField, value, ties, kinds, value)).not.toContain("no longer here");
+  expect(sidesInWords(sidesField, value, ties, kinds, [value[1], value[0]])).toContain("no longer here");
 });
 
 test("a_screen_reader_can_use_it", async () => {

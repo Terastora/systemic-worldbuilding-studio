@@ -164,7 +164,7 @@ export default function EntryHistory({
   // Sides are told by the names of those who stand there.
   const { lines } = useLines(ed.fields, timeline, now.id);
   const text = useMemo(() => (past ? compareTexts(past.body_md, now.body_md) : []), [past, now.body_md]);
-  const values = past && (lines || !ed.fields.some((f) => f.kind === "sides")) ? compareValues(past, now, ed, (f, v) => sidesInWords(f, v, lines ?? [], kinds)) : [];
+  const values = past && (lines || !ed.fields.some((f) => f.kind === "sides")) ? compareValues(past, now, ed, (f, v, other) => sidesInWords(f, v, lines ?? [], kinds, other)) : [];
   const gone = past?.attachments.filter((a) => a.gone && !now.attachments.some((x) => x.sha256 === a.sha256)) ?? [];
   const changed = text.some((p) => p.change !== "same");
   // Unchanged text further than one block from a change is folded.
@@ -306,15 +306,15 @@ export default function EntryHistory({
 const plain = (text: string) => text.replace(/\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, "$1");
 
 /** What differs besides the article: label, now, then. */
-function compareValues(then: PastEntry, now: Entry, ed: Editor, sides: (f: FieldDef, value: unknown) => string): [string, string, string][] {
+function compareValues(then: PastEntry, now: Entry, ed: Editor, sides: (f: FieldDef, value: unknown, other: unknown) => string): [string, string, string][] {
   const dates = (e: PastEntry | Entry, end: string) => (parse(e.dates_meta)[end] as { entered?: string } | undefined)?.entered ?? "";
   const [was, is] = [parse(then.attributes), parse(now.attributes)];
   const fields = [...new Set([...ed.fields.map((f) => f.key), ...Object.keys(is), ...Object.keys(was)])].map((key): [string, string, string] => {
     const f = ed.fields.find((x) => x.key === key);
-    const words = (v: unknown): string => {
+    const words = (v: unknown, other?: unknown): string => {
       if (v === undefined || v === null) return "";
-      if (f?.kind === "sides") return sides(f, v);
-      if (Array.isArray(v)) return v.map(words).join(", ");
+      if (f?.kind === "sides") return sides(f, v, other);
+      if (Array.isArray(v)) return v.map((x) => words(x)).join(", ");
       if (typeof v === "boolean") return v ? T.common.yes : T.common.no;
       if (f?.kind === "reference" || f?.kind === "reference_list") {
         const to = ed.linked(String(v));
@@ -322,7 +322,7 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor, sides: (f: Field
       }
       return f?.options.find((o) => o.key === v)?.label ?? plain(show(v));
     };
-    return [f?.label ?? key, words(is[key]), words(was[key])];
+    return [f?.label ?? key, words(is[key], was[key]), words(was[key], is[key])];
   });
   const list = (names: string[]) => [...names].sort().join(", ");
   const all: [string, string, string][] = [

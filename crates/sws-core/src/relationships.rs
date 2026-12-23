@@ -1123,6 +1123,7 @@ impl Universe {
                 });
             }
         }
+        ops.extend(self.sides_merged(&k)?);
         let mut found: BTreeMap<&str, HashSet<String>> = BTreeMap::new();
         for t in self.timelines()? {
             let mut look = Look::new(self, &t.id)?;

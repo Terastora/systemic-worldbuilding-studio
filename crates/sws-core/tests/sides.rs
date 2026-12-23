@@ -309,6 +309,62 @@ fn relationships_calculations_and_deleted_kinds() {
     );
 }
 
+/// Two lines may hold the two ends of a kind until its direction is taken away.
+#[test]
+fn a_kind_that_loses_its_direction_blocks_nothing() {
+    let mut w = world();
+    let wars = w.wars.clone();
+    let mut ends = sides(&w.fought);
+    ends.parts[1].from = Some(sws_core::RelationshipsOf {
+        kind: w.fought.clone(),
+        inverse: false,
+    });
+    w.u.apply_type_change(&wars, std::slice::from_ref(&ends), 2)
+        .unwrap();
+    let war = w.add(&wars, "W");
+    let who = w.fighter(&war, "Aldric");
+    let mut kind = w.u.relationship_types().unwrap().remove(0);
+    let told = |w: &World, kind: &RelationshipType| {
+        let ops = w.u.preview_relationship_type(kind).unwrap();
+        ops.into_iter()
+            .map(|o| (o.description, o.entries_affected))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(told(&w, &kind), []);
+    kind.directed = false;
+    let warned = "War: 'Fighters' and 'Strength' of 'Sides' would take the same relationships; all of them stand under 'Fighters'";
+    assert_eq!(told(&w, &kind), [(warned.to_string(), 1)]);
+    w.u.save_relationship_type(&kind).unwrap();
+    assert_eq!(told(&w, &kind), []);
+
+    // Any other change to the type goes through; a clash of its own doesn't.
+    ends.label = "Camps".into();
+    w.u.apply_type_change(&wars, std::slice::from_ref(&ends), 3)
+        .unwrap();
+    let mut third = ends.clone();
+    let mut more = third.parts[0].clone();
+    (more.id, more.label) = ("t".into(), "Third".into());
+    third.parts.push(more);
+    let e =
+        w.u.apply_type_change(&wars, &[third], 4)
+            .unwrap_err()
+            .to_string();
+    assert!(e.contains("the same relationships"), "{e}");
+
+    // Everyone stands in the first line only.
+    w.save(
+        "canon",
+        &war,
+        json!([{"name": "A", "of": [who]}, {"name": "B"}]),
+    );
+    sws_core::copy_entries(w.dir.path()).unwrap();
+    let file = find(w.dir.path(), "W.md").unwrap();
+    assert!(
+        file.contains(r#""Camps": [{"A":{"Fighters":["Aldric"]}},{"B":{}}]"#),
+        "{file}"
+    );
+}
+
 #[test]
 fn exports_new_universes_and_files_of_entries_have_them() {
     let w = world();

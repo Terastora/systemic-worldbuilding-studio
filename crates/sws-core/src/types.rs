@@ -905,7 +905,9 @@ impl Universe {
             if f.id.is_empty() || !ids.insert(f.id.as_str()) {
                 return Err(bad("every field needs its own id"));
             }
-            if let Some(old) = info.fields.iter().find(|o| o.id == f.id)
+            let old = info.fields.iter().find(|o| o.id == f.id);
+            self.check_clashes(old, f)?;
+            if let Some(old) = old
                 && old.kind != f.kind
                 // A value under one that holds none isn't seen: this way it is again.
                 && old.kind.is_stored()

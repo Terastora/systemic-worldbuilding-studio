@@ -4688,9 +4688,16 @@ article .holder > .fact-box {
 .side-cols:not(.many)::before {
   content: "";
   position: absolute;
+  /* Not down beside the line for someone new. */
+  grid-row: 1 / 2;
   inset: 0 auto 0 50%;
   width: 1px;
   background: var(--border-strong);
+}
+/* The line for someone new: under all sides, and where they stand below each other, under its own. */
+.side-adder {
+  grid-column: 1 / -1;
+  order: 1;
 }
 .side-names {
   font: 600 18px/1.2 var(--display);
@@ -4839,7 +4846,7 @@ article .holder > .fact-box {
 .side-add {
   margin-top: 0.6rem;
 }
-.side-add .sentence {
+.side-add .sentence.adding {
   margin: 0.2rem 0 0.6rem;
   padding: 0.6rem 0.8rem 0.8rem;
 }
@@ -4864,9 +4871,10 @@ article .holder > .fact-box {
 }
 @container facts (min-width: 560px) {
   .side-cols.many {
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-template-columns: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .side-cols.many.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .sides:not(.editing) .side-cols.many.side-names {
     display: grid;
@@ -4903,6 +4911,9 @@ article .holder > .fact-box {
   .sides.editing .side-cols.many {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
+  }
+  .sides.editing .side-adder {
+    order: 0;
   }
   .sides.editing .side-cols::before {
     display: none;

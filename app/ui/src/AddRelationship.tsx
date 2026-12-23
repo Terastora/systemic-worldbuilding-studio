@@ -23,6 +23,8 @@ type Only = {
   types: string[];
   /** One that is there already and is meant instead of a second. */
   there: (other: string) => Related | undefined;
+  /** What is told of a match: its type, and if it stands there already. */
+  says: (other: string, type: string) => string;
   onClose: () => void;
 };
 
@@ -303,13 +305,13 @@ export default function AddRelationship({ only, timeline, entry, types, kinds, p
     !whoText.trim()
       ? []
       : [
-          ...(fresh ? found.list : []).map((t): Option => ({ key: t.id, words: named(t.name), says: t.type_name, seal: t.id, pick: () => chooseWho({ id: t.id, name: named(t.name) }) })),
+          ...(fresh ? found.list : []).map((t): Option => ({ key: t.id, words: named(t.name), says: only?.says(t.id, t.type_name) ?? t.type_name, seal: t.id, pick: () => chooseWho({ id: t.id, name: named(t.name) }) })),
           // With no list of allowed types, a new one is of the page's own type.
           ...(allowed.length ? allowed : (only?.types ?? [entry.type_id])).map((type): Option => ({ key: `new ${type}`, words: T.relationships.newEntry(typeName(type), whoText.trim()), make: true, pick: () => chooseWho({ type, name: whoText.trim() }) })),
         ];
   const { list: options, there = undefined } = open === "how" && !how ? phrases() : { list: open === "who" && !who ? people() : [] };
-  // A second kind that reads like one that is there is only made on purpose.
-  const hit = moved ?? (there && options[0].key === "own" ? -1 : 0);
+  // A second kind that reads like one that is there is only made on purpose, and an entry only of a type that was chosen.
+  const hit = moved ?? ((there && options[0].key === "own") || (open === "who" && options[0]?.make && options.length > 1) ? -1 : 0);
   const waiting = open === "how" ? !known : !fresh && !!whoText.trim();
   useEffect(() => {
     const pressed = enter.current;
@@ -367,7 +369,7 @@ export default function AddRelationship({ only, timeline, entry, types, kinds, p
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             if (open !== at) return show(at);
-            setHit((hit + (e.key === "ArrowDown" ? 1 : options.length - 1)) % (options.length || 1));
+            setHit((e.key === "ArrowDown" ? hit + 1 : Math.max(hit, 0) + options.length - 1) % (options.length || 1));
           } else if (e.key === "Enter") {
             e.preventDefault();
             if (chosen) goOn(how, who);

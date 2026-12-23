@@ -140,7 +140,7 @@ impl Universe {
         if f.parts.is_empty() {
             return Err(bad(format!("{}: add at least one line", f.label)));
         }
-        let (mut ids, mut labels, mut taken) = (HashSet::new(), HashSet::new(), HashSet::new());
+        let (mut ids, mut labels) = (HashSet::new(), HashSet::new());
         for part in &f.parts {
             let label = part.label.trim();
             if label.is_empty() {
@@ -149,18 +149,81 @@ impl Universe {
             if part.id.is_empty() || !ids.insert(&part.id) || !labels.insert(label) {
                 return Err(bad(format!("{}: every line needs its own name", f.label)));
             }
-            let Some(from) = &part.from else { continue };
-            let directed = self
-                .kind(&from.kind)
-                .map_or(true, |k: RelationshipType| k.directed);
-            if !taken.insert((&from.kind, from.inverse && directed)) {
-                return Err(bad(format!(
-                    "{}: two lines take the same relationships",
-                    f.label
-                )));
-            }
         }
         Ok(())
+    }
+
+    /// How many lines take the same relationships as one above them, by kind.
+    fn clashes<'a>(&self, f: &'a FieldDef) -> BTreeMap<&'a str, usize> {
+        let (mut taken, mut clashes) = (HashSet::new(), BTreeMap::new());
+        for from in f.parts.iter().filter_map(|p| p.from.as_ref()) {
+            let directed = self.kind(&from.kind).map_or(true, |k| k.directed);
+            if !taken.insert((&from.kind, from.inverse && directed)) {
+                *clashes.entry(&*from.kind).or_default() += 1;
+            }
+        }
+        clashes
+    }
+
+    /// Refuses lines that take the same relationships, but not for what the field has already: a kind that lost
+    /// its direction would otherwise block every change to the type.
+    pub(crate) fn check_clashes(
+        &self,
+        old: Option<&FieldDef>,
+        f: &FieldDef,
+    ) -> Result<(), CoreError> {
+        let before = old.map(|o| self.clashes(o)).unwrap_or_default();
+        if (self.clashes(f).iter()).any(|(kind, n)| *n > before.get(kind).copied().unwrap_or(0)) {
+            return Err(bad(format!(
+                "{}: two lines take the same relationships",
+                f.label
+            )));
+        }
+        Ok(())
+    }
+
+    /// The types with a line for each end of a kind that is about to lose its direction.
+    pub(crate) fn sides_merged(&self, k: &RelationshipType) -> Result<Vec<ChangeOp>, CoreError> {
+        let mut ops = vec![];
+        if k.directed || !self.kind(&k.id)?.directed {
+            return Ok(ops);
+        }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM entity_type ORDER BY name, id")?;
+        let types = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        for id in types {
+            let info = self.type_info(&id)?;
+            for f in info.fields.iter().filter(|f| f.kind == FieldKind::Sides) {
+                let lines: Vec<_> = (f.parts.iter())
+                    .filter(|p| p.from.as_ref().is_some_and(|from| from.kind == k.id))
+                    .map(|p| format!("'{}'", p.label))
+                    .collect();
+                if lines.len() < 2 {
+                    continue;
+                }
+                let entries_affected = self.conn.query_row(
+                    "SELECT count(DISTINCT lineage_id) FROM relationship r WHERE type_id = ?1 AND EXISTS (
+                       SELECT 1 FROM entity e WHERE e.id IN (r.source_id, r.target_id)
+                       AND e.type_id IN (SELECT value FROM json_each(?2)))",
+                    params![k.id, json!(self.subtree(&id)?).to_string()],
+                    |r| r.get(0),
+                )?;
+                ops.push(ChangeOp {
+                    description: format!(
+                        "{}: {} of '{}' would take the same relationships; all of them stand under {}",
+                        info.name,
+                        lines.join(" and "),
+                        f.label,
+                        lines[0]
+                    ),
+                    entries_affected,
+                });
+            }
+        }
+        Ok(ops)
     }
 
     /// Lines written by hand that `new` no longer has.

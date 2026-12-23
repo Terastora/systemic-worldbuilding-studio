@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import type { FieldDef, RelationshipType } from "./api";
 import type { RelationshipsOf } from "./bindings/RelationshipsOf";
 import type { SidesPart } from "./bindings/SidesPart";
+import { doubled } from "./sideRows";
 import { T } from "./texts";
 
 export const newPart = (): SidesPart => ({ id: crypto.randomUUID(), label: "", by_dates: false });
@@ -14,7 +15,7 @@ export const missing = (f: FieldDef, kinds: RelationshipType[]) =>
 type Settings = { field: FieldDef; kinds: RelationshipType[]; /** The type and those above it. */ family: string[]; onChange: (patch: Partial<FieldDef>) => void };
 
 const idOf = (from: RelationshipsOf) => `${from.kind} ${from.inverse}`;
-/** A kind of relationship and its end, in words: who does it to the entry. `none`: what stands for no kind. */
+/** A kind of relationship and its end, in words: what the others do to the entry. `none`: what stands for no kind. */
 function KindSelect({ from, none, kinds, family, used = [], label, onChange }: { from?: RelationshipsOf; none: string; kinds: RelationshipType[]; family: string[]; used?: RelationshipsOf[]; label: string; onChange: (from: RelationshipsOf | undefined) => void }) {
   const all = kinds
     .filter((k) => !k.damaged)
@@ -65,6 +66,7 @@ export function KindSettings({ field, kinds, family, onChange }: Settings) {
 /** Of a field of sides: its lines, and in plain words what they are for. */
 export function SidesSettings({ field, kinds, family, onChange }: Settings) {
   const parts = field.parts ?? [];
+  const again = doubled(parts, kinds);
   const box = useRef<HTMLFieldSetElement>(null);
   /** Where the focus goes once the line is there or gone. */
   const want = useRef<number | null>(null);
@@ -117,6 +119,7 @@ export function SidesSettings({ field, kinds, family, onChange }: Settings) {
                 </button>
               </span>
               {gone && <p role="status" className="field-problem">{T.sides.missingHow}</p>}
+              {again.has(p.id) && <p role="status" className="field-problem">{T.sides.double(again.get(p.id)!)}</p>}
             </li>
           );
         })}
