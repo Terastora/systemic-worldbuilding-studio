@@ -1,6 +1,6 @@
 // Draws a chart of ties (#22) on a canvas, in the look of the app's maps: rings of dots, bent routes, names with an edge.
 import type { Graph } from "./api";
-import { along, type Box, type Layout, markSize, meet, place, type Point, type Route, type Size, sizeOf, toScreen, type View, type Wanted } from "./graphLayout";
+import { along, type Box, type Layout, meet, picturesShow, place, type Point, type Route, type Size, sizeOf, toScreen, type View, type Wanted } from "./graphLayout";
 import { named, when } from "./shown";
 import { T } from "./texts";
 
@@ -61,8 +61,6 @@ export type Drawing = {
   /** Of the entries that have one, once it is read. */
   pictures: Map<string, CanvasImageSource>;
 };
-/** Smaller than this, a picture can't be made out, so its entry has the mark. */
-const LEAST_PICTURE = 10;
 
 const MANY = 200;
 const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
@@ -70,7 +68,7 @@ const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd
 export function drawGraph(pen: CanvasRenderingContext2D, d: Drawing, ink: Ink) {
   const { graph, layout, routes, view, size } = d;
   const centre = graph.nodes[0].id;
-  const pictured = (id: string) => (markSize(view, 1) * layout.grow >= LEAST_PICTURE ? d.pictures.get(id) : undefined);
+  const pictured = (id: string) => (picturesShow(layout, view) ? d.pictures.get(id) : undefined);
   const radius = (n: Graph["nodes"][number]) => sizeOf(layout, view, n.step, !!pictured(n.id));
   const at = new Map(graph.nodes.map((n) => [n.id, toScreen(view, layout.places.get(n.id)!)]));
   const font = (px: number, weight = 400) => (pen.font = `${weight} ${px}px ${ink.font}`);

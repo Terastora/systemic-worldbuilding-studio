@@ -137,8 +137,11 @@ export const toScreen = (view: View, p: Point): Point => ({ x: view.x + p.x * vi
 /** An entry's mark on the screen, half its width. */
 export const markSize = (view: View, step: number) => Math.max(3.5, (step === 0 ? 1.5 : 1) * MARK * Math.min(view.k, 1.25));
 
+/** Smaller than this a picture can't be made out, so all entries have their marks. */
+const LEAST_PICTURE = 10;
+export const picturesShow = (l: Layout, view: View) => markSize(view, 1) * l.grow >= LEAST_PICTURE;
 /** An entry's mark, or its picture, which is as much larger as its neighbours leave room for. */
-export const sizeOf = (l: Layout, view: View, step: number, pictured: boolean) => markSize(view, step) * (!pictured ? 1 : step ? l.grow : MOST_GROWN);
+export const sizeOf = (l: Layout, view: View, step: number, pictured: boolean) => markSize(view, step) * (!pictured || !picturesShow(l, view) ? 1 : step ? l.grow : MOST_GROWN);
 
 /** The whole chart, as large as the free part of the window allows. */
 export function fit(l: Layout, size: Size, inset: Inset): View {
