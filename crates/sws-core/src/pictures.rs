@@ -23,7 +23,7 @@ pub(crate) const KEPT_SIDE: u32 = 3840;
 
 /// A checked picture, ready to store. Making one can take a second, so it needs no universe (and no lock).
 pub struct Picture {
-    sha256: String,
+    pub(crate) sha256: String,
     pub(crate) bytes: Vec<u8>,
     pub(crate) ext: &'static str,
     pub(crate) filename: String,

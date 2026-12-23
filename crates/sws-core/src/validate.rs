@@ -204,6 +204,26 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
             .push(format!("the relationships can't be checked: {e}")),
     }
 
+    let lost = tx
+        .prepare(crate::attachments::LOST_IN_TEXT)
+        .and_then(|mut q| {
+            let rows = q.query_map([], |r| {
+                Ok(EntryProblem {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    timeline: r.get(2)?,
+                    problem: "A picture in the text isn't stored in this universe".into(),
+                })
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()
+        });
+    match lost {
+        Ok(problems) => found.entry_problems.extend(problems),
+        Err(e) => found
+            .damage
+            .push(format!("the pictures in the texts can't be checked: {e}")),
+    }
+
     for path in asset_paths(&tx, false)? {
         found.pictures_checked += 1;
         if let Err(e) = path.and_then(|path| check_picture(dir, &path)) {

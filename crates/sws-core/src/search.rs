@@ -380,7 +380,9 @@ fn excerpt(marked: &str) -> String {
         .nth(LENGTH)
         .map_or(marked.len(), |(i, _)| from + i);
     let mut text = String::new();
-    let mut rest = &marked[from..to];
+    // Nor what makes a link a picture.
+    let part = marked[from..to].replace("![", "[");
+    let mut rest = &*part;
     // The address of a link, a web page's too, is not shown.
     while let Some(at) = rest.find("](") {
         text.push_str(&rest[..at]);

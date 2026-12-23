@@ -7,7 +7,7 @@ use rusqlite::named_params;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::links::{escape, parser, readdress};
+use crate::links::{escape, parser, readdress, without_pictures};
 use crate::relationships::{EveryRelationship, Related, entered, named, object};
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, FieldDef, FieldKind, Universe};
@@ -81,6 +81,8 @@ pub(super) struct Writer<'a> {
     fields: HashMap<String, Vec<FieldDef>>,
     statuses: HashMap<String, String>,
     relationships: EveryRelationship<'a>,
+    /// By entry and checksum: what a picture is called where the text gives it no caption.
+    captions: HashMap<(String, String), String>,
 }
 
 impl<'a> Writer<'a> {
@@ -98,7 +100,12 @@ impl<'a> Writer<'a> {
             .map(|t| (t.clone(), u.effective_fields(t).unwrap_or_default()));
         let mut stmt = u.conn.prepare("SELECT key, label FROM canon_status")?;
         let statuses = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut stmt = (u.conn).prepare(
+            "SELECT entity_id, sha256, caption FROM attachment WHERE trim(caption) <> ''",
+        )?;
+        let captions = stmt.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), r.get(2)?)))?;
         Ok(Writer {
+            captions: captions.collect::<Result<_, _>>()?,
             fields: fields.collect(),
             statuses: statuses.collect::<Result<_, _>>()?,
             relationships: u.every_relationship(timeline)?,
@@ -134,8 +141,17 @@ impl<'a> Writer<'a> {
         }
         if !page.body.trim().is_empty() {
             let to = |id: &str| Some((self.name(self.names.get(id)?), self.address(place, id)?));
-            let body = readdress(&page.body, to);
-            let body = body.as_ref().unwrap_or(&page.body).trim_end();
+            // The pictures themselves are not among these files.
+            let body = without_pictures(&page.body, |sha, caption| {
+                let kept = self.captions.get(&(page.id.clone(), sha.into()));
+                let own = Some(caption).filter(|c| !c.trim().is_empty());
+                match own.or(kept.map(|c| &**c)) {
+                    Some(caption) => format!("*Picture: {}*", self.name(caption)),
+                    None => "*Picture*".into(),
+                }
+            });
+            let body = readdress(&body, to).unwrap_or(body);
+            let body = body.trim_end();
             out += &format!("\n{body}\n{}", missing_fence(body));
         }
         let related = self.relationships.of(&page.id, fields, &page.values)?;

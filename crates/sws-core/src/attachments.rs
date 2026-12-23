@@ -54,6 +54,14 @@ pub struct AttachmentEdit {
     pub caption: String,
 }
 
+/// What came of adding a file: the entry's list, and which of them the file is; it may have been there already.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Attached {
+    pub sha256: String,
+    pub list: Vec<Attachment>,
+}
+
 /// An attachment as the history knows it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -111,6 +119,11 @@ impl Upload {
             Some(_) => Picture::read(name, bytes)?,
             None => Picture::new(name, bytes.to_vec(), OTHER, 0, 0),
         }))
+    }
+
+    /// Of the file as it will be stored: a large picture is shrunk.
+    pub fn sha256(&self) -> &str {
+        &self.0.sha256
     }
 }
 
@@ -262,8 +275,44 @@ pub(crate) const LIST_SQL: &str = "
     FROM attachment t JOIN asset a ON a.sha256 = t.sha256
     WHERE t.entity_id = :id ORDER BY t.position, t.sha256";
 
-/// Every file something shows.
-pub(crate) const USED: &str = "SELECT sha256 FROM picture UNION SELECT sha256 FROM attachment";
+/// Files mentioned in articles, `![caption](swu://asset/<sha256> "right 40%")`: `$from` gives the texts as
+/// `body`. Each is split at the address, and the checksum starts every part but the first.
+macro_rules! mentioned {
+    ($from:literal) => {
+        concat!(
+            "SELECT substr(p.value, 1, 64) FROM (",
+            $from,
+            ") b, json_each('[' || replace(json_quote(b.body), 'swu://asset/', '\",\"') || ']') p
+             WHERE instr(b.body, 'swu://asset/') AND p.key > 0"
+        )
+    };
+}
+
+/// Every file something shows now, in any timeline.
+pub(crate) const SHOWN: &str = concat!(
+    "SELECT sha256 FROM picture UNION SELECT sha256 FROM attachment UNION ",
+    mentioned!("SELECT body_md AS body FROM entity_version")
+);
+
+/// Every file that isn't unused: also what a text had that History can bring back.
+const USED: &str = concat!(
+    "SELECT sha256 FROM picture UNION SELECT sha256 FROM attachment UNION ",
+    mentioned!("SELECT body_md AS body FROM entity_version"),
+    " UNION ",
+    mentioned!(
+        "SELECT state ->> 'body_md' AS body FROM revision
+         WHERE record_kind = 'entity_version' AND instr(state, 'swu://asset/')
+           AND state ->> 'entity_id' IN (SELECT id FROM entity)"
+    )
+);
+
+/// Id, name and timeline of every entry whose text has a picture that isn't stored.
+pub(crate) const LOST_IN_TEXT: &str = "
+    SELECT v.entity_id, v.name, v.timeline_id FROM entity_version v
+    WHERE v.tombstone = 0 AND instr(v.body_md, 'swu://asset/') AND EXISTS (
+      SELECT 1 FROM json_each('[' || replace(json_quote(v.body_md), 'swu://asset/', '\",\"') || ']') p
+      WHERE p.key > 0 AND substr(p.value, 1, 64) NOT IN (SELECT sha256 FROM asset))
+    ORDER BY v.vid";
 
 /// What no universe made by the app holds, in words; for imports and `validate`.
 pub(crate) fn not_allowed(conn: &Connection) -> Result<Option<String>, CoreError> {

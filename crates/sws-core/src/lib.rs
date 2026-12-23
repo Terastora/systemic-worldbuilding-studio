@@ -28,8 +28,8 @@ mod validate;
 
 pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
 pub use attachments::{
-    Attachment, AttachmentEdit, PastAttachment, StoredCopy, UnusedFile, UnusedFiles, Upload,
-    read_picture,
+    Attached, Attachment, AttachmentEdit, PastAttachment, StoredCopy, UnusedFile, UnusedFiles,
+    Upload, read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
