@@ -209,6 +209,7 @@ test.each(RATIOS)("a_header_at_scale_%s_enlarges_a_picture_no_more_than_it_must"
     expect(pw <= width && ph <= height && x <= 0 && y <= 0 && x + pw >= w && y + ph >= h).toBe(true);
   }
   // Too narrow: its own size at the right edge.
+  expect(place("round", { width: 20, height: 40 }, 80, 80)).toEqual([0, -28, 80, 160]);
   expect(place("header", { width: 900, height: 900 }, w, h)).toEqual([w - 900, Math.round((h - 900) * 0.35), 900, 900]);
   // Too low: as high as the header, but no more than half as large again.
   expect(place("header", { width: 480, height: h / 1.5 }, w, h)).toEqual([w - 720, 0, 720, h]);

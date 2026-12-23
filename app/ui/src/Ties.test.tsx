@@ -305,6 +305,21 @@ test("the_picture_of_an_entry_is_chosen_from_its_card", async () => {
   expect(items()).toEqual(expect.arrayContaining(["Change picture…", "Go back to the mark"]));
 });
 
+test("a_picture_that_is_refused_is_told_and_stays_told", async () => {
+  await openTies();
+  await key("ArrowUp");
+  const before = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: Args) => {
+    if (cmd === "set_picture") throw { message: "this isn't a picture" };
+    return before(cmd, args);
+  });
+  const file = card().querySelector<HTMLInputElement>("input[type=file]")!;
+  fireEvent.change(file, { target: { files: [new File(["x"], "aldric.png")] } });
+  await settle();
+  await settle();
+  expect(screen.getByRole("alert").textContent).toBe("this isn't a picture");
+});
+
 test("a_change_anywhere_reads_the_ties_again_and_what_was_typed_is_saved_first", async () => {
   const before = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (cmd: string, args: Args) => (cmd === "update_entry" ? { entry: { ...page("crown"), name: "The Old Crown" }, problems: [] } : before(cmd, args)));
