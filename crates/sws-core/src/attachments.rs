@@ -12,7 +12,7 @@ use ts_rs::TS;
 
 use crate::archive::{copy_hashed, is_asset, list, not_during_backup};
 use crate::entries::refused;
-use crate::pictures::{KEPT_SIDE, MAX_FILE, Picture, picture_ext};
+use crate::pictures::{KEPT_SIDE, MAX_FILE, Picture, page_of, picture_ext};
 use crate::universe::folder_name;
 use crate::{CoreError, Universe};
 
@@ -263,7 +263,8 @@ pub(crate) const LIST_SQL: &str = "
     WHERE t.entity_id = :id ORDER BY t.position, t.sha256";
 
 /// Every file something shows.
-pub(crate) const USED: &str = "SELECT sha256 FROM picture UNION SELECT sha256 FROM attachment";
+pub(crate) const USED: &str = "SELECT sha256 FROM picture WHERE sha256 IS NOT NULL
+    UNION SELECT sha256 FROM attachment";
 
 /// What no universe made by the app holds, in words; for imports and `validate`.
 pub(crate) fn not_allowed(conn: &Connection) -> Result<Option<String>, CoreError> {
@@ -282,7 +283,7 @@ pub(crate) fn not_allowed(conn: &Connection) -> Result<Option<String>, CoreError
 
 /// Where the log saw a file last.
 struct LastUse {
-    /// `universe`, `type:<id>` or `entry:<id>`, as for pictures.
+    /// As for pictures, backgrounds too.
     owner: String,
     name: Option<String>,
     until: String,
@@ -432,14 +433,19 @@ impl Universe {
         }
     }
 
-    /// Points an entry's page picture at a stored picture.
-    pub fn use_as_picture(&self, id: &str, sha: &str) -> Result<(), CoreError> {
+    /// Shows a stored picture for `owner`, as `set_picture` takes it. `None`: the drawn map, whatever else has a
+    /// picture; only for a background.
+    pub fn use_as_picture(&self, owner: &str, sha: Option<&str>) -> Result<(), CoreError> {
         let tx = self.writing()?;
-        self.require_entity(id)?;
-        if !self.picture_path(sha)?.is_file() {
-            return Err(lost());
+        self.require_owner(owner)?;
+        match sha {
+            Some(sha) if !self.picture_path(sha)?.is_file() => return Err(lost()),
+            None if page_of(owner) == owner => {
+                return Err(refused("Only a background can be the drawn map"));
+            }
+            _ => {}
         }
-        self.choose_picture(&format!("entry:{id}"), sha)?;
+        self.choose_picture(owner, sha)?;
         Ok(tx.commit()?)
     }
 
@@ -551,23 +557,28 @@ impl Universe {
              FROM revision WHERE record_kind IN ('attachment', 'picture') ORDER BY seq",
         )?;
         let mut rows = stmt.query([])?;
-        let (mut last, mut shown) = (HashMap::new(), HashMap::<String, String>::new());
+        let (mut last, mut shown) = (HashMap::new(), HashMap::<String, Option<String>>::new());
         while let Some(r) = rows.next()? {
             let (table, key, op): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
-            let (sha, until): (String, String) = (r.get(3)?, r.get(6)?);
+            // None: the drawn map.
+            let (sha, until): (Option<String>, String) = (r.get(3)?, r.get(6)?);
             let (ended, owner, name) = match (&*table, &*op) {
                 ("attachment", "delete") => {
                     let owner = format!("entry:{}", r.get::<_, String>(4)?);
-                    (Some(sha), owner, r.get(5)?)
+                    (sha, owner, r.get(5)?)
                 }
                 ("attachment", _) => continue,
                 (_, "delete") => {
                     shown.remove(&key);
-                    (Some(sha), key, None)
+                    (sha, key, None)
                 }
                 _ => {
                     let before = shown.insert(key.clone(), sha.clone());
-                    (before.filter(|b| *b != sha), key, None)
+                    (
+                        before.flatten().filter(|b| Some(b) != sha.as_ref()),
+                        key,
+                        None,
+                    )
                 }
             };
             if let Some(sha) = ended {
@@ -579,7 +590,7 @@ impl Universe {
 
     /// What the owner of a file is called, or was when it was deleted.
     fn place(&self, owner: &str) -> Result<Option<String>, CoreError> {
-        let (sql, id) = match owner.split_once(':') {
+        let (sql, id) = match page_of(owner).split_once(':') {
             Some(("entry", id)) => (
                 "SELECT coalesce(
                    (SELECT name FROM entity_version WHERE entity_id = ?1 ORDER BY timeline_id <> 'canon', vid LIMIT 1),

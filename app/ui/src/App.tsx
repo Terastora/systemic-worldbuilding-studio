@@ -151,7 +151,7 @@ export default function App() {
       <header className="start-header">
         <h1>{T.appName}</h1>
         <span className="spacer" />
-        <PageMenu page={{ owner: "start", name: T.start.startPage }} items={menu} reload={universes} onError={setError} />
+        <PageMenu page={{ owner: "start", name: T.start.startPage }} top={{ owner: "start", seed: "Systemic", zoom: 330 }} items={menu} reload={universes} onError={setError} />
         <ThemeButton />
       </header>
       {error && <p role="alert" className="banner">{error}</p>}

@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use sws_core::{
     Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked, Copier,
     CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink,
-    Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Graph, GraphPreset, GraphQuery,
-    HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch,
-    RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo,
-    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles, Upload,
+    Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Framing, Graph, GraphPreset,
+    GraphQuery, HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair,
+    RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session,
+    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -541,8 +541,23 @@ fn set_entry_files(state: State<'_, AppState>, on: bool) -> Result<EntryFiles, C
 // Pictures (#24).
 
 #[tauri::command(async)]
-fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, String>, CoreError> {
+fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, Option<String>>, CoreError> {
     session(&state).pictures()
+}
+
+#[tauri::command(async)]
+fn list_framings(state: State<'_, AppState>) -> Result<HashMap<String, Framing>, CoreError> {
+    session(&state).framings()
+}
+
+#[tauri::command(async)]
+fn set_framing(
+    state: State<'_, AppState>,
+    owner: String,
+    sha256: String,
+    framing: Framing,
+) -> Result<(), CoreError> {
+    session(&state).set_framing(&owner, &sha256, &framing)
 }
 
 /// The page sends the file itself, after one line of JSON: `[owner or entry id, file name]`.
@@ -654,8 +669,12 @@ fn save_copy(
 }
 
 #[tauri::command(async)]
-fn use_as_picture(state: State<'_, AppState>, id: String, sha256: String) -> Result<(), CoreError> {
-    session(&state).with_current(|u| u.use_as_picture(&id, &sha256))
+fn use_as_picture(
+    state: State<'_, AppState>,
+    owner: String,
+    sha256: Option<String>,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.use_as_picture(&owner, sha256.as_deref()))
 }
 
 // Backups (#12). None of these hold the session lock while they copy files.
@@ -962,6 +981,8 @@ fn main() {
             calendar_year_days,
             list_canon_statuses,
             list_pictures,
+            list_framings,
+            set_framing,
             set_picture,
             clear_picture,
             picture_data,

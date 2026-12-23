@@ -160,15 +160,15 @@ test("the_large_view_goes_on_with_the_arrow_keys_and_gives_the_focus_back", asyn
 
 test("the_menus_list_everything_that_can_be_done", async () => {
   await start();
-  const picture = ["View large", "Save a copy", "Edit caption", "Use as page picture", "Move earlier", "Move later", "Remove from this entry"];
+  const picture = ["View large", "Save a copy", "Edit caption", "Use as the entry's picture", "Use as background", "Move earlier", "Move later", "Remove from this entry"];
   expect(menu(button("View large: The harbour"))).toEqual(picture);
   expect(screen.getByRole("menuitem", { name: /Move earlier/ }).getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|page picture/.test(x)));
+  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|entry's picture|background/.test(x)));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   menu(button("View large: arms.png"));
-  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Use as page picture" })));
-  expect(calls("use_as_picture")).toEqual([{ id: "carrow", sha256: "m" }]);
+  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Use as the entry's picture" })));
+  expect(calls("use_as_picture")).toEqual([{ owner: "entry:carrow", sha256: "m" }]);
   // Over the large view, inside it.
   await press("View large: arms.png");
   expect(menu(screen.getByRole("dialog"))).toEqual(picture.slice(1));

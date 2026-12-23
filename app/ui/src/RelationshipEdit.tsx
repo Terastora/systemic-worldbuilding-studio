@@ -349,7 +349,7 @@ export function Adding({ timeline, entry, types, kinds, preset, reads, flush, on
                 >
                   {o.id ? (
                     <span className="seal">
-                      <Terrain owner={`entry:${o.id}`} seed={o.id} zoom={60} />
+                      <Terrain owner={`entry:${o.id}`} seed={o.id} zoom={60} round />
                     </span>
                   ) : (
                     <Plus size={14} aria-hidden="true" />
