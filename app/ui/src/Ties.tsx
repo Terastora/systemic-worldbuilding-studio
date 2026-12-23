@@ -347,7 +347,13 @@ function Mark({ shape, hollow }: { shape: number; hollow?: boolean }) {
 function KeyPanel({ list, onFold, children }: { list: boolean; onFold: () => void; children: ReactNode }) {
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (window.matchMedia?.("(max-width: 899px), (max-height: 599px)").matches && box.current) box.current.open = false;
+    const small = window.matchMedia?.("(max-width: 899px), (max-height: 599px)");
+    if (!small) return;
+    // Also when the window is made smaller or larger; in between the author opens and folds it.
+    const follow = () => box.current && (box.current.open = !small.matches);
+    follow();
+    small.addEventListener("change", follow);
+    return () => small.removeEventListener("change", follow);
   }, [list]);
   return (
     <details ref={box} className="ties-key" open onToggle={onFold}>

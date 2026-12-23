@@ -341,7 +341,9 @@ test("the_list_has_the_entries_own_dates", async () => {
 });
 
 test("the_key_starts_folded_in_a_low_window_and_a_types_mark_never_changes", async () => {
-  window.matchMedia = ((query: string) => ({ matches: query.includes("max-height"), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  let low = true;
+  const watching = new Set<() => void>();
+  window.matchMedia = ((query: string) => ({ get matches() { return low && query.includes("max-height"); }, addEventListener: (_: string, f: () => void) => watching.add(f), removeEventListener: (_: string, f: () => void) => watching.delete(f) })) as unknown as typeof window.matchMedia;
   const graph = crown();
   Object.assign(graph.nodes[1], { type_id: "z", type_name: "Aaa" });
   answer = () => graph;
@@ -353,7 +355,15 @@ test("the_key_starts_folded_in_a_low_window_and_a_types_mark_never_changes", asy
   } finally {
     Reflect.deleteProperty(window, "matchMedia");
   }
-  expect(document.querySelector<HTMLDetailsElement>(".ties-key")!.open).toBe(false);
+  const key = document.querySelector<HTMLDetailsElement>(".ties-key")!;
+  expect(key.open).toBe(false);
+  // It follows the window while the chart is open.
+  low = false;
+  watching.forEach((f) => f());
+  expect(key.open).toBe(true);
+  low = true;
+  watching.forEach((f) => f());
+  expect(key.open).toBe(false);
   // By the universe's types, in an order that a new one doesn't change; not by what is on this chart.
   const marks = [...document.querySelectorAll(".ties-marks li")];
   expect(marks.map((m) => [m.textContent!.trim(), !!m.querySelector("circle")])).toEqual([["Aaa", false], ["House", true]]);
