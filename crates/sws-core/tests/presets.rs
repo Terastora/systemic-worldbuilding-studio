@@ -98,7 +98,7 @@ fn a_kind_that_is_gone_stays_in_the_view_and_matches_nothing() {
     u.add_relationship("canon", &a, &stays, false, &b).unwrap();
     let saved = u.save_graph_preset(&view("Oaths", Some(&[&goes]))).unwrap();
     u.delete_relationship_type(&goes).unwrap();
-    assert_eq!(u.graph_presets().unwrap(), [saved.clone()]);
+    assert_eq!(u.graph_presets().unwrap(), std::slice::from_ref(&saved));
     let nodes = |u: &Universe| {
         let p = u.graph_presets().unwrap().remove(0);
         let query = GraphQuery {
@@ -131,7 +131,10 @@ fn a_template_and_a_duplicate_carry_the_views() {
         .save_graph_preset(&view("Bloodlines", Some(&[&k])))
         .unwrap();
     let second = Universe::create_in_from(tmp.path(), "Second", &dir(&u)).unwrap();
-    assert_eq!(second.graph_presets().unwrap(), [saved.clone()]);
+    assert_eq!(
+        second.graph_presets().unwrap(),
+        std::slice::from_ref(&saved)
+    );
     assert_eq!(second.relationship_types().unwrap()[0].id, k);
     assert_eq!(u.duplicate().unwrap().graph_presets().unwrap(), [saved]);
 }
@@ -155,7 +158,11 @@ fn a_view_that_cannot_be_read_is_named_and_the_others_stay() {
                 [body],
             )
             .unwrap();
-        assert_eq!(u.graph_presets().unwrap(), [good.clone()], "{body}");
+        assert_eq!(
+            u.graph_presets().unwrap(),
+            std::slice::from_ref(&good),
+            "{body}"
+        );
         let damage = validate(&dir(&u)).unwrap().damage;
         assert_eq!(damage, ["the saved view \"Bad\" can't be read"], "{body}");
         let made = export(&dir(&u), None, false).unwrap();

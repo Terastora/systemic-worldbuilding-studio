@@ -2587,6 +2587,13 @@ button.primary.danger {
 .ties .switch {
   align-items: center;
 }
+.ties-bar > button {
+  padding: 0.15rem 0.8rem;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px var(--ring);
+  background: var(--glass);
+  font: 600 13.5px var(--display);
+}
 .view-in-use {
   max-width: 14rem;
   overflow: hidden;
