@@ -88,16 +88,20 @@ Month and era names are looked for first, longest first, as whole words. "Mid-Wi
 **Which calendar:** each date remembers its own. A new date uses that of the entry's other dates, otherwise the main one. The app never switches by itself; if the words only make sense in another calendar, it offers that one.
 
 ### Settled while building step 1
-- **A year or month reaches to its last second**, so that a time on its last day lies in it. A day stands for its first moment, also at the end of a range ("between year 3 day 1 and year 5 day 4" means what it did). "After 3 Frostfall" begins with the next day.
+- **A year or month reaches to its last second**, so that a time on its last day lies in it. A single day stands for its first moment.
+- **The last day of a range is all in it**, also with "circa": "3 to 5 Frostfall 412" ends where "after 5 Frostfall 412" begins. Until now "between year 3 day 1 and year 5 day 4" ended with the first moment of that day, so step 2 makes the stored ones **kept dates**: their bounds stay until the author says otherwise. A time at the end ("to 5 Frostfall 412 14:30") stays that moment.
 - **The main era is the first one**, and only it may take a minus.
 - **Before the first era** years count 1, 2, 3 backwards, also if that era starts at 0. Without a backwards era they are written -1, -2.
 - **A year in which an era begins has two parts:** "1 AE" is the rest of it, "1 BE" what lies before. A day on the wrong side is refused, with the right one offered.
 - **Leap rules** name years from 1 to the length of their cycle, in the calendar's own count: "every 4 years" is year 4 of 4.
 - **Days outside the months** have no number in "412-11-03". A single one is written without a day; "circa" around them counts in days.
 - **A range** takes what one side leaves out from the other: "3 to 5 Frostfall 412", "107 to 117 NE". "circa", "±", "before" and "after" take one date, not a range.
+- **What could mean two things is refused**, with each meaning offered as a whole date: "28 to 3 Frostfall 412" and "3 Frostfall 412 to 8" (a day or a year), "Frostfall 1,200", "412-10 BF" (410 or 10), "5 BF to 3" (which era). Beside a whole date, a month's only number up to 31 is a day ("Frostfall 3 to Longnight 5, 412"); a larger one is a year. A dash beside a date's only month is no range ("3-Frostfall 412"), and "3rd" is always a day.
+- **What was understood and what is offered always show the whole date**, also if the calendar writes no days.
+- **A year typed past the end of its era** is the whole year; the era named beside it is the one at its end.
 - **An era that isn't the main one is always written**, even if eras are switched off, and "412, Frostfall 3" has a comma: else it would be read as another date.
-- **Names** of months and eras are one set: up to 40 characters (short ones 20), none twice, none made only of numbers and words like "circa", none that is another name with a number beside it. Every era needs a short name.
-- **Further limits:** 100 leap rules, 100 names of weekdays, 1,000 names in a calendar of names.
+- **Names** of months and eras are one set: up to 40 characters (short ones 20), none twice, none made only of numbers and words like "circa", none that is another name with a number or a word like "before" beside it ("Moon 3", "Before Dawn"), former names included. A former name that another month has now, or that two months had, is no longer read. Every era needs a short name.
+- **Further limits:** 100 leap rules, 100 names of weekdays, 20 former names for a month, 1,000 names in a calendar of names.
 - The day that places the calendar in time also says its day of the week.
 
 ## Changing a calendar that dates already use

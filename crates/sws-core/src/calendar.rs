@@ -1,7 +1,7 @@
 //! Calendars (#25, ADR-0006). A calendar is data: this file checks it and turns its dates into seconds and
 //! back, in whole numbers only. `read` understands what an author types, `write` words a date.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,8 @@ const NAMES: usize = 1_000;
 /// Two dates with the longest names and a "to" between them must fit into what is read (`read::CHARACTERS`).
 const NAME: usize = 40;
 const SHORT: usize = 20;
+/// Names a month had before.
+const FORMER: usize = 20;
 
 /// A calendar as it is stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -301,8 +303,11 @@ impl Counted {
         if rules.week.len() > MONTHS {
             return no(format!("A week can have up to {MONTHS} days."));
         }
-        if rules.week.iter().any(|d| d.trim().is_empty()) {
-            return no("Every day of the week needs a name.");
+        for name in &rules.week {
+            check_name(name, NAME, "Every day of the week needs a name.")?;
+        }
+        if rules.place.weekday >= rules.week.len().max(1) {
+            return no("The day of the week that places the week in time isn't in it.");
         }
         let known = known(&rules)?;
         let cycle = check_leaps(&mut rules)?;
@@ -548,6 +553,9 @@ fn check_leaps(rules: &mut Rules) -> Result<u32, CoreError> {
     }
     let mut cycle = 1;
     for l in &mut rules.leap {
+        if l.every == 0 {
+            return no("A leap rule must repeat every year or every few years, not every 0.");
+        }
         if l.month >= rules.months.len().max(1) {
             return no("A leap rule names a month that isn't there.");
         }
@@ -600,15 +608,7 @@ fn known(rules: &Rules) -> Result<Known, CoreError> {
     }
     let mut by_key: HashMap<String, (Meaning, &str)> = HashMap::new();
     for (name, meaning, limit) in &names {
-        if name.trim().is_empty() {
-            return no("Every month and era needs a name.");
-        }
-        if name.chars().count() > *limit {
-            return no(match *limit {
-                SHORT => format!("A short name can have up to {SHORT} characters."),
-                _ => format!("A name can have up to {NAME} characters."),
-            });
-        }
+        check_name(name, *limit, "Every month and era needs a name.")?;
         if !read::has_own_word(name) {
             return no(format!(
                 "“{name}” can't be a name here: in a date it would be read as something else."
@@ -621,29 +621,71 @@ fn known(rules: &Rules) -> Result<Known, CoreError> {
             ));
         }
     }
-    let twin = |name: &str| {
-        let mut within = read::within(name).into_iter();
-        within.find_map(|key| by_key.get(&key).map(|(_, other)| *other))
-    };
-    for (name, ..) in &names {
-        if let Some(other) = twin(name) {
-            return no(format!(
-                "“{name}” can't be told from “{other}” with a number beside it. Change one of them."
-            ));
+    let mut formers: BTreeMap<String, (&str, Vec<usize>)> = BTreeMap::new();
+    for (i, m) in rules.months.iter().enumerate() {
+        if m.former.len() > FORMER {
+            return no(format!("A month can have up to {FORMER} former names."));
+        }
+        for former in &m.former {
+            check_name(former, NAME, "A former name can't be empty.")?;
+            // What means something else by now no longer means this month.
+            let key = read::key(former);
+            if read::has_own_word(former) && !by_key.contains_key(&key) {
+                formers.entry(key).or_insert((former, vec![])).1.push(i);
+            }
+        }
+    }
+    for name in names
+        .iter()
+        .map(|n| n.0)
+        .chain(formers.values().map(|f| f.0))
+    {
+        for key in read::within(name) {
+            if let Some((_, other)) = by_key.get(&key) {
+                return no(look_alike(name, other));
+            }
+            if let Some((other, _)) = formers.get(&key) {
+                return no(look_alike(name, other));
+            }
         }
     }
     let mut known = Known::default();
-    for (i, m) in rules.months.iter().enumerate() {
-        // A name that means something else by now no longer means this month.
-        let still = |n: &&String| read::has_own_word(n) && twin(n).is_none();
-        for former in m.former.iter().filter(still) {
-            known.add(former, Meaning::Month(i));
+    for (name, months) in formers.values() {
+        // One that several months had means none of them.
+        if let [first, rest @ ..] = &months[..]
+            && rest.iter().all(|m| m == first)
+        {
+            known.add(name, Meaning::Month(*first));
         }
     }
     for (name, meaning, _) in names {
         known.add(name, meaning);
     }
     Ok(known)
+}
+
+fn look_alike(name: &str, other: &str) -> String {
+    format!(
+        "“{name}” can't be told from “{other}” in a date. Change one of them, also if it is a former name."
+    )
+}
+
+fn check_name(name: &str, limit: usize, missing: &str) -> Result<(), CoreError> {
+    let turns = |c| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if name.trim().is_empty() {
+        return no(missing);
+    }
+    if name.chars().count() > limit {
+        let sort = if limit == SHORT { "short name" } else { "name" };
+        return no(format!("A {sort} can have up to {limit} characters."));
+    }
+    if name.trim() != name {
+        return no(format!("“{name}” can't begin or end with a space."));
+    }
+    if name.contains(|c: char| c.is_control() || turns(c) || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return no("A name can't have line breaks or invisible signs that turn the text around.");
+    }
+    Ok(())
 }
 
 fn check_names(names: &[Named]) -> Result<(), CoreError> {
@@ -653,14 +695,9 @@ fn check_names(names: &[Named]) -> Result<(), CoreError> {
     let mut seen = HashMap::new();
     for n in names {
         let name = &n.name;
+        check_name(name, read::CHARACTERS, "Every name needs some text.")?;
         if read::name_key(name).is_empty() {
             return no("Every name needs some text.");
-        }
-        if name.chars().count() > read::CHARACTERS {
-            return no(format!(
-                "A name can have up to {} characters.",
-                read::CHARACTERS
-            ));
         }
         if seen.insert(read::name_key(name), ()).is_some() {
             return no(format!("Two names here are “{name}”. Each needs its own."));

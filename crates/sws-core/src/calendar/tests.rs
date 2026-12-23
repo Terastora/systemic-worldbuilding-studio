@@ -147,11 +147,15 @@ fn at(c: &Counted, year: i64, month: usize, day: u32) -> i64 {
 fn told(c: &Counted, text: &str) -> String {
     match c.read(text) {
         Ok(r) => r.understood,
-        Err(r) => match r.instead {
-            Some(instead) => format!("✗ {} → {instead}", r.message),
-            None => format!("✗ {}", r.message),
+        Err(r) => match offered(&r)[..] {
+            [] => format!("✗ {}", r.message),
+            ref offers => format!("✗ {} → {}", r.message, offers.join(" | ")),
         },
     }
+}
+
+fn offered(r: &Refusal) -> Vec<String> {
+    r.offers.clone().into_iter().collect()
 }
 
 fn bounds(c: &Counted, text: &str) -> (i64, i64) {
@@ -306,6 +310,9 @@ fn one_date_in_two_calendars() {
 
 // Definitions
 
+const INVISIBLE: &str =
+    "A name can't have line breaks or invisible signs that turn the text around.";
+
 #[test]
 fn definitions_that_are_refused_say_why() {
     let change = |f: &dyn Fn(&mut Rules)| {
@@ -342,7 +349,76 @@ fn definitions_that_are_refused_say_why() {
         ),
         (
             named("Moon", "Moon 3"),
-            "“Moon 3” can't be told from “Moon” with a number beside it. Change one of them.",
+            "“Moon 3” can't be told from “Moon” in a date. Change one of them, also if it is a former name.",
+        ),
+        (
+            named("Dawn", "Before Dawn"),
+            "“Before Dawn” can't be told from “Dawn” in a date. Change one of them, also if it is a former name.",
+        ),
+        (
+            named("TH", "Sowing"),
+            "“TH” can't be a name here: in a date it would be read as something else.",
+        ),
+        (
+            named(" Thaw", "Sowing"),
+            "“ Thaw” can't begin or end with a space.",
+        ),
+        (named("Th\naw", "Sowing"), INVISIBLE),
+        (named("Th\u{202e}aw", "Sowing"), INVISIBLE),
+        (
+            change(&|r| r.months[0].short = "x".repeat(21)),
+            "A short name can have up to 20 characters.",
+        ),
+        (
+            change(&|r| r.eras[0].short = "x".repeat(21)),
+            "A short name can have up to 20 characters.",
+        ),
+        (
+            change(&|r| {
+                r.eras = (0..201)
+                    .map(|n| era(&format!("e{n}"), day(n, 0, 1)))
+                    .collect()
+            }),
+            "A calendar can have up to 200 eras.",
+        ),
+        (
+            change(&|r| r.leap = vec![leap(4, &[4], 0, 1); 101]),
+            "A calendar can have up to 100 leap rules.",
+        ),
+        (
+            change(&|r| r.leap[0].every = 0),
+            "A leap rule must repeat every year or every few years, not every 0.",
+        ),
+        (
+            change(&|r| r.week = vec!["d".into(); 101]),
+            "A week can have up to 100 days.",
+        ),
+        (
+            change(&|r| r.week = vec!["d".repeat(41)]),
+            "A name can have up to 40 characters.",
+        ),
+        (
+            change(&|r| r.place.weekday = 1),
+            "The day of the week that places the week in time isn't in it.",
+        ),
+        (
+            change(&|r| r.months[0].former = vec!["old".into(); 21]),
+            "A month can have up to 20 former names.",
+        ),
+        (
+            change(&|r| r.months[0].former = vec!["1 ".repeat(2_400) + "x"]),
+            "A name can have up to 40 characters.",
+        ),
+        (
+            change(&|r| r.months[0].former = vec!["Sowing 3".into()]),
+            "“Sowing 3” can't be told from “Sowing” in a date. Change one of them, also if it is a former name.",
+        ),
+        (
+            change(&|r| {
+                r.months[0].former = vec!["Moon".into()];
+                r.months[1].name = "Moon 3".into();
+            }),
+            "“Moon 3” can't be told from “Moon” in a date. Change one of them, also if it is a former name.",
         ),
         (named(" ", "Sowing"), "Every month and era needs a name."),
         (
@@ -490,8 +566,8 @@ fn a_calendar_of_names() {
         refusal.message,
         "Nothing here is called “the reign of Aldrik I”."
     );
-    assert_eq!(refusal.instead.as_deref(), Some("the reign of Aldric I"));
-    assert_eq!(read("112").unwrap_err().instead, None);
+    assert_eq!(offered(&refusal), ["the reign of Aldric I"]);
+    assert!(offered(&read("112").unwrap_err()).is_empty());
 
     let why = |names| open(names).err().unwrap().to_string();
     assert_eq!(
@@ -531,7 +607,7 @@ fn the_largest_calendar() {
     assert!(words.chars().count() > 150, "{words}");
     assert_eq!(
         bounds(&c, &words),
-        (c.tick(&a).unwrap(), c.tick(&b).unwrap())
+        (c.tick(&a).unwrap(), c.extent(&b).unwrap().1)
     );
     // Generous: it takes a second or two without optimisation.
     assert!(started.elapsed().as_secs() < 30);
@@ -635,7 +711,7 @@ fn what_is_typed_is_understood() {
         ),
         (
             "circa 3 Thaw 413",
-            (d(412, 12, 28), d(413, 0, 8)),
+            (d(412, 12, 28), last(413, 0, 8)),
             "About 3 Thaw 413 AF: some time from 28 Deepwinter 412 AF to 8 Thaw 413 AF",
         ),
         (
@@ -649,12 +725,17 @@ fn what_is_typed_is_understood() {
         ("from 412 to 415", to_415, "Some time from 412 to 415 AF"),
         (
             "3 to 5 Frostfall 412",
-            (d(412, frost, 3), d(412, frost, 5)),
+            (d(412, frost, 3), last(412, frost, 5)),
             "Some time from 3 to 5 Frostfall 412 AF",
         ),
         (
             "Thaw-5 Sowing 412",
-            (d(412, 0, 1), d(412, 1, 5)),
+            (d(412, 0, 1), last(412, 1, 5)),
+            "Some time from Thaw 412 AF to 5 Sowing 412 AF",
+        ),
+        (
+            "Thaw - 5 Sowing 412",
+            (d(412, 0, 1), last(412, 1, 5)),
             "Some time from Thaw 412 AF to 5 Sowing 412 AF",
         ),
         (
@@ -664,11 +745,11 @@ fn what_is_typed_is_understood() {
         ),
         (
             "3 Frostfall 412 to 5 Longnight",
-            (d(412, frost, 3), d(412, 11, 5)),
+            (d(412, frost, 3), last(412, 11, 5)),
             "Some time from 3 Frostfall to 5 Longnight 412 AF",
         ),
         (
-            "5 BF to 3",
+            "5 BF to 3 AF",
             (d(-4, 0, 1), d(4, 0, 1) - 1),
             "Some time from 5 BF to 3 AF",
         ),
@@ -964,8 +1045,9 @@ fn the_plain_count_is_todays() {
                 assert_eq!(new, old(&text).map(|t| (t, t)), "{text}");
             }
             let both = format!("between year {y} day 1 and year {} day {days}", y + 3);
+            // Today's end is the first moment of the last day, which is now all in it.
             let last = old(&format!("year {} day {days}", y + 3)).unwrap();
-            assert_eq!(bounds(&c, &both), (old(&year).unwrap(), last));
+            assert_eq!(bounds(&c, &both), (old(&year).unwrap(), last + DAY - 1));
         }
     }
     // The farthest date in the test worlds.
@@ -1179,7 +1261,19 @@ proptest! {
             prop_assert!(read.is_ok(), "{} {:?}", words, read);
             let read = read.unwrap();
             prop_assert_eq!(read.lo, first.0, "{}", &words);
-            prop_assert_eq!(read.hi, if whole(&b) { last.1 } else { last.0 }, "{}", &words);
+            let one = c.written(&b).unwrap() == words;
+            let moment = unit == Unit::Minute || one && !whole(&b);
+            prop_assert_eq!(read.hi, if moment { last.0 } else { last.1 }, "{}", &words);
+
+            // What stands in other units on both sides is told apart too.
+            for (x, y) in [(a.to(Unit::Year), b), (a.to(Unit::Month), b), (a, b.to(Unit::Year)), (a, b.to(Unit::Month))] {
+                let (Some(first), Some(last)) = (c.extent(&x), c.extent(&y)) else { continue };
+                if x.unit != y.unit && first.0 <= last.1 && unit != Unit::Minute && c.written(&x) != c.written(&y) {
+                    let words = c.written_range(&x, &y).unwrap();
+                    let read = c.read(&words).map(|r| (r.lo, r.hi));
+                    prop_assert_eq!(read, Ok((first.0, last.1)), "{}", &words);
+                }
+            }
         }
     }
 
@@ -1197,24 +1291,290 @@ proptest! {
     }
 }
 
+/// Never understood silently as what was probably not meant.
+#[test]
+fn what_could_mean_two_things() {
+    let (c, p, two) = (counted(vail()), plain(365), counted(two_eras()));
+    let days = "Some time from 3 to 5 Frostfall 412 AF";
+    let (day, month) = ("3 Frostfall 412 AF", "Frostfall 412 AF");
+    let year_5 = "Some time from year 5 day 3 to year 5 day 7";
+    for (c, text, expected) in [
+        // A dash beside the only month is no range.
+        (&c, "3-Frostfall 412", day),
+        (&c, "3 Frostfall-412", day),
+        (&c, "3 Frostfall - 412", day),
+        (&c, "Frostfall-412", month),
+        (&c, "412-Frostfall", month),
+        // Days and not years.
+        (
+            &c,
+            "Frostfall 3 to Longnight 5, 412",
+            "Some time from 3 Frostfall to 5 Longnight 412 AF",
+        ),
+        (
+            &c,
+            "Frostfall 3 - Longnight 5, 412 AF",
+            "Some time from 3 Frostfall to 5 Longnight 412 AF",
+        ),
+        (
+            &two,
+            "May 5 to June 3, 412",
+            "Some time from 5 May to 3 June 412 AE",
+        ),
+        (&c, "Frostfall 3 to 5, 412", days),
+        (&c, "Frostfall 3-5, 412", days),
+        (&c, "Frostfall 3 to 5, 412 AF", days),
+        (&c, "3rd to 5th Frostfall 412", days),
+        (&c, "3 Frostfall 412 to 5th", days),
+        (&c, "Frostfall 3rd 412", day),
+        (&c, "Frostfall 3rd", "✗ The year is missing."),
+        (
+            &c,
+            "Frostfall 30 to Longnight 5, 412",
+            "✗ Frostfall has 28 days.",
+        ),
+        (&c, "30-Frostfall", "✗ The year is missing."),
+        (&p, "year 5 day 3 to 7", year_5),
+        (&p, "year 5 day 3-7", year_5),
+        (&p, "between year 5 day 3 and 7", year_5),
+        (&c, "year 5 day 3 to 7", "Some time from 3 to 7 Thaw 5 AF"),
+        (
+            &p,
+            "year 5 day 7 to 3",
+            "✗ 3 is before year 5 day 7. → year 5 day 3 to year 5 day 7",
+        ),
+        // Only a year.
+        (
+            &c,
+            "3 Frostfall 412 to 415",
+            "Some time from 3 Frostfall 412 AF to 415 AF",
+        ),
+        (
+            &c,
+            "412 to 3 Frostfall 415",
+            "Some time from 412 AF to 3 Frostfall 415 AF",
+        ),
+        (
+            &c,
+            "Frostfall 412-415",
+            "Some time from Frostfall 412 AF to 415 AF",
+        ),
+        // It stays open.
+        (
+            &c,
+            "5-3 Frostfall 412",
+            "✗ It isn't clear whether “5” is a day or a year. → 3 to 5 Frostfall 412 AF | 5 AF to 3 Frostfall 412 AF",
+        ),
+        (
+            &c,
+            "28 to 3 Frostfall 412",
+            "✗ It isn't clear whether “28” is a day or a year. → 3 to 28 Frostfall 412 AF | 28 AF to 3 Frostfall 412 AF",
+        ),
+        (
+            &c,
+            "30 to 3 Frostfall 412",
+            "✗ It isn't clear whether “30” is a day or a year. → 30 AF to 3 Frostfall 412 AF",
+        ),
+        (
+            &c,
+            "3 Frostfall 412 to 8",
+            "✗ It isn't clear whether “8” is a day or a year. → 3 to 8 Frostfall 412 AF",
+        ),
+        (
+            &c,
+            "3 Frostfall 5 to 8",
+            "✗ It isn't clear whether “8” is a day or a year. → 3 to 8 Frostfall 5 AF | 3 Frostfall 5 AF to 8 AF",
+        ),
+        (
+            &c,
+            "Frostfall 3 to 5",
+            "✗ It isn't clear whether “5” is a day or a year. → Frostfall 3 AF to 5 AF",
+        ),
+        (
+            &c,
+            "Frostfall 1,200",
+            "✗ It isn't clear whether “1,200” is one number or two. → Frostfall 1200 | Frostfall 1, 200",
+        ),
+        (
+            &c,
+            "Frostfall 1.200",
+            "✗ It isn't clear whether “1.200” is one number or two. → Frostfall 1200",
+        ),
+        (
+            &c,
+            "Frostfall 1,200 AF",
+            "✗ It isn't clear whether “1,200” is one number or two. → Frostfall 1200 AF | Frostfall 1, 200 AF",
+        ),
+        (
+            &c,
+            "1,200,000",
+            "✗ It isn't clear whether “1,200” is one number or two. → 1200000",
+        ),
+        // Eras.
+        (
+            &c,
+            "412-10 BF",
+            "✗ “412-10 BF” can mean two things. → 412 to 410 BF | 412 to 10 BF",
+        ),
+        (&c, "412 to 10 BF", "Some time from 412 to 10 BF"),
+        (
+            &c,
+            "5 BF to 3",
+            "✗ It isn't clear which era the second year is in. → 5 to 3 BF | 5 BF to 3 AF",
+        ),
+        (&two, "5 NE to 600", "Some time from 5 to 600 NE"),
+        (&two, "107 NE to 117", "Some time from 107 to 117 NE"),
+        (&two, "107 to 117 NE", "Some time from 107 to 117 NE"),
+        (&two, "412 to 2 NE", "Some time from 412 AE to 2 NE"),
+        // Nothing typed is lost.
+        (
+            &c,
+            "Frostfall3 412",
+            "✗ No month or era here is called “Frostfall3”. → Frostfall 3 412",
+        ),
+        (
+            &c,
+            "3 Frostfall412",
+            "✗ No month or era here is called “Frostfall412”. → 3 Frostfall 412",
+        ),
+        (
+            &c,
+            "Thaw14:30",
+            "✗ No month or era here is called “Thaw14”.",
+        ),
+        // Small things.
+        (&c, "year +5", "5 AF"),
+        (&c, "year 5 day +3", "3 Thaw 5 AF"),
+        (&c, "in 412", "412 AF"),
+        (
+            &c,
+            "since 412",
+            "✗ “since” isn't understood in a date. Write it like “1 Thaw 1 AF”.",
+        ),
+        (
+            &c,
+            "early Frostfall 412",
+            "✗ “early” isn't understood in a date. Write it like “1 Thaw 1 AF”.",
+        ),
+        (
+            &c,
+            "412 or 413",
+            "✗ “or” isn't understood in a date. Write it like “1 Thaw 1 AF”.",
+        ),
+        (
+            &p,
+            "5-3-1",
+            "✗ This calendar has no months. Write it like “year 0 day 1”.",
+        ),
+        (
+            &c,
+            "3 Frostfall 412 to 3 Frostfall 412",
+            "Some time within 3 Frostfall 412 AF",
+        ),
+    ] {
+        assert_eq!(told(c, text), expected, "{text}");
+    }
+    // The day after the range is the first one after its last day.
+    let after = bounds(&c, "after 5 Frostfall 412").0;
+    assert_eq!(bounds(&c, "3 to 5 Frostfall 412").1 + 1, after);
+    // In a calendar that writes the month first.
+    let mut rules = vail();
+    rules.writing.order = Order::MonthDayYear;
+    assert_eq!(
+        told(&counted(rules), "Frostfall 3 to Longnight 5, 412"),
+        "Some time from Frostfall 3, 412 AF to Longnight 5, 412 AF"
+    );
+}
+
+/// The writing decides how dates look, not what is said about them.
+#[test]
+fn days_that_are_not_written_are_still_said() {
+    let mut rules = vail();
+    rules.writing.day = false;
+    let c = counted(rules);
+    for (text, expected) in [
+        ("3 Frostfall 412", "3 Frostfall 412 AF"),
+        ("3 Frostfall 412 14:30", "3 Frostfall 412 AF 14:30"),
+        ("after 3 Frostfall 412", "After 3 Frostfall 412 AF"),
+        (
+            "5 Frostfall 412 to 3 Frostfall 412",
+            "✗ 3 Frostfall 412 is before 5 Frostfall 412. → 3 to 5 Frostfall 412 AF",
+        ),
+        ("", "✗ This isn't a date yet. Write it like “1 Thaw 1 AF”."),
+    ] {
+        assert_eq!(told(&c, text), expected, "{text}");
+    }
+    let (a, b) = (Date::day(412, 0, 3), Date::day(412, 1, 5));
+    assert_eq!(c.written_range(&a, &b).unwrap(), "Thaw to Sowing 412 AF");
+}
+
+/// Past the end of its era a year is whole, also if another era begins in it.
+#[test]
+fn a_year_past_its_era() {
+    let mut rules = two_eras();
+    rules.eras.push(era("LE", day(950, 5, 1)));
+    let c = counted(rules);
+    let r = c.read("539 AE").unwrap();
+    assert_eq!((r.lo, r.hi), (at(&c, 950, 0, 1), at(&c, 951, 0, 1) - 1));
+    assert_eq!(r.also.as_deref(), Some("1 LE"));
+    // In its own era it still ends where the next begins.
+    assert_eq!(bounds(&c, "51 NE").1, at(&c, 950, 5, 1) - 1);
+}
+
+#[test]
+fn former_names_never_mean_another_month() {
+    let mut rules = vail();
+    rules.months[0].former = vec!["Icemelt".into(), "Shared".into(), "Sowing".into()];
+    rules.months[1].former = vec!["Shared".into()];
+    let c = counted(rules);
+    assert_eq!(told(&c, "3 Icemelt 412"), "3 Thaw 412 AF");
+    assert_eq!(told(&c, "3 Sowing 412"), "3 Sowing 412 AF");
+    let shared = "✗ No month or era here is called “Shared”.";
+    assert_eq!(told(&c, "3 Shared 412"), shared);
+}
+
+/// A thousand names as long as a text can be, all nearly the one that is typed.
+#[test]
+fn a_slip_is_found_at_once_among_many_names() {
+    let names = (0..1_000).map(|n| Named {
+        name: format!("{}{n:04}", "x".repeat(196)),
+        ..Named::default()
+    });
+    let c = Calendar::new(Definition::Names {
+        names: names.collect(),
+    })
+    .unwrap();
+    let started = std::time::Instant::now();
+    let slip = format!("{}y0007", "x".repeat(195));
+    assert!(offered(&c.read(&slip).unwrap_err())[0].ends_with("x0007"));
+    // Generous: it takes a few hundredths of a second.
+    assert!(started.elapsed().as_secs() < 5);
+}
+
 /// Every offer must be a text that is then read.
 #[test]
 fn what_is_offered_can_be_read() {
     let c = counted(two_eras());
     for text in [
         "412-15",
+        "412 to 15 AE",
         "9 to 3 May 412",
+        "3 May 412 to 8",
+        "5 May 412 to 3 May 412",
         "3 Mayy 412",
+        "May3 412",
+        "May 1,200",
         "January 1 AE",
         "4 March 1 BE",
-        "5 to 3 BE to",
+        "5 BE to 3",
+        "412-10 BE",
     ] {
-        if let Err(Refusal {
-            instead: Some(instead),
-            ..
-        }) = c.read(text)
-        {
-            assert!(c.read(&instead).is_ok(), "{text} → {instead}");
+        let offers = offered(&c.read(text).unwrap_err());
+        assert!(!offers.is_empty(), "{text}");
+        for offer in offers {
+            assert!(c.read(&offer).is_ok(), "{text} → {offer}");
         }
     }
+    // Not what can't.
+    assert_eq!(told(&c, "Mayy"), "✗ No month or era here is called “Mayy”.");
 }

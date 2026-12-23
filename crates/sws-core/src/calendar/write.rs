@@ -28,19 +28,44 @@ impl Label {
 impl Counted {
     /// `None` if there is no such date, or it is too far away.
     pub fn written(&self, date: &Date) -> Option<String> {
+        let date = &self.shown(date);
         Some(self.text(date, &self.label(date, self.rules.writing.era)?))
+    }
+
+    /// The whole date, whatever the calendar's writing leaves out: for what was understood and what is offered.
+    pub(super) fn full(&self, date: &Date) -> Option<String> {
+        Some(self.text(date, &self.label(date, true)?))
+    }
+
+    /// As much of it as the calendar's writing has.
+    fn shown(&self, date: &Date) -> Date {
+        match self.rules.writing.day {
+            true => *date,
+            false => date.to(date.unit.min(Unit::Month)),
+        }
     }
 
     /// From one date to another: "8 to 9 Thaw 412 AF". One date, if both are written alike.
     pub fn written_range(&self, a: &Date, b: &Date) -> Option<String> {
-        self.range_text(a, b, self.rules.writing.era)
+        self.range_text(&self.shown(a), &self.shown(b), self.rules.writing.era)
     }
 
     pub(super) fn range_text(&self, a: &Date, b: &Date, era: bool) -> Option<String> {
         let (of_a, of_b) = (self.numbered(a)?.1, self.numbered(b)?.1);
         // "5 to 2 NE" would be read as two years of the later era.
         let era = era || of_a != of_b;
-        let (label, last) = (self.label(a, era)?, self.label(b, era)?);
+        let label = |date: &Date| {
+            let mut label = self.label(date, era)?;
+            // Beside a day, "Frostfall 12" would be read as the 12th.
+            let beside_day = a.unit != b.unit || date.unit >= Unit::Day;
+            let number_alone = !self.day_shown(date) && label.era.is_empty();
+            let small = label.number.parse().is_ok_and(|n| self.could_be_day(n));
+            if beside_day && number_alone && small && !self.rules.months.is_empty() {
+                label.number = label.as_year();
+            }
+            Some(label)
+        };
+        let (label, last) = (label(a)?, label(b)?);
         let (first, last) = (self.text(a, &label), self.text(b, &last));
         if first == last {
             return Some(last);
@@ -109,11 +134,7 @@ impl Counted {
     }
 
     pub(super) fn text(&self, date: &Date, year: &Label) -> String {
-        let writing = &self.rules.writing;
-        let unit = match writing.day {
-            true => date.unit,
-            false => date.unit.min(Unit::Month),
-        };
+        let (writing, unit) = (&self.rules.writing, date.unit);
         if self.rules.months.is_empty() {
             let mut text = format!("year {}", year.text());
             if unit >= Unit::Day {
@@ -159,7 +180,7 @@ impl Counted {
     }
 
     fn day_shown(&self, date: &Date) -> bool {
-        self.rules.writing.day && date.unit >= Unit::Day && !self.is_feast(date.year, date.month)
+        date.unit >= Unit::Day && !self.is_feast(date.year, date.month)
     }
 
     /// One day outside the months: its name says everything.

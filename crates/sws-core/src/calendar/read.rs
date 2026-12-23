@@ -28,23 +28,23 @@ pub struct Reading {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
     pub message: String,
-    /// The whole text as it was perhaps meant.
-    pub instead: Option<String>,
+    /// The whole text as it was perhaps meant. Each can be read; often there is none.
+    pub offers: Vec<String>,
 }
 
 fn refuse<T>(message: impl Into<String>) -> Result<T, Refusal> {
-    refuse_for(message, None)
+    refuse_for(message, vec![])
 }
 
-fn refuse_for<T>(message: impl Into<String>, instead: Option<String>) -> Result<T, Refusal> {
+fn refuse_for<T>(message: impl Into<String>, offers: Vec<String>) -> Result<T, Refusal> {
     let message = message.into();
-    Err(Refusal { message, instead })
+    Err(Refusal { message, offers })
 }
 
 fn too_far() -> Refusal {
     Refusal {
         message: "That is too far away to be counted.".into(),
-        instead: None,
+        offers: vec![],
     }
 }
 
@@ -90,8 +90,12 @@ struct Token {
     kind: Kind,
     /// In small letters, with one sort of dash and apostrophe.
     text: String,
+    /// "3rd"
+    ordinal: bool,
     at: Range<usize>,
 }
+
+const ORDINALS: [&str; 4] = ["st", "nd", "rd", "th"];
 
 fn is_dash(c: char) -> bool {
     matches!(c, '-' | '‐' | '‑' | '–' | '—' | '−')
@@ -107,7 +111,7 @@ fn tokens(text: &str) -> Vec<Token> {
     let mut found: Vec<Token> = Vec::new();
     let mut start = 0;
     while let Some(c) = text[start..].chars().next() {
-        let rest = &text[start..];
+        let (before, rest) = text.split_at(start);
         let run = |more: &dyn Fn(char) -> bool| rest.find(|c| !more(c)).unwrap_or(rest.len());
         let (kind, length) = match c {
             '0'..='9' => (Kind::Number, run(&|c| c.is_ascii_digit())),
@@ -124,11 +128,23 @@ fn tokens(text: &str) -> Vec<Token> {
             Kind::Dash => "-".into(),
             _ => text[at.clone()].to_lowercase().replace('’', "'"),
         };
-        let number = found.last().filter(|t| t.kind == Kind::Number);
-        let ordinal = ["st", "nd", "rd", "th"].contains(&text.as_str())
-            && number.is_some_and(|t| t.at.end == at.start);
-        if !(c.is_whitespace() || c == '.' || ordinal) {
-            found.push(Token { kind, text, at });
+        if let Some(last) = found.last_mut()
+            && last.kind == Kind::Number
+            && last.at.end == at.start
+            && ORDINALS.contains(&text.as_str())
+        {
+            (last.ordinal, last.at.end) = (true, at.end);
+            continue;
+        }
+        let plus = c == '+' && rest[1..].starts_with(|c: char| c.is_ascii_digit());
+        let plus = plus && !before.ends_with(|c: char| !c.is_whitespace());
+        if !(c.is_whitespace() || c == '.' || plus) {
+            found.push(Token {
+                kind,
+                text,
+                ordinal: false,
+                at,
+            });
         }
     }
     found
@@ -151,9 +167,15 @@ pub(super) fn name_key(name: &str) -> String {
 }
 
 /// Words that mean something in a date.
-const OURS: [&str; 15] = [
-    "year", "day", "of", "the", "at", "to", "and", "from", "between", "before", "after", "circa",
-    "ca", "c", "about",
+const OURS: [&str; 16] = [
+    "year", "day", "of", "the", "at", "in", "to", "and", "from", "between", "before", "after",
+    "circa", "ca", "c", "about",
+];
+/// Those of them that change nothing.
+const SMALL: [&str; 4] = ["of", "the", "at", "in"];
+/// Words an author may expect to work.
+const NOT_YET: [&str; 9] = [
+    "since", "early", "late", "or", "until", "till", "by", "during", "around",
 ];
 /// Words that mean something only after "± 5".
 const UNITS: [&str; 8] = [
@@ -161,17 +183,21 @@ const UNITS: [&str; 8] = [
 ];
 
 pub(super) fn has_own_word(name: &str) -> bool {
-    let own = |t: &Token| t.kind == Kind::Word && !OURS.contains(&t.text.as_str());
+    let ours = |t: &Token| [&OURS[..], &ORDINALS].concat().contains(&t.text.as_str());
+    let own = |t: &Token| t.kind == Kind::Word && !ours(t);
     tokens(name).iter().any(own)
 }
 
-/// The keys of what is left of a name without some of the numbers and signs at its ends, which could belong
-/// to the date instead.
+/// The keys of what is left of a name without some of the numbers, signs and words of ours at its ends, which
+/// could belong to the date instead: "Moon 3", "Before Dawn".
 pub(super) fn within(name: &str) -> Vec<String> {
     let tokens = tokens(name);
-    let loose = |t: &&Token| t.kind != Kind::Word || t.text == "to";
-    let before = tokens.iter().take_while(loose).count();
-    let after = tokens.iter().rev().take_while(loose).count();
+    let loose =
+        |t: &Token, words: &[&str]| t.kind != Kind::Word || words.contains(&t.text.as_str());
+    let before = tokens.iter().take_while(|t| loose(t, &OURS)).count();
+    // Not all of them: "Midsummer Day" may stand beside "Midsummer".
+    let after = tokens.iter().rev();
+    let after = after.take_while(|t| loose(t, &["to", "and"])).count();
     let mut keys = Vec::new();
     for from in 0..=before {
         for cut in 0..=after {
@@ -207,6 +233,8 @@ enum Item {
 struct Number {
     value: Option<i64>,
     minus: bool,
+    /// "3rd", which is a day.
+    ordinal: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -225,8 +253,27 @@ struct Parts {
     month_number: Option<Number>,
     day: Option<Number>,
     time: Option<(Number, Number)>,
-    /// Just a number, which can be the day of a month that follows.
+    /// Just a number: a year, or a day of what stands on the other side.
     bare: bool,
+    /// The year is the only number beside a month, and nothing says that it isn't a day.
+    guessed: bool,
+}
+
+impl Parts {
+    fn has_month(&self) -> bool {
+        self.month.is_some() || self.month_number.is_some()
+    }
+
+    /// The bare number of one side as a day in the month and year of another.
+    fn as_day_of(&self, other: &Parts) -> Parts {
+        Parts {
+            day: self.year,
+            time: None,
+            bare: false,
+            guessed: false,
+            ..*other
+        }
+    }
 }
 
 /// One date, and how it was typed.
@@ -248,12 +295,25 @@ impl Said {
             Unit::Day | Unit::Minute => self.lo,
         }
     }
+
+    /// The end of a range, which has all of its last day.
+    fn end(&self) -> i64 {
+        match self.date.unit {
+            Unit::Minute => self.lo,
+            _ => self.hi,
+        }
+    }
 }
 
 impl Counted {
     pub fn read(&self, text: &str) -> Result<Reading, Refusal> {
+        self.read_text(text, true)
+    }
+
+    /// `offer`: whether to look for what was meant; not again for an offer.
+    fn read_text(&self, text: &str, offer: bool) -> Result<Reading, Refusal> {
         check_length(text)?;
-        let pieces = self.pieces(text)?;
+        let pieces = self.pieces(text, offer)?;
         let Some(first) = pieces.first() else {
             return refuse(format!("This isn't a date yet. {}", self.like()));
         };
@@ -299,7 +359,7 @@ impl Counted {
     fn like(&self) -> String {
         let begins = self.rules.eras.first().map(|e| e.begins);
         let DayOf { year, month, day } = begins.unwrap_or(self.rules.place.on);
-        let date = self.written(&Date::day(year, month, day));
+        let date = self.full(&Date::day(year, month, day));
         format!("Write it like “{}”.", date.unwrap_or_default())
     }
 
@@ -307,27 +367,70 @@ impl Counted {
         refuse(format!("This isn't understood as a date. {}", self.like()))
     }
 
-    fn pieces(&self, text: &str) -> Result<Vec<Piece>, Refusal> {
+    /// Those of the offers that can be read.
+    fn readable(&self, offers: impl IntoIterator<Item = String>) -> Vec<String> {
+        let offers = offers.into_iter();
+        offers
+            .filter(|o| self.read_text(o, false).is_ok())
+            .collect()
+    }
+
+    fn pieces(&self, text: &str, offer: bool) -> Result<Vec<Piece>, Refusal> {
         let tokens = tokens(text);
+        let thousands = thousands(text, &tokens);
         let mut pieces: Vec<Piece> = Vec::new();
         let mut i = 0;
         while i < tokens.len() {
             let (mut item, length) = self.item(&tokens, i);
             let at = tokens[i].at.start..tokens[i + length - 1].at.end;
             if item == Item::Other && tokens[i].kind == Kind::Word {
-                return self.stumble(text, &tokens, i);
+                return self.stumble(text, &tokens, i, offer);
             }
-            if let Item::Number(n) | Item::Numbers(n, ..) = &mut item
-                && is_minus(&pieces, at.start)
-            {
-                n.minus = n.value != Some(0);
-                pieces.pop();
+            if let Item::Number(n) | Item::Numbers(n, ..) = &mut item {
+                if thousands.contains(&at.end) {
+                    let mut offers = vec![];
+                    if offer {
+                        let (mut one, mut two) = (text.to_string(), text.to_string());
+                        for sign in thousands.iter().rev() {
+                            one.remove(*sign);
+                            two.insert(*sign + 1, ' ');
+                        }
+                        offers = self.readable(match text[at.end..].starts_with(',') {
+                            true => vec![one, two],
+                            false => vec![one],
+                        });
+                    }
+                    let number = &text[at.start..at.end + 4];
+                    let message =
+                        format!("It isn't clear whether “{number}” is one number or two.");
+                    return refuse_for(message, offers);
+                }
+                if is_minus(&pieces, at.start) {
+                    n.minus = n.value != Some(0);
+                    pieces.pop();
+                }
             }
-            if !["of", "the", "at"].iter().any(|w| is_ours(&item, w)) {
+            if !SMALL.iter().any(|w| is_ours(&item, w)) {
                 pieces.push(Piece { item, at });
             }
             i += length;
         }
+        // "3-Frostfall 412": beside its only month, a dash only joins.
+        let dates = pieces.split(|p| is_ours(&p.item, "to") || is_ours(&p.item, "and"));
+        let mut joining = Vec::new();
+        for date in dates {
+            let month = |p: &Piece| matches!(p.item, Item::Named(Meaning::Month(_)));
+            let number =
+                |p: &Piece| matches!(p.item, Item::Number(_) | Item::Named(Meaning::Era(_)));
+            if date.iter().filter(|p| month(p)).count() == 1 {
+                let joins = date.windows(3).filter(|w| {
+                    let beside = month(&w[0]) && number(&w[2]) || number(&w[0]) && month(&w[2]);
+                    w[1].item == Item::Dash && beside
+                });
+                joining.extend(joins.map(|w| w[1].at.start));
+            }
+        }
+        pieces.retain(|p| !joining.contains(&p.at.start));
         Ok(pieces)
     }
 
@@ -342,6 +445,7 @@ impl Counted {
         let number = |t: &Token| Number {
             value: t.text.parse().ok(),
             minus: false,
+            ordinal: t.ordinal,
         };
         let one = &tokens[i];
         let item = match one.kind {
@@ -378,7 +482,13 @@ impl Counted {
     }
 
     /// Names the unknown words from here on, with the small ones between them: "reign of Edda".
-    fn stumble<T>(&self, text: &str, tokens: &[Token], from: usize) -> Result<T, Refusal> {
+    fn stumble<T>(
+        &self,
+        text: &str,
+        tokens: &[Token],
+        from: usize,
+        offer: bool,
+    ) -> Result<T, Refusal> {
         let mut end = tokens[from].at.end;
         for i in from + 1..tokens.len() {
             match self.item(tokens, i).0 {
@@ -389,15 +499,46 @@ impl Counted {
         }
         let start = tokens[from].at.start;
         let word = &text[start..end];
-        if self.known.names.is_empty() {
-            let like = self.like().replacen('W', "w", 1);
+        let names = || self.known.names.iter();
+        let mut offers = vec![];
+        let first = &tokens[from];
+        let not_yet = NOT_YET.contains(&first.text.as_str());
+        if offer && !(not_yet && first.at.end == end) {
+            let digits =
+                |text: &str| -> String { text.chars().filter(char::is_ascii_digit).collect() };
+            let whole = nearest(word, names()).cloned();
+            // "Frostfall3 412"
+            let split = word.find(|c: char| c.is_ascii_digit()).and_then(|at| {
+                let name = nearest(word[..at].trim(), names())?;
+                Some(format!("{name} {}", &word[at..]))
+            });
+            let meant = [whole, split].into_iter().flatten();
+            let meant = meant.filter(|m| digits(m) == digits(word));
+            offers = self.readable(meant.map(|m| format!("{}{m}{}", &text[..start], &text[end..])));
+        }
+        if not_yet && offers.is_empty() {
+            let word = &text[first.at.clone()];
             return refuse(format!(
-                "“{word}” isn't understood. This calendar has no months; {like}"
+                "“{word}” isn't understood in a date. {}",
+                self.like()
             ));
         }
-        let instead = nearest(word, self.known.names.iter())
-            .map(|name| format!("{}{name}{}", &text[..start], &text[end..]));
-        refuse_for(format!("No month or era here is called “{word}”."), instead)
+        if self.rules.months.is_empty() {
+            let like = self.like().replacen('W', "w", 1);
+            return refuse_for(
+                format!("“{word}” isn't understood. This calendar has no months; {like}"),
+                offers,
+            );
+        }
+        refuse_for(format!("No month or era here is called “{word}”."), offers)
+    }
+
+    /// The most a day can be in any month, and in the calendars authors know best: a slip like "30 Frostfall" in
+    /// a month of 28 days isn't a year.
+    pub(super) fn could_be_day(&self, n: i64) -> bool {
+        let months = 0..self.rules.months.len();
+        let most = months.map(|m| self.longest(m)).max().unwrap_or(0);
+        (1..=most.max(31)).contains(&n)
     }
 
     fn range(&self, text: &str, pieces: &[Piece], between: bool) -> Result<Reading, Refusal> {
@@ -409,47 +550,164 @@ impl Counted {
         if left.is_empty() || right.is_empty() {
             return self.unclear();
         }
-        let (mut a, mut b) = (self.parts(left)?, self.parts(right)?);
-        if let (true, Some(y), Some(_), Some(d)) = (a.bare, a.year, b.month, b.day)
-            && !y.minus
-            && y.value <= d.value
+        let source = |side: &[Piece]| &text[side[0].at.start..side[side.len() - 1].at.end];
+        let mut a = self.parts(left)?;
+        let mut b = match left
+            .iter()
+            .find(|p| matches!(p.item, Item::Named(Meaning::Month(_))))
         {
-            // "3 to 5 Frostfall 412"
-            (a.day, a.month, a.year) = (a.year, b.month, None);
+            // "Frostfall 3 to 5, 412"
+            Some(month) if day_and_year(right) => {
+                self.parts(&[std::slice::from_ref(month), right].concat())?
+            }
+            _ => self.parts(right)?,
+        };
+        let small = |p: &Parts| {
+            let n = p.year.filter(|n| !n.minus).and_then(|n| n.value);
+            n.is_some_and(|n| self.could_be_day(n))
+        };
+        let typed = (a, b);
+        for (one, other) in [(&mut a, typed.1), (&mut b, typed.0)] {
+            // "Frostfall 3 to Longnight 5, 412"
+            let whole = other.day.is_some() && other.has_month() && other.year.is_some();
+            if one.guessed && small(one) && whole {
+                (one.day, one.year, one.guessed) = (one.year, None, false);
+            }
         }
-        // What one side leaves out is that of the other.
+        let value = |n: Option<Number>| n.and_then(|n| n.value);
+        let fits = |a, b| {
+            let pair = self.pair(a, b);
+            pair.is_ok_and(|(first, last)| first.lo <= last.end())
+        };
+        if a.bare && !b.bare && (b.has_month() || b.day.is_some()) {
+            if small(&a) && b.has_month() && b.day.is_some() && value(a.year) <= value(b.day) {
+                // "3 to 5 Frostfall 412"
+                a = a.as_day_of(&b);
+            } else if small(&a) || b.year.is_none() || !fits(a, b) {
+                return self.day_or_year(source(left), a, b);
+            }
+        } else if b.bare && !a.bare && (a.has_month() || a.day.is_some()) {
+            let days: i64 = match self.rules.months.len() {
+                0 => self.longest(0),
+                months => (0..months).map(|m| self.longest(m)).sum(),
+            };
+            if !a.has_month() && value(b.year).is_some_and(|n| n <= days) {
+                // "year 5 day 3 to 7"
+                b = b.as_day_of(&a);
+            } else if small(&b) || a.year.is_none() || !fits(a, b) {
+                return self.day_or_year(source(right), a, b);
+            }
+        }
+        let (first, last) = self.pair(a, b)?;
+        let (left, right) = (source(left), source(right));
+        let years = a.day.or(b.day).is_none() && !a.has_month() && !b.has_month();
+        if let Some(range) = self.offer(&first, &last) {
+            let dash = !pieces
+                .iter()
+                .any(|p| is_ours(&p.item, "to") || is_ours(&p.item, "and"));
+            let backwards = b.era == Some(None);
+            if let Some(meant) = shortened(left, right, true)
+                && (years && dash && backwards)
+            {
+                return refuse_for(
+                    format!("“{left}-{right}” can mean two things."),
+                    vec![format!("{left} to {meant}"), format!("{left} to {right}")],
+                );
+            }
+            let understood = match range.contains(" to ") {
+                true => format!("Some time from {range}"),
+                false => format!("Some time within {range}"),
+            };
+            return Ok(self.reading((first.lo, last.end()), understood, &[&first, &last]));
+        }
+        let meant = shortened(left, right, false).filter(|_| years);
+        let offers = match meant {
+            Some(meant) => self.readable([format!("{left} to {meant}")]),
+            None => self.offer(&last, &first).into_iter().collect(),
+        };
+        refuse_for(format!("{right} is before {left}."), offers)
+    }
+
+    /// One date to another in words, if they are in that order.
+    fn offer(&self, first: &Said, last: &Said) -> Option<String> {
+        let end = self.date_at(last.end())?.to(last.date.unit);
+        let range = self.range_text(&first.date, &end, true)?;
+        (first.lo <= last.end()).then_some(range)
+    }
+
+    /// Refuses a number beside a date that can be a day of it or a year, and offers both.
+    fn day_or_year<T>(&self, number: &str, a: Parts, b: Parts) -> Result<T, Refusal> {
+        let (date, day) = match a.bare {
+            true => (b, a.as_day_of(&b)),
+            false => (a, b.as_day_of(&a)),
+        };
+        let mut offers = vec![];
+        if date.day.is_some()
+            && let (Ok(day), Ok(date)) = (self.said(&day), self.said(&date))
+        {
+            let (first, last) = match day.lo < date.lo {
+                true => (&day, &date),
+                false => (&date, &day),
+            };
+            offers.extend(self.offer(first, last));
+        }
+        if let Ok((first, last)) = self.pair(a, b) {
+            offers.extend(self.offer(&first, &last));
+        }
+        refuse_for(
+            format!("It isn't clear whether “{number}” is a day or a year."),
+            offers,
+        )
+    }
+
+    /// Both sides of a range. What one leaves out is that of the other.
+    fn pair(&self, mut a: Parts, mut b: Parts) -> Result<(Said, Said), Refusal> {
         let typed = (a, b);
         for (one, other) in [(&mut a, typed.1), (&mut b, typed.0)] {
             if one.year.is_none() {
+                if one.day.is_some() && !one.has_month() {
+                    (one.month, one.month_number) = (other.month, other.month_number);
+                }
                 one.year = other.year;
                 one.era = one.era.or(other.era);
             }
         }
-        let last = self.said(&b)?;
-        let fits = |first: &Said| first.lo <= last.latest();
-        let mut first = self.said(&a);
-        if a.era.is_none() && b.era.is_some() && a.year.is_some_and(|y| !y.minus) {
+        let open = |p: &Parts| p.era.is_none() && p.year.is_some_and(|y| !y.minus);
+        let within = |p: Parts, era| self.said(&Parts { era, ..p });
+        if open(&a) && b.era.is_some() {
             // "107 to 117 NE", but in "412 to 2 NE" the first is in the main era.
-            let same = self.said(&Parts { era: b.era, ..a });
-            if same.as_ref().is_ok_and(fits) || !first.as_ref().is_ok_and(fits) {
-                first = same;
+            let last = self.said(&b)?;
+            let fits = |s: &Result<Said, Refusal>| s.as_ref().is_ok_and(|s| s.lo <= last.end());
+            let (same, main) = (within(a, b.era), self.said(&a));
+            let first = if fits(&same) || !fits(&main) {
+                same
+            } else {
+                main
+            };
+            return Ok((first?, last));
+        }
+        if open(&b) && a.era.is_some() {
+            // "107 NE to 117", but in "5 BF to 412" the second is in the main era.
+            let first = self.said(&a)?;
+            let fits = |s: &Result<Said, Refusal>| s.as_ref().is_ok_and(|s| first.lo <= s.end());
+            let (same, main) = (within(b, a.era), self.said(&b));
+            // Not past the end of its era.
+            let well =
+                |s: &Result<Said, Refusal>| fits(s) && s.as_ref().is_ok_and(|s| s.also.is_none());
+            if a.era != Some(Some(0)) && well(&same) && well(&main) {
+                let offers = [&same, &main].into_iter().flatten();
+                return refuse_for(
+                    "It isn't clear which era the second year is in.",
+                    offers.filter_map(|s| self.offer(&first, s)).collect(),
+                );
             }
+            let last = match well(&same) || !well(&main) && (fits(&same) || !fits(&main)) {
+                true => same,
+                false => main,
+            };
+            return Ok((first, last?));
         }
-        let first = first?;
-        let end = self.date_at(last.latest()).ok_or_else(too_far)?;
-        let (from, to) = (first.date, end.to(last.date.unit));
-        if fits(&first) {
-            let range = self.range_text(&from, &to, true).ok_or_else(too_far)?;
-            let bounds = (first.lo, last.latest());
-            return Ok(self.reading(bounds, format!("Some time from {range}"), &[&first, &last]));
-        }
-        let source = |side: &[Piece]| &text[side[0].at.start..side[side.len() - 1].at.end];
-        let (left, right) = (source(left), source(right));
-        let instead = match shortened(left, right) {
-            Some(meant) => Some(format!("{left} to {meant}")),
-            None => self.range_text(&to, &from, true),
-        };
-        refuse_for(format!("{right} is before {left}."), instead)
+        Ok((self.said(&a)?, self.said(&b)?))
     }
 
     /// "circa 412", "412 ± 10"
@@ -543,7 +801,7 @@ impl Counted {
             Unit::Minute => self.minute_seconds(),
         };
         let by = i128::from(n) * i128::from(seconds);
-        let (lo, hi) = (i128::from(said.lo) - by, i128::from(said.latest()) + by);
+        let (lo, hi) = (i128::from(said.lo) - by, i128::from(said.end()) + by);
         Some((storable(lo)?, storable(hi)?))
     }
 
@@ -553,7 +811,11 @@ impl Counted {
             bare: matches!(
                 pieces,
                 [Piece {
-                    item: Item::Number(_),
+                    item: Item::Number(Number {
+                        minus: false,
+                        ordinal: false,
+                        ..
+                    }),
                     ..
                 }]
             ),
@@ -587,7 +849,8 @@ impl Counted {
                     parts.day = Some(*n);
                     length = 2;
                 }
-                (Item::Number(n), next) => {
+                (Item::Number(n), _) if n.ordinal && parts.day.is_none() => parts.day = Some(*n),
+                (Item::Number(n), next) if !n.ordinal => {
                     let era =
                         |item: Option<&Item>| matches!(item, Some(Item::Named(Meaning::Era(_))));
                     let beside = era(next) || i > 0 && era(Some(items[i - 1])) || n.minus;
@@ -625,9 +888,14 @@ impl Counted {
             }
             ([(n, ..)], Some(_), Some(_), None) => parts.day = Some(*n),
             ([(n, before, comma)], Some(_), None, None) => {
-                match *before && !(year_first && (*comma || !can_be_day(*n))) {
+                // "412-Frostfall"
+                let large = n.value.is_none_or(|n| !self.could_be_day(n));
+                match *before && !large && !(year_first && (*comma || !can_be_day(*n))) {
                     true => parts.day = Some(*n),
-                    false => parts.year = Some(*n),
+                    false => {
+                        parts.year = Some(*n);
+                        parts.guessed = parts.era.is_none();
+                    }
                 }
             }
             ([(a, before, _), (b, ..)], Some(_), None, None) => {
@@ -644,12 +912,13 @@ impl Counted {
     fn longest(&self, month: usize) -> i64 {
         let leaps = self.rules.leap.iter().filter(|l| l.month == month);
         let more: i64 = leaps.map(|l| i64::from(l.days.max(0))).sum();
-        i64::from(self.rules.months[month].days) + more
+        let days = self.rules.months.get(month).map(|m| m.days);
+        i64::from(days.unwrap_or(self.rules.days)) + more
     }
 
     /// The year in the calendar's own count, its number, and the era that number is in.
     fn year(&self, parts: &Parts) -> Result<(i64, i64, Option<usize>), Refusal> {
-        let Some(Number { value, minus }) = parts.year else {
+        let Some(Number { value, minus, .. }) = parts.year else {
             return refuse("The year is missing.");
         };
         let n = value.ok_or_else(too_far)?;
@@ -711,11 +980,15 @@ impl Counted {
         if !self.begins.is_empty() {
             date = self.within_era(date, era)?;
         }
-        let (lo, hi) = self.extent(&date).ok_or_else(too_far)?;
         let (_, now) = self.numbered(&date).ok_or_else(too_far)?;
-        let also = match now == era {
-            true => None,
-            false => self.label(&date, true).map(|l| l.text()),
+        let ((lo, hi), also) = match now == era {
+            true => (self.extent(&date).ok_or_else(too_far)?, None),
+            // Past the end of its era nothing divides a year; the era that ends it is named.
+            false => {
+                let (lo, hi) = self.whole(&date).ok_or_else(too_far)?;
+                let last = self.date_at(hi).ok_or_else(too_far)?;
+                ((lo, hi), self.label(&last, true).map(|l| l.text()))
+            }
         };
         Ok(Said {
             lo,
@@ -736,6 +1009,9 @@ impl Counted {
                     (0..months.len()).filter(|m| !months[*m].outside).collect();
                 let n = n.value.ok_or_else(too_far)?;
                 let place = usize::try_from(n - 1).ok();
+                if numbered.is_empty() {
+                    return refuse(format!("This calendar has no months. {}", self.like()));
+                }
                 let Some(month) = place.and_then(|place| numbered.get(place)) else {
                     return refuse(format!(
                         "There is no month {n}. This calendar has {}.",
@@ -804,10 +1080,10 @@ impl Counted {
         };
         if outside {
             let short = &self.rules.eras[era.unwrap_or(0)].short;
-            let on = self.label(&begin, true).map(|l| self.text(&begin, &l));
+            let on = self.full(&begin).unwrap_or_default();
             return refuse_for(
-                format!("{short} begins on {}.", on.unwrap_or_default()),
-                self.label(&date, true).map(|l| self.text(&date, &l)),
+                format!("{short} begins on {on}."),
+                self.full(&date).into_iter().collect(),
             );
         }
         match era.is_some() && start < begins {
@@ -862,37 +1138,89 @@ fn days(n: i64) -> String {
     }
 }
 
-/// "412-15" for 412 to 415: the second with the digits it left out.
-fn shortened(left: &str, right: &str) -> Option<String> {
+/// The signs in numbers like "1,200" and "1.200", which could also part two numbers.
+fn thousands(text: &str, tokens: &[Token]) -> Vec<usize> {
+    let numbers: Vec<&Token> = tokens.iter().filter(|t| t.kind == Kind::Number).collect();
+    let pairs = numbers.windows(2).filter(|two| {
+        let (sign, next) = (two[0].at.end, two[1]);
+        let parted = text[sign..].starts_with([',', '.']) && next.at.start == sign + 1;
+        parted && next.text.len() == 3 && !next.ordinal
+    });
+    pairs.map(|two| two[0].at.end).collect()
+}
+
+/// Whether it is like "5, 412", to stand after a month.
+fn day_and_year(pieces: &[Piece]) -> bool {
+    let items: Vec<&Item> = pieces.iter().map(|p| &p.item).collect();
+    let rest = match items[..] {
+        [Item::Number(_), Item::Comma, ref rest @ ..] | [Item::Number(_), ref rest @ ..] => rest,
+        _ => return false,
+    };
+    let named = |item: &&Item| matches!(item, Item::Named(Meaning::Month(_)));
+    matches!(rest, [Item::Number(_), ..])
+        && rest.get(1) != Some(&&Item::Colon)
+        && !items.iter().any(named)
+}
+
+/// "412-15" for 412 to 415: the second with the digits it left out. `down`: "412-10 BF" for 412 to 410.
+fn shortened(left: &str, right: &str, down: bool) -> Option<String> {
     let end = right.find(|c: char| !c.is_ascii_digit());
     let number = &right[..end.unwrap_or(right.len())];
     let kept = left.len().checked_sub(number.len()).filter(|n| *n > 0)?;
     let all = left.bytes().all(|b| b.is_ascii_digit()) && !number.is_empty();
     // Of the same length, so the order of the letters is that of the numbers.
-    (all && left[kept..] < *number).then(|| format!("{}{right}", &left[..kept]))
+    let ordered = all
+        && if down {
+            &left[kept..] > number
+        } else {
+            &left[kept..] < number
+        };
+    ordered.then(|| format!("{}{right}", &left[..kept]))
 }
 
 /// The name that differs least from a word, if it could be a slip of the hand.
 fn nearest<'a>(word: &str, names: impl Iterator<Item = &'a String>) -> Option<&'a String> {
     let word: Vec<char> = word.to_lowercase().chars().collect();
-    let far = names.map(|name| (distance(&word, &name.to_lowercase()), name));
-    let near = far.filter(|(d, _)| *d <= word.len() / 4 + usize::from(word.len() > 2));
+    let most = match word.len() {
+        0..3 => 0,
+        length => (length / 4 + 1).min(5),
+    };
+    let near = names.filter_map(|name| {
+        let letters: Vec<char> = name.to_lowercase().chars().collect();
+        Some((distance(&word, &letters, most)?, name))
+    });
     near.min_by_key(|(d, _)| *d).map(|(_, name)| name)
 }
 
-/// How many letters have to be changed, put in or left out.
-fn distance(a: &[char], b: &str) -> usize {
-    let mut row: Vec<usize> = (0..=a.len()).collect();
-    for c in b.chars() {
-        let mut corner = row[0];
-        row[0] += 1;
-        for (i, other) in a.iter().enumerate() {
-            let changed = corner + usize::from(c != *other);
-            corner = row[i + 1];
-            row[i + 1] = changed.min(corner + 1).min(row[i] + 1);
-        }
+/// How many letters have to be changed, put in or left out, if it is at most `most`. Only looks as far to the
+/// side as that, so that a thousand long names are done at once.
+fn distance(a: &[char], b: &[char], most: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > most {
+        return None;
     }
-    row[a.len()]
+    let far = most + 1;
+    let mut row: Vec<usize> = (0..=a.len()).map(|i| i.min(far)).collect();
+    let mut next = vec![far; a.len() + 1];
+    for (j, c) in (1..).zip(b) {
+        let (from, to) = (j.max(most) - most, (j + most).min(a.len()));
+        if from > 0 {
+            next[from - 1] = far;
+        }
+        for i in from..=to {
+            next[i] = match i {
+                0 => j.min(far),
+                _ => (row[i - 1] + usize::from(a[i - 1] != *c))
+                    .min(row[i] + 1)
+                    .min(next[i - 1] + 1)
+                    .min(far),
+            };
+        }
+        if to < a.len() {
+            next[to + 1] = far;
+        }
+        std::mem::swap(&mut row, &mut next);
+    }
+    row.last().copied().filter(|d| *d <= most)
 }
 
 /// A calendar of names knows its names and nothing else.
@@ -913,6 +1241,9 @@ pub(super) fn read_name(names: &[Named], text: &str) -> Result<Reading, Refusal>
     let text = text.trim();
     refuse_for(
         format!("Nothing here is called “{text}”."),
-        nearest(text, names.iter().map(|n| &n.name)).cloned(),
+        nearest(text, names.iter().map(|n| &n.name))
+            .cloned()
+            .into_iter()
+            .collect(),
     )
 }
