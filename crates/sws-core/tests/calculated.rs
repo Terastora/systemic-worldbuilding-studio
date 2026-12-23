@@ -917,7 +917,7 @@ fn an_empty_text_is_a_result_even_if_a_date_is_unsure() {
 fn a_key_that_makes_a_calculation_too_long_names_its_type() {
     let mut w = world();
     let (person, fief) = (w.person.clone(), w.fief.clone());
-    let long = vec!["count(entry.fiefs.filter(x, x.income > 1.0))"; 10].join(" + ");
+    let long = ["count(entry.fiefs.filter(x, x.income > 1.0))"; 10].join(" + ");
     w.change(&person, |fields| expression(fields, "total", &long))
         .unwrap();
     w.refuses("Total (Person) with the new key: ", |w| {
@@ -978,4 +978,139 @@ fn a_restore_says_which_text_is_worked_out_now() {
     assert_eq!(saved.worked_out_now, ["Nickname"]);
     let now = w.u.restore_revision("canon", &id, seq, false).unwrap();
     assert_eq!(now.worked_out_now, ["Nickname"], "however often");
+}
+
+fn sentence(reads: &[sws_core::Phrase]) -> String {
+    reads.iter().map(|p| p.text.as_str()).collect()
+}
+
+/// While a calculation is being made: nothing is saved yet, and nothing is written.
+#[test]
+fn a_calculation_is_tried_before_it_is_saved() {
+    let w = world();
+    let noble = w.u.create_type("Noble", Some(&w.person)).unwrap().id;
+    let (edda, ..) = edda(&w);
+    for n in 1..=6 {
+        let id = w.add(&noble, &format!("N{n}"), json!({"sons": n}));
+        w.dates("canon", &id, "year 1", &format!("year {n}0"));
+    }
+    w.add(&w.person, "Zoe", json!({"sons": 1}));
+    let stored = w.types();
+    let mut fields = w.u.type_info(&w.person).unwrap().fields;
+    rename(&mut fields, "sons", "heirs");
+    fields.push(calc("new", "New", "entry.age + entry.heirs"));
+    let check = |fields: &[FieldDef], id: &str| {
+        w.u.check_calculation("canon", &w.person, fields, id)
+            .unwrap()
+    };
+    let found = check(&fields, "f-new");
+    assert_eq!(found.mistakes, []);
+    assert_eq!(sentence(&found.reads), "Age plus Sons.");
+    let told: Vec<(&str, &str)> = found
+        .examples
+        .iter()
+        .map(|e| {
+            let c = e.calculated.iter().find(|c| c.key == "new").unwrap();
+            let shown = match c.shown.is_empty() {
+                true => c.needs[0].as_str(),
+                false => c.shown.as_str(),
+            };
+            (e.name.as_str(), shown)
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("Edda", "51"),
+            ("N1", "about 10"),
+            ("N2", "about 21"),
+            ("N3", "about 32"),
+            ("Zoe", "From")
+        ],
+        "one that lacks something is among them"
+    );
+    assert_eq!(found.examples[0].id, edda);
+
+    // Mistakes have their place, and other fields may be unfinished meanwhile.
+    fields.push(f("empty", "", "calculated", json!({})));
+    expression(&mut fields, "new", "entry.age + entry.died");
+    let found = check(&fields, "f-new");
+    assert_eq!((found.examples.len(), found.reads.len()), (0, 0));
+    let [m] = &found.mistakes[..] else {
+        panic!("{:?}", found.mistakes)
+    };
+    assert_eq!(
+        (m.start, m.end, m.instead.as_deref()),
+        (18, 22, Some("_to"))
+    );
+    expression(&mut fields, "new", "1 + entry.share");
+    expression(&mut fields, "share", "entry.new");
+    let [m] = &check(&fields, "f-new").mistakes[..] else {
+        panic!()
+    };
+    assert!(
+        m.message.starts_with("This goes round in a circle: "),
+        "{m:?}"
+    );
+    assert_eq!(m.start, 10, "at the field that leads back");
+    assert_eq!(check(&fields, "f-empty").mistakes.len(), 1);
+    assert_eq!(w.types(), stored);
+}
+
+#[test]
+fn a_page_explains_its_results() {
+    let w = world();
+    let noble = w.u.create_type("Noble", Some(&w.person)).unwrap().id;
+    let (_, salt, fen) = edda(&w);
+    let ida = w.add(
+        &noble,
+        "Ida",
+        json!({"rank": "low", "sons": 2, "fiefs": [salt, fen]}),
+    );
+    w.dates("canon", &ida, "year 1055", "year 1101 day 3");
+    let explain = |key: &str| w.u.explain_calculation("canon", &ida, key).unwrap();
+    let inputs = |key: &str| -> Vec<(String, String)> {
+        let inputs = explain(key).inputs.into_iter();
+        inputs.map(|i| (i.label, i.shown)).collect()
+    };
+    let pairs = |all: &[(&str, &str)]| -> Vec<(String, String)> {
+        all.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    let age = explain("age");
+    assert_eq!(
+        (&age.type_id, age.type_name.as_str()),
+        (&w.person, "Person")
+    );
+    assert_eq!(age.field_id, "f-age");
+    assert_eq!(sentence(&age.reads), "Whole years from From to To.");
+    assert_eq!(
+        inputs("age"),
+        pairs(&[("From", "year 1055"), ("To", "year 1101 day 3")])
+    );
+    assert_eq!(
+        age.note,
+        "From gives only the year. Depending on the day, it is 45 or 46."
+    );
+    assert_eq!(inputs("old"), pairs(&[("Age", "about 46")]));
+    assert!(explain("old").note.contains("only the year"));
+    assert_eq!(
+        inputs("known"),
+        pairs(&[("Name", "Ida"), ("Home: Name", "")])
+    );
+    assert_eq!(
+        inputs("total"),
+        pairs(&[("Fiefs", "Saltmarch, Fen"), ("Fiefs: Income", "100, 25.5")])
+    );
+    assert_eq!(explain("total").note, "");
+    assert_eq!(inputs("standing"), pairs(&[("Rank", "Low born")]));
+
+    // One that can't be read still says whose it is and why.
+    w.sql("UPDATE entity_type SET schema_json = replace(schema_json, 'years(entry._from, entry._to)', 'years(')");
+    let broken = explain("age");
+    assert!(
+        broken.reads.is_empty() && broken.note.contains("can't be read"),
+        "{broken:?}"
+    );
 }

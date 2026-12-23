@@ -139,7 +139,7 @@ fn key_ok(key: &str) -> bool {
 }
 
 /// Without what is left over from another sort of field, which the editor keeps while the author tries sorts.
-fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
+pub(crate) fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
     let fields = fields.iter().cloned().map(|f| match f.kind {
         FieldKind::Calculated => FieldDef {
             required: false,

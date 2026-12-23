@@ -31,7 +31,7 @@ pub use attachments::{
     read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
-pub use calculated::{Calculated, Calculation, Chosen};
+pub use calculated::{Calculated, Calculation, Checked, Chosen, Example, Explained, Input};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
 pub use copies::{CopyReport, SkippedFile, copy_entries};
 /// For tests/copies.rs, which stops a run at every step.
@@ -41,6 +41,7 @@ pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};
 pub use export::{ExportInfo, export, import};
+pub use expression::{Mistake, Phrase};
 pub use folders::{
     EntryMove, FiledEntry, FiledMatches, Filing, Folder, FolderChange, FolderPlace, Folders,
 };

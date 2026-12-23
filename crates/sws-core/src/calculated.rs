@@ -19,6 +19,9 @@ use crate::resolve::{Fact, resolved};
 use crate::types::{Schema, bad, year_of};
 use crate::{CoreError, EntryProblem, FieldDef, FieldKind, TypeInfo, Universe};
 
+mod shown;
+pub use shown::{Checked, Example, Explained, Input};
+
 /// Calculated fields of a type, its parents' included.
 const FIELDS: usize = 50;
 /// For all calculations of one entry together.
@@ -128,6 +131,27 @@ struct Target {
     /// That type and its child types.
     family: HashSet<String>,
     fields: Vec<FieldDef>,
+}
+
+impl Target {
+    /// Those of the linked entries that are there and of a type the field allows.
+    fn live<'a, 'i>(
+        &self,
+        ids: impl Iterator<Item = &'i str>,
+        linked: &dyn Fn(&str) -> Option<Source<'a>>,
+    ) -> impl Iterator<Item = Source<'a>> {
+        ids.filter_map(linked)
+            .filter(|e| self.type_id.is_none() || self.family.contains(e.type_id))
+    }
+}
+
+fn linked_row(r: &rusqlite::Row) -> rusqlite::Result<Linked> {
+    Ok(Linked {
+        type_id: r.get(1)?,
+        name: r.get(2)?,
+        values: object(&r.get::<_, String>(3)?),
+        dates: object(&r.get::<_, String>(4)?),
+    })
 }
 
 fn own_names() -> BTreeMap<String, (String, Sort)> {
@@ -321,9 +345,8 @@ impl Plan {
             let Some(target) = self.targets.get(key) else {
                 continue;
             };
-            let mut there = links(of.values.get(key))
-                .filter_map(linked)
-                .filter(|e| target.type_id.is_none() || target.family.contains(e.type_id))
+            let mut there = target
+                .live(links(of.values.get(key)), linked)
                 .map(|e| Datum::Entry(data(e, &target.fields, |key| inner.contains(key))));
             let value = match self.shape.names.get(key) {
                 Some((_, Sort::List(_))) => Some(Datum::List(there.take(LINKED + 1).collect())),
@@ -794,13 +817,7 @@ impl Universe {
         for some in ids.chunks(LINKED) {
             let some = Value::from(some).to_string();
             let rows = stmt.query_map(named_params! {":tl": timeline, ":ids": some}, |r| {
-                let linked = Linked {
-                    type_id: r.get(1)?,
-                    name: r.get(2)?,
-                    values: object(&r.get::<_, String>(3)?),
-                    dates: object(&r.get::<_, String>(4)?),
-                };
-                Ok((r.get(0)?, linked))
+                Ok((r.get(0)?, linked_row(r)?))
             })?;
             for row in rows {
                 all.extend([row?]);
@@ -837,18 +854,10 @@ impl Universe {
                 while some.len() < AT_ONCE
                     && let Some(r) = rows.next()?
                 {
-                    let text = |i| r.get::<_, String>(i);
                     // A record that can't be read is reported by itself.
-                    let read = (|| {
-                        let linked = Linked {
-                            type_id: text(1)?,
-                            name: text(2)?,
-                            values: object(&text(3)?),
-                            dates: object(&text(4)?),
-                        };
-                        Ok::<_, rusqlite::Error>((text(0)?, linked))
-                    })();
-                    some.extend(read);
+                    if let (Ok(id), Ok(linked)) = (r.get::<_, String>(0), linked_row(r)) {
+                        some.push((id, linked));
+                    }
                 }
                 if some.is_empty() {
                     break;
