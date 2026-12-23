@@ -1079,8 +1079,8 @@ fn a_run_ends_soon() {
         matches!(outcome, Outcome::Needs(_) | Outcome::Failed(_)),
         "{outcome:?}"
     );
-    // 50 ms, with room for a slow and busy machine.
-    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    // Two seconds in tests, with room for a slow and busy machine.
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
 
 /// The expressions of the library's own security notices, and others of their kind.

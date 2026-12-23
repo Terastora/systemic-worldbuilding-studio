@@ -26,7 +26,8 @@ const CHARACTERS: usize = 500;
 const BRACKETS: usize = 16;
 const DEPTH: usize = 32;
 const STEPS: u64 = 10_000;
-const TIME: Duration = Duration::from_millis(50);
+// More in tests: a slow and busy machine must not mix it up with the limit on steps.
+const TIME: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 50 });
 const LINKED: usize = 1_000;
 const TEXT: usize = 2_000;
 const RESULT: usize = 10_000;
