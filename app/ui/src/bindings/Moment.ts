@@ -25,7 +25,11 @@ backwards: boolean,
 /**
  * The key and label of a date field; empty for the entry itself and for a relationship.
  */
-field: string, label: string, line: Related | null, 
+field: string, label: string, 
+/**
+ * Date fields (key and label) with the same date as this end of the entry itself, such as Born.
+ */
+also: Array<[string, string]>, line: Related | null, 
 /**
  * The name of the side the relationship stands on, of the entry or of the one at the other end.
  */

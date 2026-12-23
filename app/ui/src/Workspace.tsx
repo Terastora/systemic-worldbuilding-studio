@@ -877,6 +877,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       run: () => inArticle(() => editBox(boxOf(part))),
     };
   };
+  /** A date of the chronology, which can stand in more than one box: the first is its own. */
+  const ofDate = (boxes: string[]): MenuItem[] =>
+    boxes.map((box, i) => {
+      const label = i ? T.chronology.editNamed(ed.fields.find((f) => box === `field-${f.key}-from`)?.label ?? box) : T.chronology.edit;
+      return { label, icon: <Pencil size={15} aria-hidden="true" />, run: () => editBox(box) };
+    });
   const ofWritten = (part: Written, name: string): MenuItem[] => {
     const one = part === "sources" && name !== T.sources.heading;
     const text = one ? name : part === "notes" ? ed.draft?.author_notes : ed.draft?.sources;
@@ -905,7 +911,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
     if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
-    if (at.owner.startsWith(MOMENT) && entry) return [entry.archived ? [] : [{ label: T.chronology.edit, icon: <Pencil size={15} aria-hidden="true" />, run: () => editBox(at.owner.slice(MOMENT.length)) }], ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(MOMENT) && entry) return [entry.archived ? [] : ofDate(at.owner.slice(MOMENT.length).split(" ")), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(WRITTEN) && entry) {
       const part = at.owner.slice(WRITTEN.length) as Written;
       const { label } = toWritten(part);

@@ -2320,6 +2320,7 @@ button.primary.danger {
 }
 .rel-name b,
 .rel-name button {
+  min-width: 0;
   padding: 0;
   border: 0;
   background: none;

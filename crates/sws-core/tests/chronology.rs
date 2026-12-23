@@ -91,6 +91,10 @@ impl World {
 fn words(m: &Moment) -> String {
     let what = match (&m.line, &*m.label) {
         (Some(r), _) => format!("{} {}", r.phrase, r.other.name),
+        (None, "") if !m.also.is_empty() => {
+            let also: Vec<_> = m.also.iter().map(|(_, label)| label.as_str()).collect();
+            format!("self + {}", also.join(" + "))
+        }
         (None, "") => "self".into(),
         (None, label) => label.into(),
     };
@@ -137,8 +141,7 @@ fn a_life_is_told_in_order() {
     assert_eq!(
         w.tell("canon", &aldric),
         [
-            "year 961: self begins",
-            "year 961: Born",
+            "year 961: self + Born begins",
             "year 961: married to Weir begins",
             "between year 987 and year 988: held Orrenmark begins ~",
             "year 988: Reign begins",
@@ -146,8 +149,7 @@ fn a_life_is_told_in_order() {
             "year 1019 day 40: married to Maud ends",
             "year 1019 day 40: held Orrenmark ends",
             "year 1019 day 40: Reign ends",
-            "year 1019 day 40: Died",
-            "year 1019 day 40: self ends",
+            "year 1019 day 40: self + Died ends",
         ]
     );
     // From the other side, and in the other's own words.
@@ -283,5 +285,149 @@ fn the_side_someone_fought_on_is_told_from_both_pages() {
             "year 5: was fought by C begins"
         ]
     );
+    // The box shows nobody whose kind no line of it takes, or takes from the other end.
+    for from in [
+        json!({"kind": w.marriage}),
+        json!({"kind": fought, "inverse": false}),
+    ] {
+        let sides = json!([{"id": "s", "key": "sides", "label": "Sides", "kind": "sides",
+            "parts": [{"id": "f", "label": "Fighters", "from": from}]}]);
+        w.u.apply_type_change(
+            &wars,
+            &fields(sides),
+            w.u.type_info(&wars).unwrap().schema_version,
+        )
+        .unwrap();
+        for id in [&a, &war] {
+            let all = w.u.chronology("canon", id).unwrap();
+            assert!(all.iter().all(|m| m.side.is_empty()), "{all:?}");
+        }
+    }
     drop(w.dir);
+}
+
+#[test]
+fn an_end_never_stands_above_its_own_beginning() {
+    let w = world();
+    let [a, b] = ["A", "B"].map(|n| w.add(n));
+    let maybe = json!({"entered": "between year 987 and year 990"});
+    w.dates(
+        &a,
+        json!({"from": at(988), "to": maybe}),
+        json!({"reign": {"from": at(988), "to": maybe}}),
+    );
+    w.tie(
+        &a,
+        &w.holding,
+        &b,
+        "year 988",
+        "between year 987 and year 990",
+    );
+    let maybe = "between year 987 and year 990:";
+    assert_eq!(
+        w.tell("canon", &a),
+        [
+            "year 988: self begins".to_string(),
+            "year 988: Reign begins".into(),
+            "year 988: held B begins".into(),
+            format!("{maybe} held B ends ~"),
+            format!("{maybe} Reign ends ~"),
+            format!("{maybe} self ends ~"),
+        ]
+    );
+    // The last day of the entry has ranks of its own.
+    w.dates(
+        &a,
+        json!({"to": at(987)}),
+        json!({"reign": {"from": {"entered": "between year 987 and year 990"}, "to": at(987)}}),
+    );
+    assert_eq!(
+        w.tell("canon", &a)[..3],
+        [
+            format!("{maybe} Reign begins ~"),
+            "year 987: Reign ends".into(),
+            "year 987: self ends".into()
+        ]
+    );
+}
+
+#[test]
+fn one_day_told_twice_is_one_line_only_if_it_is_the_same_day() {
+    let w = world();
+    let a = w.add("A");
+    let life = |born: Value, died: Value| {
+        w.dates(
+            &a,
+            json!({"from": at(1), "to": at(9)}),
+            json!({"born": {"from": born}, "died": {"from": died}}),
+        );
+        w.tell("canon", &a)
+    };
+    assert_eq!(
+        life(at(1), at(9)),
+        ["year 1: self + Born begins", "year 9: self + Died ends"]
+    );
+    assert_eq!(
+        life(at(2), json!({"entered": "year 9 day 2"})),
+        [
+            "year 1: self begins",
+            "year 2: Born",
+            "year 9: self ends",
+            "year 9 day 2: Died"
+        ]
+    );
+    // The same day in other words: both ways of saying it stay.
+    let first = json!({"entered": "year 1 day 1"});
+    assert_eq!(life(first, at(9)).len(), 3);
+    let maybe = json!({"entered": "between year 1 and year 2"});
+    w.dates(&a, json!({"from": maybe}), json!({"born": {"from": maybe}}));
+    assert_eq!(w.tell("canon", &a).len(), 2);
+}
+
+/// Bounds without words come only from an import.
+#[test]
+fn bounds_without_words_are_told_whatever_is_open() {
+    let w = world();
+    let [a, b] = ["A", "B"].map(|n| w.add(n));
+    w.tie(&a, &w.holding, &b, "", "");
+    let set = |table: &str, from: [&str; 2], to: [&str; 2]| {
+        let (start, end) = match table {
+            "relationship" => ("valid_from", "valid_to"),
+            _ => ("exists_from", "exists_to"),
+        };
+        let sql = format!(
+            "UPDATE {table} SET {start}_lo = {}, {start}_hi = {}, {end}_lo = {}, {end}_hi = {}",
+            from[0], from[1], to[0], to[1]
+        );
+        Connection::open(w.dir.path().join("universe.sqlite"))
+            .unwrap()
+            .execute(&sql, [])
+            .unwrap();
+        w.tell("canon", &a)
+    };
+    let (min, max) = ("-9223372036854775808", "9223372036854775807");
+    let (y3, y5) = ("1095", "1826");
+    assert_eq!(
+        set("relationship", [y3, y5], [max, max]),
+        ["between year 3 and year 5 day 2: holds B begins ~"]
+    );
+    assert_eq!(
+        set("relationship", [min, y3], [y5, max]),
+        [
+            "year 3 or earlier: held B begins ~",
+            "year 5 day 2 or later: held B ends ~"
+        ]
+    );
+    set("relationship", [min, min], [max, max]);
+    assert_eq!(
+        set("entity_version", [y3, y3], [y3, y5]),
+        [
+            "year 3: self begins",
+            "between year 3 and year 5 day 2: self ends ~"
+        ]
+    );
+    assert_eq!(
+        set("entity_version", [min, y3], [min, max]),
+        ["year 3 or earlier: self begins ~"]
+    );
 }

@@ -5,10 +5,16 @@ import { named } from "./shown";
 import { lineData } from "./sideRows";
 import { T } from "./texts";
 
-/** What a right-click on one of the entry's own dates is told: the id of its box. */
+/** What a right-click on one of the entry's own dates is told: the ids of its boxes, the first that of the date itself. */
 export const MOMENT = "moment:";
 /** More lines than this wait until they are asked for. */
 const MOST = 12;
+
+const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+/** Whether a line already says what kind it is of: "was ruled by" does for Rule, and "held by" for "holds", which is that kind's own word. */
+const saysKind = ({ name, forward_label, inverse_label }: RelationshipType, phrase: string) =>
+  [forward_label, inverse_label].some((l) => l.toLowerCase() === name.trim().toLowerCase()) ||
+  wordsOf(name).some((n) => wordsOf(phrase).some((w) => w === n || (n.length > 3 && w.startsWith(n.slice(0, 4)))));
 
 type Props = {
   ed: Editor;
@@ -45,6 +51,7 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
     const r = m.line;
     const what = r ? r.phrase : m.field ? m.label : named(entry.name);
     const end = m.end === "begins" ? T.chronology.begins : m.end === "ends" ? T.chronology.ends : r || m.field ? "" : T.chronology.oneDay;
+    const box = (key: string) => `${key ? `field-${key}` : "date"}-${m.end === "ends" && !m.also.some(([k]) => k === key) ? "to" : "from"}`;
     const kind = r && kinds.find((k) => k.id === r.kind);
     const marks = [
       m.side && <small key="side">{T.chronology.side(m.side)}</small>,
@@ -58,11 +65,12 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
     ];
     const about = r
       ? lineData(r, kinds, canon)
-      : { "data-picture": `${MOMENT}${m.field ? `field-${m.field}` : "date"}-${m.end === "ends" ? "to" : "from"}`, "data-name": what, "data-bare": true };
+      : { "data-picture": MOMENT + [m.field, ...m.also.map(([key]) => key)].map(box).join(" "), "data-name": what, "data-bare": true };
     return (
       <li key={i} className={m.unread ? "unread" : m.unsure ? "unsure" : undefined} {...about}>
         <span className="chron-when">{m.when}</span>
         <span className="happened">
+          {end && <em>{end} </em>}
           {r && r.other.id !== entry.id ? (
             <>
               {what}{" "}
@@ -72,13 +80,12 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
             </>
           ) : (
             // Reachable by keyboard, for the line's menu.
-            <b tabIndex={0}>{r ? `${what} ${named(r.other.name)}` : what}</b>
+            <b tabIndex={0}>{[r ? `${what} ${named(r.other.name)}` : what, ...m.also.map(([, label]) => label)].join(" · ")}</b>
           )}
-          {end && <em> {end}</em>}
           {marks.map((mark, n) => mark && <span key={n}> {mark}</span>)}
           {(m.unread || m.backwards) && <span className="field-problem">{m.unread ? T.chronology.unread : T.chronology.backwards}</span>}
         </span>
-        <small className="chron-from">{r ? (kind?.name ?? "") : T.chronology.own}</small>
+        <small className="chron-from">{!r ? T.chronology.own : kind && !saysKind(kind, r.phrase) && kind.name}</small>
       </li>
     );
   };
