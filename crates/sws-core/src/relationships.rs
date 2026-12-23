@@ -16,6 +16,7 @@ use crate::types::{Schema, bad};
 use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe, plain_count_ticks};
 
 pub(crate) mod graph;
+pub(crate) mod presets;
 
 /// How a kind reads for one choice of a field, from each side.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]

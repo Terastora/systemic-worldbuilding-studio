@@ -16,6 +16,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (6, include_str!("../migrations/0006_relationships.sql")),
     (7, include_str!("../migrations/0007_folders.sql")),
     (8, include_str!("../migrations/0008_attachments.sql")),
+    (9, include_str!("../migrations/0009_saved_queries.sql")),
     (10, include_str!("../migrations/0010_calculated_fields.sql")),
 ];
 
@@ -116,12 +117,7 @@ mod tests {
         files.sort();
         let versions: Vec<u32> = MIGRATIONS.iter().map(|(v, _)| *v).collect();
         assert_eq!(versions, files, "each file is in the list, in order");
-        let mut all: Vec<u32> = (1..=versions.len() as u32).collect();
-        // MERGE of 0009: from then on this checks for real by itself; delete these four lines.
-        if !files.contains(&9) {
-            all.retain(|v| *v != 9);
-            all.push(versions.len() as u32 + 1);
-        }
+        let all: Vec<u32> = (1..=versions.len() as u32).collect();
         assert_eq!(versions, all);
     }
 }

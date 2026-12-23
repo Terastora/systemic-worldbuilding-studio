@@ -1,9 +1,11 @@
-import { Archive, BookOpen, CircleHelp, Crosshair, EyeOff, Filter, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType } from "./api";
+import { Archive, BookOpen, ChevronDown, CircleHelp, Crosshair, EyeOff, Filter, ImagePlus, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
+import { type MouseEvent as Press, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType, setPicture } from "./api";
 import { drawGraph, HIGH_CONTRAST, type Ink, LINES, readInk, SHAPES } from "./drawGraph";
-import { chain, finders, fit, hit, layout, routes, toScreen, type View } from "./graphLayout";
-import type { MenuItem } from "./pictures";
+import { useChartPictures } from "./chartPictures";
+import { chain, finders, fit, hit, layout, picturesShow, routes, toScreen, type View } from "./graphLayout";
+import { loadPictures, type MenuItem, usePicture } from "./pictures";
+import { SAVED_VIEW } from "./SavedViews";
 import { named, when } from "./shown";
 import { useTheme } from "./theme";
 import { T } from "./texts";
@@ -26,6 +28,8 @@ type Props = {
   statuses: CanonStatus[];
   view: TiesView;
   onView: (change: (v: TiesView) => TiesView) => void;
+  /** The saved view in use, if any, and the way to save this one. */
+  saved: { label: string; saveThis: MenuItem };
   /** What is still being typed on another page is saved before the ties are read. */
   save: () => Promise<void>;
   actions: Ref<TiesActions>;
@@ -34,6 +38,8 @@ type Props = {
   /** Each entry that is read, for the menus of the tabs. */
   onRead: (id: string, archived: boolean) => void;
   onEditTie: (tie: string, on: { id: string; name: string }) => void;
+  /** Told above the page, where it stays. */
+  onError: (text: string | null) => void;
 };
 type Chosen = { node: string } | { edge: string } | null;
 /** Within it, Windows takes a second press for a double click unless the author chose otherwise. */
@@ -43,7 +49,7 @@ const icon = { size: 15, "aria-hidden": true } as const;
 const MARGIN = { left: 70, right: 70, top: 34, bottom: 44 };
 
 /** Who and what is tied to an entry, and how (#22): a chart, or the same as a list. */
-export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, save, actions, onOpen, onCentre, onRead, onEditTie }: Props) {
+export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, saved, save, actions, onOpen, onCentre, onRead, onEditTie, onError }: Props) {
   const [answer, setAnswer] = useState<{ at: string; steps: number; graph: Graph } | null>(null);
   const [problem, setProblem] = useState<{ at: string; text: string; gone: boolean } | null>(null);
   const [choice, setChoice] = useState<{ at: string; what: Chosen; held?: boolean }>({ at: "", what: null });
@@ -52,12 +58,12 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
   const written = useSyncExternalStore(changes.subscribe, changes.done);
   const off = view.off.filter((id) => kinds.some((k) => k.id === id));
   const follow = off.length ? kinds.map((k) => k.id).filter((id) => !off.includes(id)) : null;
-  const saved = useRef("");
+  const arrived = useRef("");
   useEffect(() => {
     let live = true;
     // Only on arriving: a save that fails is a write too, and would come back here for ever.
-    const first = saved.current !== here;
-    saved.current = here;
+    const first = arrived.current !== here;
+    arrived.current = here;
     (first ? save() : Promise.resolve())
       .then(() => neighbourhood(timeline, { centre: centre.id, depth: view.steps, kinds: follow, archived: view.archived, unsure: view.unsure }))
       .then((graph) => {
@@ -126,6 +132,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
       { label: view.unsure ? T.ties.hideUnsure : T.ties.showUnsure, icon: <CircleHelp {...icon} />, run: () => change({ unsure: !view.unsure }) },
       { label: view.archived ? T.ties.hideArchived : T.ties.showArchived, icon: <Archive {...icon} />, run: () => change({ archived: !view.archived }) },
       ...(off.length ? [{ label: T.ties.allKinds, icon: <Waypoints {...icon} />, run: () => change({ off: [] }) }] : []),
+      saved.saveThis,
     ],
     tie: (id) => {
       const e = graph?.edges.find((x) => x.id === id);
@@ -250,6 +257,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
           <div className="row">
             {node.step > 0 && <button type="button" className="primary" onClick={() => (chart.current?.focus(), onCentre(node))}>{T.ties.makeCentre}</button>}
             <button type="button" onClick={() => onOpen(node)}>{T.common.open}</button>
+            <PictureButton owner={`entry:${node.id}`} onError={onError} />
           </div>
         </>
       )}
@@ -292,6 +300,9 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
               </button>
             ))}
           </span>
+          <button type="button" className="ghost" data-picture={SAVED_VIEW} data-name={T.savedViews.heading} data-bare aria-haspopup="menu" aria-label={T.savedViews.button(saved.label)} onClick={openMenu}>
+            <span className="view-in-use">{saved.label || T.savedViews.heading}</span> <ChevronDown {...icon} />
+          </button>
           <span className="switch" role="group" aria-label={T.ties.view}>
             <button type="button" aria-pressed={!view.list} onClick={() => change({ list: false })}>{T.ties.viewChart}</button>
             <button type="button" aria-pressed={view.list} onClick={() => change({ list: true })}>{T.ties.viewList}</button>
@@ -367,6 +378,12 @@ type Words = { reads: (e: GraphEdge, from: string) => string; doubts: (e: GraphE
 /** What the menu needs to know of a tie, as attributes. */
 const tieData = (e: GraphEdge, words: Words): Record<string, string> => ({ picture: TIE + e.id, name: words.wholeTie(e), bare: "true", kind: e.kind, kindName: words.kindName(e.kind) });
 const attributes = (of: Record<string, string>) => Object.fromEntries(Object.entries(of).map(([k, v]) => [`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, v]));
+/** Opens the right-click menu of the button that was pressed, below it. */
+const openMenu = (e: Press<HTMLButtonElement>) => {
+  const at = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.focus(); // WebKit doesn't by itself
+  e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left, clientY: at.bottom }));
+};
 /** A tie in words: a press opens its right-click menu, as the menu key does. */
 function TieButton({ tie, words, className = "ties-tie", children }: { tie: GraphEdge; words: Words; className?: string; children: ReactNode }) {
   return (
@@ -375,11 +392,7 @@ function TieButton({ tie, words, className = "ties-tie", children }: { tie: Grap
       className={className}
       aria-haspopup="menu"
       {...attributes(tieData(tie, words))}
-      onClick={(e) => {
-        const at = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.focus(); // WebKit doesn't by itself
-        e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left, clientY: at.bottom }));
-      }}
+      onClick={openMenu}
     >
       {children}
     </button>
@@ -446,6 +459,38 @@ function TiesList({ graph, centre, chosen, words, onOpen, onCentre }: { graph: G
   );
 }
 
+/** Chooses the entry's picture, which its page, its card and the chart show. */
+function PictureButton({ owner, onError }: { owner: string; onError: (text: string | null) => void }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const has = usePicture(owner);
+  return (
+    <>
+      <button type="button" aria-disabled={busy} onClick={() => busy || file.current!.click()}>
+        <ImagePlus {...icon} /> {has ? T.pictures.change : T.pictures.choose}
+      </button>
+      {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
+      <input
+        ref={file}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          e.target.value = "";
+          if (!picked) return;
+          onError(null);
+          setBusy(true);
+          setPicture(owner, picked)
+            .then(loadPictures)
+            .catch((err) => onError(errorMessage(err)))
+            .finally(() => setBusy(false));
+        }}
+      />
+    </>
+  );
+}
+
 type ChartActions = { fit: () => void; redraw: () => void; zoom: (by: number) => void; focus: () => void };
 type Looks = { lineOf: (kind: string) => number; shapeOf: (type: string) => number; directed: (kind: string) => boolean };
 /** The canvas. What is chosen has a button of its own over it, which holds the focus and says what the keyboard is on. */
@@ -499,6 +544,10 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
     return { graph, layout: places, routes: routes(graph, places) };
   }, [graph, stretch]);
 
+  /** Whether pictures are large enough to be seen, since the chart was opened. */
+  const [large, setLarge] = useState(false);
+  const pictures = useChartPictures(graph, large);
+
   /** Where the chart was moved to, by the author or aside for what is chosen (`aside`); null shows all of it. */
   const moved = useRef<(View & { aside?: boolean }) | null>(null);
   const shownAt = useRef("");
@@ -527,6 +576,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
       return;
     }
     const view = seen();
+    if (picturesShow(plan.layout, view)) setLarge(true);
     const p = toScreen(view, plan.layout.places.get(focused.id)!);
     if (at.current) at.current.style.translate = `${Math.max(0, Math.min(size.w, p.x))}px ${Math.max(0, Math.min(size.h, p.y))}px`;
     const pen = ink && canvas.current?.getContext("2d");
@@ -539,7 +589,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
       return r ? [{ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }] : [];
     });
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawGraph(pen, { ...plan, view, size, ...looks, chosen: nodeId ?? edgeId, way, hover: hover.current, covered }, ink);
+    drawGraph(pen, { ...plan, view, size, ...looks, chosen: nodeId ?? edgeId, way, hover: hover.current, covered, pictures }, ink);
   };
   const drawRef = useRef(draw);
   drawRef.current = draw;
@@ -611,7 +661,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
   const pointed = (e: { clientX: number; clientY: number }) => {
     if (!plan) return null;
     const from = canvas.current!.getBoundingClientRect();
-    return hit(plan.layout, plan.routes, seen(), e.clientX - from.left, e.clientY - from.top);
+    return hit(plan.layout, plan.routes, seen(), e.clientX - from.left, e.clientY - from.top, (id) => pictures.has(id));
   };
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   /** What the first of two presses hit: by the second, something else may be there. */

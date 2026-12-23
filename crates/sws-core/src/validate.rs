@@ -209,6 +209,13 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
             .push(format!("the stored files can't be checked: {e}")),
     }
 
+    match crate::relationships::presets::not_allowed(&tx) {
+        Ok(why) => found.damage.extend(why),
+        Err(e) => found
+            .damage
+            .push(format!("the saved views can't be checked: {e}")),
+    }
+
     match universe.relationship_problems(&mut found.damage) {
         Ok(problems) => {
             let problems = problems.into_iter();

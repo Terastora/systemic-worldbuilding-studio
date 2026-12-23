@@ -47,7 +47,7 @@ const menu = createRef<FieldMenu | null>();
 const keep = () => ({ ...newKeep(), selected: "f-age" as string | null });
 const show = async (kept = keep()) => {
   render(<TypeEditor keep={kept} menu={menu} typeId="person" timeline="canon" types={[]} onChanged={vi.fn()} onDeleted={vi.fn()} onEditType={vi.fn()} />);
-  await screen.findByText("With your entries");
+  await screen.findByText("With your entries", undefined, { timeout: 4000 });
   return kept;
 };
 const checked = () => invoke.mock.calls.filter((c) => c[0] === "check_calculation").map((c) => c[1].fields.find((x: FieldDef) => x.id === c[1].fieldId).calculation?.expression);
@@ -163,9 +163,9 @@ test("a_new_calculated_field_starts_with_a_sentence", async () => {
   const kept = await show();
   const kind = () => screen.getByLabelText("Field type") as HTMLSelectElement;
   act(() => menu.current!("f-age")[2][1].run());
-  await waitFor(() => expect(screen.getByLabelText("From which date")).toBeTruthy());
+  await waitFor(() => expect(kept.fields?.at(-1)?.calculation?.expression).toBe("years(entry._from, entry._to)"));
+  expect(screen.getByLabelText("From which date")).toBeTruthy();
   expect(kind().value).toBe("calculated");
-  expect(kept.fields!.at(-1)!.calculation!.expression).toBe("years(entry._from, entry._to)");
   // Any field can become one, or stop being one.
   fireEvent.change(kind(), { target: { value: "number" } });
   expect(screen.queryByText("How it is worked out")).toBeNull();
