@@ -926,7 +926,11 @@ fn a_locked_file_is_skipped_and_done_the_next_time() {
             .open(w.at(place))
             .unwrap();
         #[cfg(unix)]
-        fs::set_permissions(w.at(place), std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+        fs::set_permissions(
+            w.at(place),
+            std::os::unix::fs::PermissionsExt::from_mode(0o0),
+        )
+        .unwrap();
     };
     let locks = locked.map(lock);
     if cfg!(unix) && fs::read(w.at("Edda.md")).is_ok() {
