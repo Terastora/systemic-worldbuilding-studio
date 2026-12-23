@@ -340,7 +340,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
         data-fixed={!!kind?.damaged || undefined}
       >
         <span className="seal">
-          <Terrain owner={`entry:${r.other.id}`} seed={r.other.id} zoom={60} />
+          <Terrain owner={`entry:${r.other.id}`} seed={r.other.id} zoom={60} round />
         </span>
         <span className="rel-name">
           {r.other.id === entry.id ? (

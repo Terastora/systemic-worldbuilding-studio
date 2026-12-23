@@ -47,7 +47,7 @@ import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, jumpTo, RESULT, useEntryEditor } from "./EntryEditor";
 import { type EntryView, Facts, useEntryView, ViewSwitch } from "./EntryViews";
-import { type MenuItem, PageMenu, type Target } from "./pictures";
+import { backgroundOf, type MenuItem, PageMenu, type Target, useFirst } from "./pictures";
 import { SAVED_VIEW, useSavedViews } from "./SavedViews";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
@@ -77,6 +77,8 @@ const KIND = "kind:";
 /** The chart of an entry's ties. */
 const TIES = "ties:";
 const isTies = (page: string) => page.startsWith(TIES);
+/** What the details panel covers at the right, with some air, in pixels: its 306 less the space at its left, and 24. */
+const BESIDE = 311;
 /** Editors take the whole width: no details panel, a lower map. */
 const isEditor = (page: string) => page.startsWith(EDIT) || page.startsWith(KIND);
 
@@ -681,6 +683,33 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
+  /** An entry's type and those above it, the nearest first. */
+  const typesAbove = (type?: string | null) => {
+    const found: Category[] = [];
+    for (let t = categories?.find((c) => c.type_id === type); t && !found.includes(t); t = categories?.find((c) => c.type_id === t!.parent_type_id)) found.push(t);
+    return found;
+  };
+  /** The same for an entry somewhere on screen, if its type is known. */
+  const typesOf = (at: Target) => {
+    const id = at.owner.replace(/^entry:/, "");
+    const type = entry?.id === id ? entry.type_id : categories?.find((c) => listOf(c.type_id)?.some((e) => e.id === id))?.type_id;
+    return type && categories ? typesAbove(type) : undefined;
+  };
+  const isEntry = owner.startsWith("entry:");
+  const pictureActions = useRef<(() => MenuItem[]) | null>(null);
+  const paneled = active !== OVERVIEW && !isEditor(active) && !isTies(active);
+  // Whose picture the top of the page shows, the first that has one. An entry never shows its type's picture there, only its background.
+  const behind = [backgroundOf(owner), ...(isEntry ? typesAbove(entry?.type_id).map((t) => backgroundOf(TYPE + t.type_id)) : []), owner];
+  const top = {
+    owner: useFirst(behind) ?? behind[0],
+    seed: active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, ""),
+    zoom: active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250,
+    beside: paneled && showDetails && !narrow ? BESIDE : 0,
+  };
+  /** Until the entry and its types are here the last page's stays, or a map would flash up before the type's background. */
+  const shownTop = useRef(top);
+  const here = !isEntry || entry === null || (entry?.id === active && !!categories);
+  if (here) shownTop.current = top;
   const [theme, toggleTheme] = useTheme();
   /** What is being left, from the first click until it is done or called off; a close of the window goes before one of the universe. */
   const goal = useRef<"universe" | "window" | null>(null);
@@ -780,6 +809,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       ...(isTies(active) ? (tiesActions.current?.chart() ?? []).map(({ label, icon, run }): Command => ({ label, icon, run })) : []),
       ...saved.list.filter((v) => !v.broken).map((v): Command => ({ label: T.savedViews.use(named(v.name)), icon: <Network {...icon} />, run: () => saved.use(v) })),
       ...(active === OVERVIEW ? [{ label: T.rename.universe, icon: <Pencil {...icon} />, run: () => setRenaming(true) }] : []),
+      ...(pictureActions.current?.() ?? []).map(({ label, icon, run }): Command => ({ label, icon, run })),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
       ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
       { label: T.workspace.newType, icon: <Plus {...icon} />, run: askNewType },
@@ -951,7 +981,6 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
-  const paneled = active !== OVERVIEW && !isEditor(active) && !isTies(active);
   const details = paneled && showDetails && (
     <aside className={`details${narrow ? " below" : ""}`} aria-label={T.common.details}>
       <div className="sheet">
@@ -971,7 +1000,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     <div className={`workspace${paneled && showDetails && !narrow ? "" : " no-details"}${slim ? " slim" : ""}${drawer ? " drawer" : ""}`}>
       <button type="button" className="skip" onClick={toPage}>{T.workspace.skip}</button>
       <div ref={backdrop} className={`backdrop${ed.editing || isEditor(active) ? " low" : isTies(active) ? " whole" : ""}`}>
-        <Terrain header={!isTies(active)} owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250} />
+        <Terrain header={!isTies(active)} {...shownTop.current} />
       </div>
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
       {saved.dialog}
@@ -1035,7 +1064,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
           </button>
         )}
-        <PageMenu items={menu} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
+        <PageMenu items={menu} typesOf={typesOf} top={{ ...shownTop.current, stale: !here }} actions={pictureActions} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
         <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={() => leave("universe")}>
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>

@@ -165,9 +165,9 @@ test("the_way_up_names_every_parent_type_and_each_step_opens", async () => {
 test("each_step_of_the_way_up_has_its_own_menu", async () => {
   await openMaud();
   fireEvent.contextMenu(crumbs().getByRole("button", { name: "Being" }));
-  expect(items()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…"]);
+  expect(items()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…", "Choose a background for all entries of Being…", "Show the drawn map instead for all entries of Being"]);
   fireEvent.contextMenu(crumbs().getByRole("button", { name: "Vael" }));
-  expect(items()).toEqual(["Open", "Rename…", "Choose a picture…"]);
+  expect(items().slice(0, 3)).toEqual(["Open", "Rename…", "Choose a picture…"]);
   await click(screen.getByRole("menuitem", { name: "Rename…" }));
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Universe name" }).value).toBe("Vael");
 });

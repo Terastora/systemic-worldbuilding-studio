@@ -1668,13 +1668,18 @@ button.primary.danger {
   display: grid;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  width: max-content;
   min-width: 230px;
+  max-width: min(28rem, calc(100vw - 16px));
 }
 .page-menu small {
   padding: 0.2rem 0.95rem 0.35rem;
 }
 .page-menu button {
   justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border-radius: 9px;
 }
 /* One list, not a stack of buttons, also inside the top bar, which draws its own buttons as pills. */
@@ -1687,6 +1692,9 @@ button.primary.danger {
 .page-menu[role] .ghost:not(:focus-visible) {
   box-shadow: none;
 }
+.page-menu svg {
+  flex: none;
+}
 .page-menu [aria-disabled="true"] {
   opacity: 0.5;
 }
@@ -1697,6 +1705,7 @@ button.primary.danger {
   border-top: 1px solid var(--border);
 }
 .page-menu kbd {
+  white-space: nowrap;
   margin-left: auto;
   padding-left: 1.5rem;
   color: var(--muted);
@@ -3726,6 +3735,159 @@ input.line:focus {
     clip-path: inset(50%);
   }
 }
+/* Placing a picture (#24). At the top of a page the page itself steps back, so that the picture is seen where it stands. */
+[data-adjusting] > :not(.backdrop),
+[data-adjusting] .details:not(.below) {
+  opacity: 0.22;
+}
+[data-adjusting] > .backdrop {
+  -webkit-mask: linear-gradient(#000 55%, rgb(0 0 0 / 0.35));
+  mask: linear-gradient(#000 55%, rgb(0 0 0 / 0.35));
+}
+[data-adjusting] > .backdrop::after {
+  display: none;
+}
+/* The start page scrolls as a whole, away under what is being placed. */
+html:has(.start[data-adjusting]) {
+  overflow: hidden;
+}
+/* In a low window the surface gives way, so that all buttons can be reached. */
+.adjust-top.dialog-backdrop {
+  display: flex;
+  flex-direction: column;
+  place-items: normal; /* Centred, the surface would have no width. */
+  background: none;
+}
+.adjust-top:focus,
+.adjust-cards:focus {
+  outline: none;
+}
+.adjust-surface {
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.adjust-surface:active {
+  cursor: grabbing;
+}
+.adjust-surface:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -3px;
+}
+.adjust-bar-mark {
+  position: absolute;
+  inset: 0 0 auto;
+  border-bottom: 1px dashed var(--fg);
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+  pointer-events: none;
+}
+.adjust-bar-mark small {
+  position: absolute;
+  right: 0.9rem;
+  bottom: 0.3rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  color: var(--strong);
+  background: var(--raised);
+}
+.adjust-panel {
+  width: min(44rem, calc(100vw - 1.5rem));
+  flex: none;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  margin: 0.8rem auto;
+  padding: 0.9rem 1.2rem 1rem;
+  border-radius: 18px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.adjust-panel > p:first-child {
+  margin: 0 0 0.6rem;
+  overflow-wrap: anywhere;
+}
+.adjust-panel b {
+  color: var(--strong);
+}
+.adjust-size,
+.adjust-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.adjust-size input {
+  flex: 1;
+  min-width: 6rem;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.adjust-size output {
+  min-width: 3.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.adjust-line {
+  margin: 0.5rem 0 0.7rem;
+  color: var(--muted);
+}
+.dialog.adjust-cards {
+  width: min(54rem, calc(100vw - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
+  overflow-y: auto;
+}
+.adjust-both {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.6rem;
+}
+.adjust-large {
+  flex: 1 1 18rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
+}
+.adjust-surface.framed {
+  max-width: 100%;
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.adjust-surface.round {
+  border-radius: 50%;
+}
+.adjust-where {
+  flex: 0 1 17rem;
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adjust-where label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.adjust-where small {
+  display: block;
+}
+.adjust-real {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  max-width: 100%;
+  margin-left: 1.6rem;
+}
+.adjust-where .seal {
+  margin-left: auto;
+}
+
 /* The window's size (#14). What stands in a column follows the column's width (container queries); what the
    window itself decides (the details, the sidebar, the top bar) follows the window's, and the workspace says so. */
 .rels {
@@ -4201,8 +4363,8 @@ input.line:focus {
   textarea:focus {
     outline: 2px solid Highlight !important;
   }
-  .workspace > .backdrop,
-  .start > .backdrop {
+  .workspace:not([data-adjusting]) > .backdrop,
+  .start:not([data-adjusting]) > .backdrop {
     display: none;
   }
   [aria-current]:not([aria-current="false"]),
@@ -4218,6 +4380,7 @@ input.line:focus {
   .sheet,
   .popup,
   .dialog,
+  .adjust-panel,
   .search-dialog,
   .history-dialog,
   .card-button,

@@ -47,7 +47,7 @@ pub use folders::{
 };
 pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
-pub use pictures::Picture;
+pub use pictures::{Framed, Framing, Picture};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use relationships::graph::{Graph, GraphEdge, GraphNode, GraphQuery};
 pub use relationships::presets::GraphPreset;

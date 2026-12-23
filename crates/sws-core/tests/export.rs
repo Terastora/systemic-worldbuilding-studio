@@ -37,6 +37,10 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
         .unwrap();
     u.set_tags(&salt, &["coast".into()]).unwrap();
     u.set_picture("universe", &picture()).unwrap();
+    u.set_picture(&format!("background:entry:{salt}"), &picture())
+        .unwrap();
+    u.use_as_picture(&format!("background:type:{town}"), None)
+        .unwrap();
     let ledger = Upload::read("Ledger \"1\"\n.pdf", b"%PDF-1.7").unwrap();
     let sha = u.attach(&salt, &ledger).unwrap().remove(0).sha256;
     let caption = "é \"the\" ledger".into();
@@ -65,6 +69,8 @@ note'),
         INSERT INTO reference VALUES ('entity_version', '1', '{ash}', 'body_link', '');
         INSERT INTO folder(id, name, parent_id) VALUES ('f2', 'The "Crown"', NULL), ('f1', 'Kings', 'f2');
         INSERT INTO entity_folder(entity_id, folder_id) VALUES ('{ash}', 'f1');
+        UPDATE picture SET framing = '{{"all": [0.50, 1, 2]}}' WHERE owner = 'universe';
+        UPDATE attachment SET framing = '{{"all": [0.1, 0.2, 1.5]}}', in_box = 1;
         INSERT INTO saved_query(id, kind, name, body)
           VALUES ('q1', 'graph', 'The "Crown"', '{{"depth": 2,  "kinds": ["rt", "gone"], "archived": false, "unsure": true}}');
         INSERT INTO validation_issue VALUES ('f1', 'r', 'canon', 'info', '["{salt}"]', 'open', '');
@@ -227,7 +233,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 6);
+    assert_eq!(again["format_version"], 7);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -294,6 +300,7 @@ fn an_export_from_before_format_3_has_no_folders() {
     for list in ["folders", "entity_folders", "attachments", "saved_queries"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
+    without_framing(again_lists);
     again_lists["format_version"] = 2.into();
     assert_eq!(again, before);
 }
@@ -327,6 +334,7 @@ fn an_export_from_before_format_4_has_nothing_attached() {
     for list in ["attachments", "saved_queries"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
+    without_framing(again_lists);
     again_lists["format_version"] = 3.into();
     assert_eq!(again, before);
 }
@@ -355,17 +363,79 @@ fn an_export_from_before_format_5_has_no_saved_views() {
         Some(serde_json::json!([]))
     );
     again_lists["format_version"] = 4.into();
+    without_framing(again_lists);
     assert_eq!(again, before);
 }
 
-/// Formats 5 and 6 only allow more; a file in format 4 has everything it needs.
+/// Formats 5 and 6 only allow more, and 7 has the positions of pictures too; a file in format 4 has everything it needs.
 #[test]
 fn an_export_in_format_4_is_read() {
     let (tmp, dir) = universe();
     let made = export(&dir, None, false).unwrap();
-    let text = json(&made.path).replace("\"format_version\": 6", "\"format_version\": 4");
+    let mut lists: Value = serde_json::from_str(&json(&made.path)).unwrap();
+    let lists = lists.as_object_mut().unwrap();
+    lists["format_version"] = 4.into();
+    for list in ["pictures", "attachments"] {
+        for row in lists[list].as_array_mut().unwrap() {
+            let row = row.as_object_mut().unwrap();
+            row.remove("framing");
+            row.remove("in_box");
+        }
+    }
+    let text = serde_json::to_string(lists).unwrap();
     std::fs::write(Path::new(&made.path).join("universe.json"), text).unwrap();
     import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
+}
+
+/// Takes out what came with format 7, which holds nothing yet.
+fn without_framing(lists: &mut serde_json::Map<String, Value>) {
+    for list in ["pictures", "attachments"] {
+        let rows = lists.get_mut(list).and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten() {
+            let row = row.as_object_mut().unwrap();
+            assert_eq!(row.remove("framing"), Some(serde_json::json!({})));
+            if list == "attachments" {
+                assert_eq!(row.remove("in_box"), Some(false.into()));
+            }
+        }
+    }
+}
+
+/// The fixture is a real export from before format 7, with its history, a page picture and attachments.
+#[test]
+fn an_export_from_before_format_7_has_nothing_moved_or_marked() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4-pictures");
+    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    assert_eq!(before["format_version"], 4);
+    let tmp = tempfile::tempdir().unwrap();
+    let info = import(&old, tmp.path()).unwrap();
+    let dir = Path::new(&info.path);
+    assert_eq!(
+        sws_core::validate(dir).unwrap().damage,
+        Vec::<String>::new()
+    );
+    let u = Universe::open(dir).unwrap();
+    let pictures = u.pictures().unwrap();
+    assert!(pictures.keys().all(|owner| !owner.contains("background")));
+    let ida = u.find_entries("canon", "ida", &[]).unwrap()[0].id.clone();
+    // Its old log rows, without framing and mark, can still be undone to.
+    let was = u.entry_history("canon", &ida).unwrap()[0].seq;
+    let had = u.entry("canon", &ida).unwrap().unwrap().attachments;
+    assert_eq!(had.len(), 2);
+    let made = export(dir, None, true).unwrap();
+    let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
+    let again_lists = again.as_object_mut().unwrap();
+    again_lists["format_version"] = 4.into();
+    without_framing(again_lists);
+    assert_eq!(
+        again_lists.remove("saved_queries"),
+        Some(serde_json::json!([]))
+    );
+    assert_eq!(again, before);
+    let known: Vec<String> = had.iter().map(|a| a.sha256.clone()).collect();
+    u.set_attachments(&ida, &known, &[]).unwrap();
+    u.restore_revision("canon", &ida, was, true).unwrap();
+    assert_eq!(u.entry("canon", &ida).unwrap().unwrap().attachments, had);
 }
 
 /// An undo right after an import must not take away what came with it.
@@ -421,9 +491,12 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         assert!(error.to_string().contains(why), "{error}");
         assert_eq!(std::fs::read_dir(&into).map_or(0, |d| d.count()), 0);
     };
-    refuse(&good[..good.len() / 2], "can't be read");
     refuse(
-        &good.replace("\"format_version\": 6", "\"format_version\": 7"),
+        &good[..good.find("\"format_version\"").unwrap()],
+        "can't be read",
+    );
+    refuse(
+        &good.replace("\"format_version\": 7", "\"format_version\": 8"),
         "newer version",
     );
     refuse(
@@ -446,6 +519,9 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         &good.replace("\"kind\": \"alternate\"", "\"kind\": \"odd\""),
         "not valid",
     );
+    let of_town = "\"owner\": \"background:type:";
+    assert!(good.contains(of_town));
+    refuse(&good.replace(of_town, "\"owner\": \"type:"), "not valid");
     refuse(
         &good.replace("\"type_id\": \"rt\"", "\"type_id\": \"gone\""),
         "refers to one",

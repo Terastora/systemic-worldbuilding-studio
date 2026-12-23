@@ -411,7 +411,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
               >
                 {o.seal && (
                   <span className="seal">
-                    <Terrain owner={`entry:${o.seal}`} seed={o.seal} zoom={60} />
+                    <Terrain owner={`entry:${o.seal}`} seed={o.seal} zoom={60} round />
                   </span>
                 )}
                 {o.make && <Plus size={14} aria-hidden="true" />}

@@ -539,6 +539,8 @@ fn one_from_an_entry_to_itself_is_listed_once() {
     w.add("canon", &a, &id, &a).unwrap();
     assert_eq!(w.page("canon", &a), ["parent of Sleeper"]);
     assert!(w.problems("canon", &a).is_empty());
+    // One save, however slow the computer: half a second between the two would make it two.
+    w.sql("UPDATE revision SET changed_at = (SELECT max(changed_at) FROM revision)");
     w.pass();
     assert_eq!(w.saves("canon", &a)[0].1, "Created");
     let r = w.u.relationships("canon", &a).unwrap().remove(0);

@@ -356,15 +356,15 @@ const choose = (name: string) => act(async () => void fireEvent.click(screen.get
 test("right_click_menus_offer_what_fits_each_place", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
   fireEvent.contextMenu(await screen.findByRole("button", { name: "2 Characters" }));
-  expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…", "Choose a background for all entries of Characters…", "Show the drawn map instead for all entries of Characters"]);
   await choose("Open");
   const card = await within(await screen.findByRole("article")).findByRole("button", { name: /Ilse Varn/ });
   fireEvent.contextMenu(card);
-  expect(menuNames()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Choose a picture…", "Choose a background for this entry…"]);
   await choose("Archive (can be restored)");
   expect(invoke).toHaveBeenCalledWith("archive_entry", { id: "ilse" });
   fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: "Characters" }));
-  expect(menuNames()).toEqual(["New entryCtrl+Shift+N", "Edit type", "BackAlt+Left", "All commandsCtrl+Shift+P", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["New entryCtrl+Shift+N", "Edit type", "BackAlt+Left", "All commandsCtrl+Shift+P", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…", "Choose a background for all entries of Characters…", "Show the drawn map instead for all entries of Characters"]);
 });
 
 test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use rusqlite::Connection;
-use sws_core::{SCHEMA_VERSION, Universe};
+use sws_core::{SCHEMA_VERSION, Session, Universe};
 
 fn db(dir: &Path) -> Connection {
     Connection::open(dir.join("universe.sqlite")).unwrap()
@@ -452,6 +452,9 @@ fn make_v5(dir: &Path) {
     .unwrap();
 }
 
+/// These came to tables that were there before; the test of version 9 looks at what they hold.
+const NEW_IN_11: [&str; 3] = ["picture.framing", "attachment.framing", "attachment.in_box"];
+
 /// Every row of every table as column = value, but for `skip`.
 fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
     let mut all = vec![];
@@ -472,7 +475,8 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
         while let Some(row) = rows.next().unwrap() {
             let mut line = table.clone();
             for (i, column) in columns.iter().enumerate() {
-                if !skip.contains(&format!("{table}.{column}").as_str()) {
+                let name = format!("{table}.{column}");
+                if !skip.contains(&&*name) && !NEW_IN_11.contains(&&*name) {
                     line += &format!(" {column}={:?}", row.get_ref(i).unwrap());
                 }
             }
@@ -664,8 +668,11 @@ fn a_v6_universe_keeps_every_row_and_gets_empty_folders() {
     let after = everything(tmp.path());
     let changed = |rows: &[String], others: &[String]| {
         let new = rows.iter().filter(|r| !others.contains(r));
-        new.map(|r| r.split(' ').next().unwrap().to_string())
-            .collect::<Vec<_>>()
+        let mut tables: Vec<_> = new
+            .map(|r| r.split(' ').next().unwrap().to_string())
+            .collect();
+        tables.dedup();
+        tables
     };
     // The version number, and the log of it.
     assert_eq!(
@@ -804,4 +811,100 @@ fn an_article_with_thousands_of_links_is_saved_quickly() {
     println!("{:?}", start.elapsed());
     // Without optimisation 0.6 seconds, on a busy machine a few; copying the rest of the text at every link took 27.
     assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
+}
+
+/// Version 10 changes nothing in the database.
+fn make_v10(dir: &Path) {
+    make_v8(dir);
+    let conn = db(dir);
+    conn.execute_batch(include_str!("../migrations/0009_saved_queries.sql"))
+        .unwrap();
+    let (a, b) = ("a".repeat(64), "b".repeat(64));
+    conn.execute_batch(&format!(
+        "UPDATE universe_meta SET value = '10' WHERE key = 'schema_version';
+         INSERT INTO asset VALUES ('{a}', 'png', 'a.png', 1, 1, 1), ('{b}', 'png', 'b.png', 1, 1, 1);
+         DELETE FROM picture;
+         INSERT INTO picture(owner, sha256) VALUES ('universe', '{a}'), ('entry:a', '{a}');
+         INSERT INTO attachment(entity_id, sha256, name, position) VALUES ('a', '{b}', 'b.png', 0);"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn a_v10_universe_keeps_its_pictures_and_can_have_backgrounds() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v10(tmp.path());
+    let before = everything(tmp.path());
+    // The migration's last step fails: nothing changes, and it can be tried again.
+    let conn = db(tmp.path());
+    let trigger: String = conn
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE name = 'picture_entry_gone'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    conn.execute_batch("DROP TRIGGER picture_entry_gone")
+        .unwrap();
+    assert!(Universe::open(tmp.path()).is_err());
+    assert_eq!(meta(&conn, "schema_version"), "10");
+    conn.execute_batch(&trigger).unwrap();
+    assert_eq!(everything(tmp.path()), before);
+
+    // The start page still finds the picture of one that isn't upgraded.
+    let config = tempfile::tempdir().unwrap();
+    let list = config.path().join("recent.json");
+    let path = tmp.path().display().to_string();
+    let recent =
+        serde_json::json!({"universes": [{"path": path, "last_opened": "2026-12-01T00:00:00Z"}]});
+    std::fs::write(&list, recent.to_string()).unwrap();
+    let pictures = Session::new(list).pictures().unwrap();
+    assert_eq!(pictures.values().next(), Some(&Some("a".repeat(64))));
+    assert_eq!(meta(&conn, "schema_version"), "10");
+
+    let u = Universe::open(tmp.path()).unwrap();
+    assert_eq!(u.info().schema_version, SCHEMA_VERSION);
+    assert_eq!(
+        u.pictures().unwrap().len(),
+        2,
+        "nothing is a background yet"
+    );
+    assert_eq!(u.entry("canon", "a").unwrap().unwrap().attachments.len(), 1);
+    drop(u);
+    assert_eq!(
+        count(&conn, "SELECT count(*) FROM picture WHERE framing = '{}'"),
+        2
+    );
+    assert_eq!(
+        count(
+            &conn,
+            "SELECT count(*) FROM attachment WHERE framing = '{}' AND in_box = 0"
+        ),
+        1
+    );
+    let backup = std::fs::read_dir(tmp.path().join("backups"))
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .find(|p| p.to_string_lossy().contains("pre-migration-v10"))
+        .unwrap();
+    assert_eq!(all_rows(&Connection::open(backup).unwrap(), &[]), before.0);
+
+    // The log knows the new columns, and an update that changes nothing isn't in it.
+    conn.execute_batch(
+        "UPDATE attachment SET in_box = 1; UPDATE attachment SET in_box = 1;
+         UPDATE picture SET framing = '{\"all\":[0,1,2]}' WHERE owner = 'universe';",
+    )
+    .unwrap();
+    let log = |kind: &str| -> Vec<String> {
+        conn.prepare("SELECT state FROM revision WHERE record_kind = ?1 AND op = 'update'")
+            .unwrap()
+            .query_map([kind], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let (attachment, picture) = (log("attachment"), log("picture"));
+    assert_eq!((attachment.len(), picture.len()), (1, 1));
+    assert!(attachment[0].contains(r#""in_box":1"#) && attachment[0].contains(r#""framing":"#));
+    assert!(picture[0].contains("[0,1,2]"), "{picture:?}");
 }

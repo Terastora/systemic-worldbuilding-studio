@@ -239,7 +239,7 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
   const person = (e: { id: string; name: string }) => (
     <span className="who">
       <span className="seal">
-        <Terrain owner={e.id ? `entry:${e.id}` : `kind:${draft.id}`} seed={e.id || e.name} zoom={60} />
+        <Terrain owner={e.id ? `entry:${e.id}` : `kind:${draft.id}`} seed={e.id || e.name} zoom={60} round />
       </span>
       {e.name}
     </span>

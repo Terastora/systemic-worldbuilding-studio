@@ -474,7 +474,7 @@ test("a_lines_menu_lists_everything_and_works_while_reading", async () => {
   expect(items(menu)).toEqual([
     "Open Osric", "Edit Osric", "Ties of Osric", "Archive Osric",
     "Edit this relationship…", "Add another “ruled by”…", "Add a relationship…", "Remove this relationship",
-    "Edit the kind “reign”", "Choose a picture…",
+    "Edit the kind “reign”", "Choose a picture…", "Choose a background for this entry…",
   ]);
   await act(async () => void fireEvent.click(within(menu).getByRole("menuitem", { name: "Edit this relationship…" })));
   await wait();
