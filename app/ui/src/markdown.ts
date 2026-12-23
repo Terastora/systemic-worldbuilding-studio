@@ -483,7 +483,7 @@ export function converter(schema: Schema) {
   const small = !schema.nodes.rawBlock;
   const parser = parserFor(schema, small);
   const raw = (text: string) => {
-    if (small) throw new Error("only plain text holds this");
+    if (small) throw new Error(); // The field shows its text plain.
     return schema.nodes.rawBlock.create({ text });
   };
   const parse = (text: string, references: object) => parser.parse(text, { references: { ...references } });
