@@ -219,7 +219,7 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
   return (
     <>
       {(pictures.length > 0 || prints.length > 0) && (
-        <section className="kept" id={KEPT.pictures} tabIndex={-1} aria-label={T.files.pictures}>
+        <section className="kept" id={KEPT.pictures} tabIndex={-1} aria-label={T.files.pictures} data-part>
           <h2>{T.files.pictures}</h2>
           <ul className={`gallery${editing ? " editing" : ""}`}>
             {pictures.map((a) => (
@@ -251,7 +251,7 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
         </section>
       )}
       {(papers.length > 0 || sheets.length > 0) && (
-        <section className="kept" id={KEPT.files} tabIndex={-1} aria-label={T.files.files}>
+        <section className="kept" id={KEPT.files} tabIndex={-1} aria-label={T.files.files} data-part>
           <h2>{T.files.files}</h2>
           <ul className="papers">
             {papers.map((a) => (
