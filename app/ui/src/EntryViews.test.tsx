@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MarkdownSerializer } from "prosemirror-markdown";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openPages } from "./testing";
 import Workspace from "./Workspace";
@@ -67,6 +68,23 @@ test("the_fields_stand_in_the_panel_or_in_the_middle_never_in_both", async () =>
   for (const text of ["Canon", "Owl", "coast", "Osric"]) expect(details().getByText(text)).toBeTruthy();
   expect(screen.queryByLabelText("Body")).toBeNull();
   expect(screen.getByText("Queen for twenty years")).toBeTruthy();
+});
+
+test("text_that_cannot_be_written_is_not_left_until_it_is_undone", async () => {
+  await openMaud();
+  await click(button("Edit"));
+  const { editor } = document.querySelector<HTMLElement & { editor: import("@tiptap/core").Editor }>(".doc[contenteditable=true]")!;
+const refuses = vi.spyOn(MarkdownSerializer.prototype, "serialize").mockImplementation(() => {
+    throw new Error("no such text");
+  });
+  act(() => void editor.commands.insertContentAt(0, "<p>Lost?</p>"));
+  refuses.mockRestore();
+  await click(button("Facts"));
+  expect(button("Article").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getAllByText(/can't be written/).length).toBeGreaterThan(0);
+  act(() => void editor.commands.undo());
+  await click(button("Facts"));
+  expect(button("Facts").getAttribute("aria-pressed")).toBe("true");
 });
 
 test("a_field_changed_in_the_facts_is_saved_once_and_shows_in_the_article", async () => {

@@ -26,7 +26,7 @@ type Props = {
   onBlur: () => void;
   onOpen: (e: { id: string; name: string }) => void;
   /** Tells the author that what is on screen can't be saved. */
-  onProblem: (message: string) => void;
+  onProblem: (message: string | null) => void;
 };
 type Rect = { left: number; top: number; bottom: number };
 
@@ -146,8 +146,11 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       try {
         text = md.save(editor.state.doc, l.from, l.originals as never);
       } catch {
+        unwritten.current = true;
         return onProblem(T.body.cannotWrite);
       }
+      if (unwritten.current) onProblem(null);
+      unwritten.current = false;
       if (text !== l.text) {
         l.text = text;
         onChange(text);
@@ -163,6 +166,8 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       onBlur();
     },
   });
+  /** Its last change is only on the screen. */
+  const unwritten = useRef(false);
   const md = useMemo(() => converter(editor.schema), [editor]);
 
   useLayoutEffect(() => {

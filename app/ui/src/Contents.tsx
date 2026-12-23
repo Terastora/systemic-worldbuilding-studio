@@ -67,7 +67,7 @@ export function useContents(root: RefObject<HTMLElement | null>, id: string, act
     setCurrent(lines.filter((l) => l.el.getBoundingClientRect().top <= limit).at(-1)?.key ?? TOP);
   };
   useLayoutEffect(() => {
-    pinned.current = null;
+    [pinned.current, from.current] = [null, null];
     setFolds({});
     setOpen(false);
   }, [id]);
@@ -115,15 +115,19 @@ export function useContents(root: RefObject<HTMLElement | null>, id: string, act
   const mark = marked?.key ?? TOP;
 
   // The list's own scrolling follows the mark; the page must not move with it.
-  useEffect(() => {
+  const follow = () => {
     const [box, row] = [nav.current, nav.current?.querySelector<HTMLElement>("[aria-current]")];
     if (!box || !row) return;
     const [b, r] = [box.getBoundingClientRect(), row.getBoundingClientRect()];
     if (r.top < b.top + 40) box.scrollTop -= b.top + 40 - r.top;
     else if (r.bottom > b.bottom - 40) box.scrollTop += r.bottom - b.bottom + 40;
-  }, [mark, open, beside]);
+  };
+  useEffect(follow, [mark, open, beside]);
 
-  const focusList = () => nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true });
+  const focusList = () => {
+    follow();
+    nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true });
+  };
   // Under its button, or in the window if that is out of sight: opened by keys far down, the page stays where it is.
   useLayoutEffect(() => {
     if (!open || !nav.current || !opener.current) return;
@@ -148,13 +152,15 @@ export function useContents(root: RefObject<HTMLElement | null>, id: string, act
     const el = line?.el ?? root.current?.closest("article")?.querySelector<HTMLElement>("h1, input.title");
     setOpen(false);
     if (!el) return;
+    from.current = null;
     jump(el, !line);
     pinned.current = key;
     setCurrent(key);
   };
   const back = () => {
     setOpen(false);
-    from.current?.focus();
+    if (from.current?.isConnected) from.current.focus({ preventScroll: true });
+    else root.current?.closest<HTMLElement>(".page")?.focus({ preventScroll: true });
   };
   const toggleList = () => {
     from.current = opener.current;

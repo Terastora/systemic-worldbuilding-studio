@@ -268,6 +268,17 @@ test("the_list_follows_the_writing_and_a_line_puts_the_cursor_there", async () =
   expect(bodyEditor().view.dom.contains(document.activeElement)).toBe(true);
 });
 
+test("escape_after_a_jump_stays_at_the_text", async () => {
+  await openFords();
+  button("Edit").focus();
+  await keys("O");
+  await click(list().getByRole("button", { name: "Peace" }));
+  const row = list().getByRole("button", { name: "Peace" });
+  row.focus();
+  fireEvent.keyDown(row, { key: "Escape" });
+  expect(document.activeElement).toBe(page());
+});
+
 test("the_toolbar_has_two_sizes_of_heading", async () => {
   await openFords();
   await click(button("Edit"));

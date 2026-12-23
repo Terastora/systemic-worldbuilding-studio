@@ -45,7 +45,7 @@ import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, jumpTo, useEntryEditor } from "./EntryEditor";
-import { Facts, useEntryView, ViewSwitch } from "./EntryViews";
+import { type EntryView, Facts, useEntryView, ViewSwitch } from "./EntryViews";
 import { type MenuItem, PageMenu, type Target } from "./pictures";
 import { SAVED_VIEW, useSavedViews } from "./SavedViews";
 import SearchDialog from "./Search";
@@ -644,10 +644,16 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   useEffect(() => {
     if (found) toPage();
   }, [found]);
+  /** Leaving the text would lose a change that is only in its editor. */
+  const leaveTextFor = (to: EntryView) => {
+    if (ed.saveError === T.body.cannotWrite) return say(T.entry.notSaved(ed.saveError)), false;
+    setEntryView(to);
+    return true;
+  };
   /** From the keys or a menu the author may be far down the page, where the other view has nothing to show. */
   const turnView = () => {
     const to = entryView === "facts" ? "article" : "facts";
-    setEntryView(to);
+    if (!leaveTextFor(to)) return;
     if (page.current) page.current.scrollTop = 0;
     setOpened(T.views[to]);
   };
@@ -1254,7 +1260,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onDelete={() => setDeleting(true)}
               onHistory={openHistory}
               crumbs={<Crumbs universe={universe.name} types={categories} entry={entry} name={ed.draft?.name ?? entry.name} onUniverse={() => open(overview)} onType={openCategory} />}
-              views={<ViewSwitch view={entryView} onView={setEntryView} />}
+              views={<ViewSwitch view={entryView} onView={leaveTextFor} />}
               contents={contents}
               facts={entryView === "facts" ? <Facts ed={ed} onOpen={open} /> : undefined}
               onTies={() => openTies(entry)}
