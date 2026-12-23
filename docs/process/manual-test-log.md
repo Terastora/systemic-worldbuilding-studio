@@ -595,5 +595,7 @@ A release build with its own identifier and profile, dark, at 1400 × 900.
 | 6 | "Five hundred" (`docs/process/performance.md`), chart of Person 0 at two steps: 499 entries, 1,720 lines | Pass: shown after 0.3 s; it says there are more |
 | 7 | Zoom with the wheel, move, point at entries | Pass: median 7 ms a frame, longest 14 ms |
 | 8 | The same as a list | Pass: 0.5 s |
+| 9 | After the review's corrections: save changes, rename, Undo | Pass: the new name stays, the old steps are back |
+| 10 | Delete a view, save another under its name, Undo | Pass: it is back as "Kin 2" |
 
 Not run: the same on Linux by hand; light; a screen reader.
