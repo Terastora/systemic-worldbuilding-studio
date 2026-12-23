@@ -48,8 +48,11 @@ const ties = {
 let refused = false;
 /** A universe with a folder opens its sidebar by folder. */
 let withFolders = false;
+/** Added to the text, so that it has contents. */
+let chapters = "";
 beforeEach(() => {
   localStorage.clear();
+  chapters = "";
   refused = false;
   withFolders = false;
   invoke.mockReset();
@@ -62,7 +65,7 @@ beforeEach(() => {
       list_categories: [{ type_id: "person", key: "person", name: "People", count: 2 }],
       folders: { folders: withFolders ? [{ id: "crown", name: "Crown", parent_id: null, count: 1 }] : [], unfiled: 1 }, folder_entries: [salt],
       list_entries: [ilse, salt], list_archived: [{ ...salt, id: "old", name: "Oren" }],
-      get_entry: entry && { ...entry }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
+      get_entry: entry && { ...entry, body_md: entry.body_md && entry.body_md + chapters }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
       calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
         { file: "dd.png", name: "blurred.png", kind: "PNG", bytes: 2e6, last_used_in: "Saltmarch", used_until: "2026-12-09T10:00:00Z" },
         { file: "ee.bin", name: "draft.pdf", kind: "PDF", bytes: 5e6, last_used_in: null, used_until: null },
@@ -174,6 +177,21 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the ties as a list": async () => (await openIlse(), await use(button("Show as a chart")), await use(button("List"))),
   "the menu on a chart of ties": async () => (await openIlse(), await use(button("Show as a chart")), fireEvent.contextMenu(document.querySelector(".ties-at")!)),
   "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
+  "an entry's facts": async () => (await openIlse(), await use(button("Facts"))),
+  "an entry's facts being filled in": async () => (await openIlse(), await use(button("Facts")), await use(button("Edit"))),
+  "the contents, opened": async () => {
+    chapters = "\n\n## Reign\n\n### Early years\n\nText.\n\n## Exile\n\nText.";
+    await openIlse();
+    await use(button("Contents"));
+    expect(screen.getByRole("navigation", { name: "Contents" })).toBeTruthy();
+  },
+  "the contents beside the text": async () => {
+    chapters = "\n\n## Reign\n\n### Early years\n\nText.\n\n## Exile\n\nText.";
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 1000 });
+    await openIlse();
+    Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
+    expect(document.querySelector(".contents.beside")).toBeTruthy();
+  },
   "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),
   "the folders": async () => (await openFolder()),
   "a folder's menu": async () => (await openFolder(), fireEvent.contextMenu(button("Crown 1"))),

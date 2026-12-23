@@ -1,4 +1,4 @@
-import { ListTree, TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
+import { ListTree, TableOfContents, TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
@@ -35,6 +35,7 @@ import {
 import Attachments, { FILE, type FileActions, useTaking } from "./Attachments";
 import Backups from "./Backups";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
+import { type ContentsActions, LINE } from "./Contents";
 import Crumbs from "./Crumbs";
 import EntryFiles from "./EntryFiles";
 import Export from "./Export";
@@ -152,6 +153,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     });
   const fail = (err: unknown) => setError(errorMessage(err));
   const [entryView, setEntryView] = useEntryView();
+  const contents = useRef<ContentsActions>(null);
   // Narrow windows: the details go under the article, and narrower still the sidebar becomes a drawer.
   const narrow = useMedia("(max-width: 999px)");
   const slim = useMedia("(max-width: 759px)");
@@ -735,6 +737,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   ]),
             ...(entry.archived ? [] : [{ label: T.files.add, icon: <Paperclip {...icon} />, run: () => inArticle(() => fileActions.current?.choose?.()) }]),
             { id: "view", label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, icon: entryView === "facts" ? <BookOpen {...icon} /> : <ListTree {...icon} />, run: turnView },
+            ...(contents.current ? [{ id: "contents", label: T.contents.go, icon: <TableOfContents {...icon} />, run: contents.current.go }] : []),
             { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
             { label: T.ties.of(named(entry.name)), icon: <Network {...icon} />, run: () => openTies(entry) },
           ] as Command[])
@@ -791,6 +794,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       void change.then(() => (id === active ? reloadEntry() : (setEntries({}), setRevision((r) => r + 1)))).catch(fail);
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
+    if (at.owner.startsWith(LINE)) return [...(contents.current?.menu(at.owner.slice(LINE.length)) ?? []), ...menu({ owner, name: at.name }, false)];
     const many = at.filed === undefined ? null : folderActions.current?.many(id);
     if (many) return many;
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
@@ -831,6 +835,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         });
       if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => inArticle(() => fileActions.current?.choose?.()) });
       if (here && !isCard) own.push({ label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, keys: shortcuts.view, icon: entryView === "facts" ? <BookOpen size={15} aria-hidden="true" /> : <ListTree size={15} aria-hidden="true" />, run: turnView });
+      if (here && !isCard && contents.current) own.push({ label: T.contents.go, keys: shortcuts.contents, icon: <TableOfContents size={15} aria-hidden="true" />, run: contents.current.go });
       if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
       if (!at.ties) own.push({ label: who ? T.ties.of(who) : T.ties.show, icon: <Network size={15} aria-hidden="true" />, run: () => openTies({ id, name: at.name }) });
       else {
@@ -1216,6 +1221,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onHistory={openHistory}
               crumbs={<Crumbs universe={universe.name} types={categories} entry={entry} name={ed.draft?.name ?? entry.name} onUniverse={() => open(overview)} onType={openCategory} />}
               views={<ViewSwitch view={entryView} onView={setEntryView} />}
+              contents={contents}
               facts={entryView === "facts" ? <Facts ed={ed} onOpen={open} /> : undefined}
             >
               {ed.draft && entryView === "article" && (

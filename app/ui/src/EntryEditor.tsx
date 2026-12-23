@@ -1,5 +1,5 @@
 import { Archive, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import {
   calendarYearDays,
   type Attachment,
@@ -23,6 +23,7 @@ import {
   updateEntry,
 } from "./api";
 import { KEPT } from "./Attachments";
+import { type ContentsActions, useContents } from "./Contents";
 import BodyEditor from "./BodyEditor";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
@@ -343,6 +344,7 @@ export function EntryArticle({
   crumbs,
   views,
   facts,
+  contents,
   children,
 }: {
   /** What stands under the article. */
@@ -353,6 +355,7 @@ export function EntryArticle({
   views?: ReactNode;
   /** Shown in place of the text. */
   facts?: ReactNode;
+  contents?: RefObject<ContentsActions | null>;
   ed: Editor;
   timeline: string;
   onOpen: (e: { id: string; name: string }) => void;
@@ -371,6 +374,8 @@ export function EntryArticle({
     // A new entry opens with its placeholder name selected, ready to type over.
     if (ed.editing && e?.name === T.common.untitled) nameRef.current?.select();
   }, [ed.editing]);
+  const text = useRef<HTMLDivElement>(null);
+  const { button, list } = useContents(text, `${timeline}|${e?.id}`, contents);
   if (!e) return null;
   const nameProblem = ed.problems.find((p) => p.key === "name");
   const kind = (
@@ -441,7 +446,10 @@ export function EntryArticle({
         {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
         <div className="view-row">
           {kind}
-          {views}
+          <span className="view-tools">
+            {button}
+            {views}
+          </span>
         </div>
         {ed.editing ? (
             <textarea
@@ -457,6 +465,9 @@ export function EntryArticle({
           e.summary && <p className="lede">{e.summary}</p>
         )}
       </div>
+      <div className={`entry-cols${list ? " with-contents" : ""}`}>
+      {list}
+      <div ref={text} className="entry-text">
       {facts ?? (ed.editing || e.body_md.trim() ? (
         <BodyEditor
           key={`${timeline}|${e.id}`}
@@ -479,6 +490,8 @@ export function EntryArticle({
         !e.summary && <p className="muted">{T.entry.empty}</p>
       ))}
       {children}
+      </div>
+      </div>
     </article>
   );
 }

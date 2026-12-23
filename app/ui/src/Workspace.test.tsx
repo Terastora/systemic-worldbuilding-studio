@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Category } from "./bindings/Category";
 import type { Entry } from "./bindings/Entry";
@@ -457,7 +457,7 @@ test("undo_outside_text_boxes_restores_the_save_before_and_says_what", async () 
   fireEvent.keyDown(filter, { key: "z", ctrlKey: true });
   fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
   await screen.findByText("Undone: Summary");
-  expect(document.querySelector(".lede")!.textContent).toBe("As before");
+  await waitFor(() => expect(document.querySelector(".lede")!.textContent).toBe("As before"));
   expect(invoke.mock.calls.filter((c) => c[0] === "restore_revision")).toEqual([["restore_revision", { timeline: "canon", id: "ilse", seq: 1, archiving: true }]]);
 });
 
