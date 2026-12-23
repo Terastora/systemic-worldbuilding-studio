@@ -168,8 +168,11 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           savedName.current = name;
           // Text typed since the save left still has the old name in those links.
           const waiting = queue.current.find((j) => sameTarget(j, job))?.patch as EntryPatch | undefined;
+          const inValues = (json: string) => (json.includes(entityHref(job.id)) ? JSON.stringify(Object.fromEntries(Object.entries(parse(json)).map(([k, v]) => [k, typeof v === "string" ? renamed(v) : v]))) : json);
           if (waiting?.body_md) waiting.body_md = renamed(waiting.body_md);
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md) } : { attributes, box_caption, body_md }) } : d));
+          if (waiting?.box_caption) waiting.box_caption = renamed(waiting.box_caption);
+          if (waiting?.attributes) waiting.attributes = inValues(waiting.attributes);
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md), box_caption: renamed(d.box_caption), attributes: inValues(d.attributes) } : { attributes, box_caption, body_md }) } : d));
         }
         savedRef.current(saved.entry);
         if (mounted.current) setSaves((n) => n + 1);
@@ -928,7 +931,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Gr
       </div>
     );
   };
-  const groups: Group[] = grouped(ed.fields.filter((f) => ed.editing || isThere(f))).map((g) => ({ name: g.name, rows: g.fields.map((f) => (ed.editing ? write(f) : read(f.key, f.label, f))) }));
+  const groups: Group[] = grouped(ed.fields.filter((f) => ed.editing || isThere(f))).map((g) => ({ name: g.name, problem: g.fields.some((f) => problem(f.key)), rows: g.fields.map((f) => (ed.editing ? write(f) : read(f.key, f.label, f))) }));
   // What is kept under a key the type no longer has stands with what has no heading.
   const known = new Set(ed.fields.map((f) => f.key));
   const extra = ed.editing ? [] : Object.keys(attrs).filter((k) => !known.has(k)).map((k) => read(k, k));

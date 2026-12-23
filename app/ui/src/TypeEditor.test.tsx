@@ -249,6 +249,6 @@ test("the_preview_names_linked_entries", async () => {
   const preview = await screen.findByRole("complementary", { name: "Preview" });
   await within(preview).findAllByText("House Varn");
   const allies = within(preview).getByText("Allies").parentElement!.querySelector("dd")!;
-  expect([...allies.children].map((l) => l.textContent)).toEqual(["(no name)", "House Varn", "Old Ash archived", "An entry that no longer exists"]);
+  expect([...allies.children].map((l) => l.textContent)).toEqual(["(no name)", "House Varn", "Old Ash archived", "An entry that is archived, deleted or not part of this timeline"]);
   expect(within(preview).getByText("Rival").parentElement!.textContent).toBe("Rival—");
 });

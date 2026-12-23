@@ -4509,6 +4509,7 @@ article .holder > .fact-box {
 }
 .fact-cols {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 .fact-name {
@@ -4664,6 +4665,9 @@ article .holder > .fact-box {
 /* The article's text, small: several lines in a row, or a caption. */
 .small-text {
   position: relative;
+}
+.as-typed {
+  white-space: pre-line;
 }
 .doc.small {
   font: inherit;

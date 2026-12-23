@@ -9,7 +9,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/r
 import { Bold, ExternalLink, Heading2, Heading3, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
-import { converter, entityHref, entityId, escapeLabel, extensions, lineBefore, type Loaded, pictureMarkdown } from "./markdown";
+import { converter, entityHref, entityId, escapeLabel, extensions, lineBefore, type Loaded, pictureMarkdown, smallExtensions } from "./markdown";
 import { Picture, withLook } from "./placed";
 import { PictureArea, type Pictures, ShownPicture } from "./PlacedPicture";
 import { FIRST } from "./placing";
@@ -90,11 +90,13 @@ type SmallProps = Pick<Props, "value" | "editing" | "timeline" | "links" | "onCh
 /** A few lines of formatted text in a page's facts: the article's editor without its tools. */
 export function SmallText({ attrs, line, hint, ...props }: SmallProps) {
   const { value, editing, onChange, onBlur } = props;
-  const [unreadable, setUnreadable] = useState(false);
-  if (unreadable) return editing ? <textarea {...attrs} rows={3} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} /> : <>{value}</>;
+  /** The text that formatting would change or hide. It stays plain, while it is typed in too. */
+  const [plain, setPlain] = useState<string | null>(null);
+  if (plain !== null && editing) return <textarea {...attrs} rows={3} value={value} onKeyDown={(e) => line && e.key === "Enter" && e.preventDefault()} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />;
+  if (plain === value) return <span className="as-typed">{value}</span>;
   return (
     <div className="small-text" data-hint={editing && !value ? hint : undefined}>
-      <VisualEditor {...props} small={{ attrs, line }} onUnreadable={() => setUnreadable(true)} />
+      <VisualEditor {...props} small={{ attrs, line }} onUnreadable={() => setPlain(value)} />
     </div>
   );
 }
@@ -147,7 +149,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     setFinding((f) => (typing || f?.typed ? { ...typed, rect } : f));
   };
   const editor = useEditor({
-    extensions: small ? extensions : shownExtensions,
+    extensions: small ? smallExtensions : shownExtensions,
     editable: editing,
     injectCSS: false,
     editorProps: {

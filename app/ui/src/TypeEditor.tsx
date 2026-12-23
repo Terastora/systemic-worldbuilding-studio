@@ -82,6 +82,8 @@ export const newKeep = (): Keep => ({ handKeys: new Set(), words: {} });
 /** The right-click menu of a field in the list, by its id. */
 export type FieldMenu = (id: string) => MenuItem[][];
 export const FIELD = "field:";
+/** Before the name of an inherited heading, in place of a field's id. */
+const GROUP = "group:";
 
 type Props = {
   keep?: Keep;
@@ -266,13 +268,13 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   if (menu)
     menu.current = (id) => {
       const icon = { size: 15, "aria-hidden": true } as const;
-      const from = info.inherited.find((i) => i.field.id === id);
+      const from = info.inherited.find((i) => i.field.id === id || GROUP + i.field.group === id);
       const adding: MenuItem[] = [
         { label: T.type.addField, icon: <Plus {...icon} />, run: () => add() },
         { label: T.type.addCalculated, icon: <Calculator {...icon} />, run: () => add("calculated") },
         { label: T.type.addHeading, icon: <Heading {...icon} />, run: addHeading },
       ];
-      if (from) return [[{ label: T.type.openType(from.from_type_name), icon: <Pencil {...icon} />, run: () => onEditType?.(from.from_type_id, from.from_type_name, id) }], adding];
+      if (from) return [[{ label: T.type.openType(from.from_type_name), icon: <Pencil {...icon} />, run: () => onEditType?.(from.from_type_id, from.from_type_name, from.field.id) }], adding];
       const i = lines.findIndex((l) => l.id === id);
       const f = lines[i];
       if (!f) return [adding];
@@ -365,7 +367,11 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
             {info.inherited.length > 0 && <li className="side-heading">{T.type.fromType(info.inherited[info.inherited.length - 1].from_type_name)}</li>}
             {grouped(info.inherited.map((i) => i.field)).map(({ name }) => (
               <Fragment key={name}>
-                {name && <li className="locked heading">{name}</li>}
+                {name && (
+                  <li className="locked heading" title={T.type.inheritedFrom(locked(name)[0].from_type_name)} data-picture={FIELD + GROUP + name} data-name={name} data-bare>
+                    {name}
+                  </li>
+                )}
                 {locked(name).map((i) => (
                   <li key={i.field.id} className="locked" title={T.type.inheritedFrom(i.from_type_name)} data-picture={FIELD + i.field.id} data-name={i.field.label} data-bare>
                     <Lock size={13} aria-hidden="true" /> {i.field.label} {i.field.kind === "calculated" && <CalcMark />}

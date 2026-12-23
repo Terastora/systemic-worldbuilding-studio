@@ -371,7 +371,7 @@ export const T = {
     linkedFrom: "Linked from",
     archivedLink: "archived",
     archivedNamed: (name: string) => `${name} (archived)`,
-    goneLink: "An entry that no longer exists",
+    goneLink: "An entry that is archived, deleted or not part of this timeline",
     noLinks: "Nothing links here yet",
     deleteAsk: (name: string) => `Delete ${name} permanently?`,
     deleteRefused: "It can't be deleted while these still refer to it. Remove the links first:",

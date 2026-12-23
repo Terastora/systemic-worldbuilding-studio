@@ -76,7 +76,7 @@ test("a_link_says_what_it_leads_to_never_an_id", async () => {
   await open();
   const row = (label: string) => within(box()).getByText(label).closest("div")!.querySelector("dd")!;
   expect(row("Place").querySelector(".seal")).toBeTruthy();
-  expect([...row("Allies").children].map((x) => x.textContent)).toEqual(["House Ash archived", "An entry that no longer exists"]);
+  expect([...row("Allies").children].map((x) => x.textContent)).toEqual(["House Ash archived", "An entry that is archived, deleted or not part of this timeline"]);
   expect(row("Allies").querySelector(".seal")).toBeNull();
   await click(button("House Ash archived"));
   expect(sent("get_entry").at(-1)).toMatchObject({ id: "ash" });
@@ -200,7 +200,7 @@ test("an_archived_choice_can_be_seen_and_taken_away", async () => {
   await click(button("Edit"));
   expect(screen.getByLabelText<HTMLSelectElement>("Home").selectedOptions[0].textContent).toBe("House Ash (archived)");
   await click(button("Remove House Ash (archived)"));
-  await click(button("Remove An entry that no longer exists"));
+  await click(button("Remove An entry that is archived, deleted or not part of this timeline"));
   await settle(600);
   expect(JSON.parse(war.attributes).allies ?? []).toEqual([]);
 });
@@ -243,4 +243,85 @@ test("a_heading_is_added_named_and_moved_in_the_type", async () => {
   expect([...preview.querySelectorAll(".fact-group")].map((g) => [g.querySelector("h3")?.textContent ?? "", ...rows(g)])).toEqual([["", "Cause", "Dead"], ["The war", "Place"], ["Losses", "Wounded"]]);
   await click(button("Review and apply"));
   expect(sent("preview_type_change")[0].fields.map((f: FieldDef) => f.group ?? "")).toEqual(["", "Losses"]);
+});
+
+const editing = async () => (await open(), await click(button("Edit")));
+const lines = () => within(box()).getByRole<HTMLElement>("textbox", { name: "Result" });
+const typeAtEnd = (text: string) => act(() => void (lines() as unknown as { editor: Editor }).editor.chain().focus("end").insertContent(text).run());
+const result = () => JSON.parse(sent("update_entry").at(-1).patch.attributes).result;
+
+test("single_line_breaks_are_shown_and_kept", async () => {
+  war.attributes = JSON.stringify({ result: "Born in Vail.\nKing from 1014.\nDied at sea." });
+  await editing();
+  expect(lines().querySelectorAll("p br").length).toBe(2);
+  typeAtEnd("!");
+  await settle(700);
+  expect(result()).toBe("Born in Vail.\nKing from 1014.\nDied at sea.!");
+});
+
+test("what_formatting_cannot_hold_stays_plain_text", async () => {
+  war.attributes = JSON.stringify({ result: "Father: <unknown>, see notes\nRank: <none>" });
+  await open();
+  const row = () => within(box()).getByText("Result").closest("div")!.querySelector("dd")!;
+  expect(row().textContent).toBe("Father: <unknown>, see notes\nRank: <none>");
+  await click(button("Edit"));
+  expect(lines().tagName).toBe("TEXTAREA");
+  fireEvent.change(lines(), { target: { value: "Father: <unknown>" } });
+  await settle(700);
+  expect(result()).toBe("Father: <unknown>");
+});
+
+test("a_pasted_picture_does_not_get_into_a_field", async () => {
+  war.attributes = JSON.stringify({ result: "One" });
+  await editing();
+  typeAtEnd(`<p>Two</p><figure data-asset="${"a".repeat(64)}" data-alt="x"></figure>`);
+  await settle(700);
+  expect(result()).toContain("Two");
+  expect(result()).not.toContain("swu://asset");
+});
+
+test("a_group_with_a_problem_is_not_folded", async () => {
+  type.fields = Array.from({ length: 60 }, (_, i) => field(`x${i}`, i < 20 ? "One" : i < 40 ? "Two" : "Three"));
+  war.attributes = JSON.stringify(Object.fromEntries(type.fields.map((f) => [f.key, "a"])));
+  await editing();
+  const base = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: object) => (cmd === "update_entry" ? { ...(await base(cmd, args)), problems: [{ key: "x45", message: "Too short" }] } : base(cmd, args)));
+  fireEvent.change(screen.getByLabelText("X45"), { target: { value: "b" } });
+  await settle(700);
+  await click(button("Done"));
+  expect(button(/^Two/).getAttribute("aria-expanded")).toBe("false");
+  expect(button(/^Three/).getAttribute("aria-expanded")).toBe("true");
+  expect(box().textContent).toContain("Too short");
+});
+
+test("a_new_name_reaches_links_in_a_field_that_is_being_typed_in", async () => {
+  const self = `[The Two Fords](${entityHref("war")})`;
+  war.attributes = JSON.stringify({ result: self });
+  war.box_caption = self;
+  await editing();
+  const base = invoke.getMockImplementation()!;
+  let answer = () => {};
+  invoke.mockImplementation((cmd: string, args: { patch?: { name?: string } }) => (cmd === "update_entry" && args.patch?.name ? new Promise((r) => (answer = () => r(base(cmd, args)))) : base(cmd, args)));
+  const name = screen.getByRole("textbox", { name: "Name" });
+  fireEvent.change(name, { target: { value: 'The "Two" Wars' } });
+  fireEvent.blur(name);
+  await settle();
+  typeAtEnd(" more");
+  answer();
+  await settle(700);
+  expect(result()).toBe(`[The "Two" Wars](${entityHref("war")}) more`);
+  expect(lines().textContent).toBe('The "Two" Wars more');
+});
+
+test("an_inherited_heading_has_a_menu_too", async () => {
+  const onEditType = vi.fn();
+  const menu = { current: null as ((id: string) => { label: string; run: () => void }[][]) | null };
+  render(<TypeEditor typeId="war" timeline="canon" types={[]} onChanged={() => {}} onDeleted={() => {}} menu={menu as never} onEditType={onEditType} />);
+  await settle();
+  const at = within(screen.getByRole("list", { name: "Fields" })).getAllByText("The war")[0].closest("li")!;
+  expect(at.dataset.name).toBe("The war");
+  const items = menu.current!(at.dataset.picture!.replace("field:", "")).flat();
+  expect(items.map((i) => i.label)).toEqual(["Edit it in Conflict", "Add field", "Add a calculated field", "Add heading"]);
+  items[0].run();
+  expect(onEditType).toHaveBeenCalledWith("conflict", "Conflict", "f-place");
 });

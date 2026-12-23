@@ -54,7 +54,8 @@ function OwnPicture({ id, name, sha, kept, files }: { id: string; name: string; 
   return <Plate sha={sha} name={name} caption="" ratio={shapeOf(ratio ?? 16 / 9)} seed={id} set={set} files={files} mark={files ? { "data-picture": `entry:${id}`, "data-name": name } : {}} />;
 }
 
-export type Group = { name: string; rows: ReactNode[] };
+/** `problem`: one of its rows has something to put right. */
+export type Group = { name: string; rows: ReactNode[]; problem?: boolean };
 type Props = {
   entry: { id: string; name: string; type_name: string };
   list: Attachment[];
@@ -128,7 +129,7 @@ export default function FactBox({ entry, list, files, groups, caption, head, all
           <div className="fact-groups">
             {groups.map((g, i) => {
               const folds = many && i > 0;
-              const isOpen = !folds || !!open[g.name];
+              const isOpen = !folds || (open[g.name] ?? !!g.problem);
               return (
                 <div key={g.name} className="fact-group" {...(g.name ? { role: "group", "aria-label": g.name, "data-part": "" } : {})}>
                   {g.name && (

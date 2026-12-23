@@ -145,10 +145,8 @@ const PlainTables = Extension.create({
   },
 });
 
-export const extensions = [
-  Article,
-  Picture,
-  StarterKit.configure({ document: false, link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
+const kit = { link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false } as const;
+const words = [
   BulletList.extend(listStyle("-")),
   OrderedList.extend(listStyle(".")),
   TaskList.extend(listStyle("-")),
@@ -157,6 +155,12 @@ export const extensions = [
   // Code may sit inside other marks, innermost, as in Markdown.
   Code.extend({ excludes: "", priority: 1 }),
   Link,
+];
+export const extensions = [
+  Article,
+  Picture,
+  StarterKit.configure({ ...kit, document: false }),
+  ...words,
   RawBlock,
   // A Markdown table cell is one line of text.
   Table,
@@ -165,6 +169,9 @@ export const extensions = [
   TableCell.extend({ content: "paragraph" }),
   TableHeader.extend({ content: "paragraph" }),
 ];
+
+/** For several lines in a field: words and lists only. Its converter refuses a text with anything else. */
+export const smallExtensions = [StarterKit.configure({ ...kit, heading: false, codeBlock: false, blockquote: false, horizontalRule: false }), ...words];
 
 type Token = ReturnType<InstanceType<typeof MarkdownIt>["parse"]>[number];
 
@@ -233,8 +240,8 @@ const isTight = (tokens: Token[], i: number) => {
 };
 const align = (t: Token) => ({ align: /text-align:\s*(\w+)/.exec(String(t.attrGet("style") ?? ""))?.[1] ?? null });
 
-function parserFor(schema: Schema) {
-  const parser = new MarkdownParser(schema, md, {
+function parserFor(schema: Schema, small: boolean) {
+  const all: ConstructorParameters<typeof MarkdownParser>[2] = {
     blockquote: { block: "blockquote" },
     paragraph: { block: "paragraph" },
     heading: { block: "heading", getAttrs: (t) => ({ level: +t.tag.slice(1) }) },
@@ -259,7 +266,11 @@ function parserFor(schema: Schema) {
     s: { mark: "strike" },
     link: { mark: "link", getAttrs: (t) => ({ href: t.attrGet("href"), title: t.attrGet("title") || null }) },
     code_inline: { mark: "code", noCloseToken: true },
-  });
+    ...(small && { softbreak: { node: "hardBreak" } }),
+  };
+  const known = ({ block, node }: (typeof all)[string]) => [block, node].every((name) => !name || schema.nodes[name]);
+  const parser = new MarkdownParser(schema, md, Object.fromEntries(Object.entries(all).filter(([, spec]) => known(spec))));
+  if (small) return parser;
   // Cells hold a paragraph in the editor but bare text in Markdown.
   const handlers = (parser as unknown as { tokenHandlers: Record<string, (s: never, ...a: never[]) => void> }).tokenHandlers;
   for (const cell of ["th", "td"]) {
@@ -287,17 +298,19 @@ const reference = (c: string) => `&#x${c.codePointAt(0)!.toString(16)};`;
 /**
  * Fallbacks for when the plain form doesn't read back the same. `strict` escapes all punctuation. `apart` keeps
  * emphasis working against letters and punctuation, where Markdown would otherwise show the asterisks: the
- * letter outside a marker becomes a character reference, and italics use underscores.
+ * letter outside a marker becomes a character reference, and italics use underscores. `lines`: a line break is written as
+ * just that. `bare` escapes nothing.
  */
-function serializerFor(strict: boolean, apart: boolean) {
+function serializerFor(strict: boolean, apart: boolean, lines = false, bare = false) {
   const inline = (parent: Node) => parent.type.name === "heading" || parent.type.spec.tableRole;
   const cell = (node: Node): string =>
     serializer.serialize(node).trim().replace(/\\\n/g, " ").replace(/\|/g, "\\|");
   const serializer: MarkdownSerializer = new MarkdownSerializer(
     {
       text(state, node, parent, index) {
-        const text = index === 0 ? node.text!.replace(/^[ \t]+/, "") : node.text!;
-        let out = strict ? text.replace(/[!-/:-@[-`{}~]/g, "\\$&") : state.esc(text, index === 0 && !inline(parent));
+        const starts = index === 0 || (lines && parent.child(index - 1).type.name === "hardBreak");
+        const text = starts ? node.text!.replace(/^[ \t]+/, "") : node.text!;
+        let out = bare ? text : strict ? text.replace(/[!-/:-@[-`{}~]/g, "\\$&") : state.esc(text, starts && !inline(parent));
         if (apart) {
           const marks = (n: Node | null) => (n?.marks ?? []).map((m) => m.type.name).filter((m) => EMPHASIS.includes(m));
           const [here, before, after] = [marks(node), marks(parent.maybeChild(index - 1)), marks(parent.maybeChild(index + 1))];
@@ -317,6 +330,8 @@ function serializerFor(strict: boolean, apart: boolean) {
         state.closeBlock(node);
       },
       hardBreak(state, node, parent, index) {
+        const word = (i: number) => !!parent.maybeChild(i)?.text?.trim();
+        if (lines && word(index - 1) && word(index + 1)) return state.write("\n");
         for (let i = index + 1; i < parent.childCount; i++)
           if (parent.child(i).isText && parent.child(i).text!.trim()) return state.write(inline(parent) ? " " : "\\\n");
       },
@@ -403,7 +418,9 @@ function ticks(node: Node, side: "" | "close") {
   return side ? pad + "`".repeat(n) : "`".repeat(n) + pad;
 }
 /** From the most readable to the most defensive. */
-const forms = [serializerFor(false, false), serializerFor(false, true), serializerFor(true, false), serializerFor(true, true)];
+const formsFor = (lines: boolean) => [serializerFor(false, false, lines), serializerFor(false, true, lines), serializerFor(true, false, lines), serializerFor(true, true, lines)];
+const forms = formsFor(false);
+const smallForms = [serializerFor(false, false, true, true), ...formsFor(true)];
 
 /** A body as read: its blocks as a document, the exact source of each, and the whitespace around them. */
 export type Loaded = {
@@ -452,8 +469,23 @@ function widened(src: string): string {
   return [`|${bare(lines[0])}|${"  |".repeat(extra)}`, `|${bare(lines[1])}|${" --- |".repeat(extra)}`, ...lines.slice(2)].join("\n");
 }
 
+/** Whether a numbered list has other numbers than it would be shown with. */
+function skips(tokens: Token[]): boolean {
+  const next: number[] = [];
+  return tokens.some((t) => {
+    if (t.type === "ordered_list_open") next.push(+(t.attrGet("start") ?? 1));
+    if (t.type === "ordered_list_close") next.pop();
+    return t.type === "list_item_open" && !!t.info && +t.info !== next[next.length - 1]++;
+  });
+}
+
 export function converter(schema: Schema) {
-  const parser = parserFor(schema);
+  const small = !schema.nodes.rawBlock;
+  const parser = parserFor(schema, small);
+  const raw = (text: string) => {
+    if (small) throw new Error("only plain text holds this");
+    return schema.nodes.rawBlock.create({ text });
+  };
   const parse = (text: string, references: object) => parser.parse(text, { references: { ...references } });
   const same = (text: string, references: object, doc: Node) => {
     try {
@@ -468,7 +500,7 @@ export function converter(schema: Schema) {
     const doc = schema.topNodeType.create(null, block);
     if (block.type.name === "rawBlock") return block.attrs.text;
     const written: string[] = [];
-    for (const form of forms) {
+    for (const form of small ? smallForms : forms) {
       const out = form.serialize(doc);
       // Footnote marks are plain text to the editor, but other Markdown tools read them.
       const notes = out.replace(/\\\[\^([^\]\\\s]+)\\\]/g, "[^$1]");
@@ -516,7 +548,7 @@ export function converter(schema: Schema) {
     } catch {
       // A construct the editor has no equivalent for.
     }
-    return schema.nodes.rawBlock.create({ text: src });
+    return raw(src);
   };
 
   const load = (text: string): Loaded => {
@@ -525,7 +557,7 @@ export function converter(schema: Schema) {
     const src: string[] = [];
     const gaps = [""];
     const blocks: Node[] = [];
-    const add = (from: number, to: number, raw: boolean) => {
+    const add = (from: number, to: number, asIs: boolean) => {
       while (from < to && !lines[from].trim()) gaps[gaps.length - 1] += lines[from++];
       let end = to;
       while (end > from && !lines[end - 1].trim()) end--;
@@ -533,13 +565,14 @@ export function converter(schema: Schema) {
         const whole = lines.slice(from, end).join("");
         const block = whole.replace(/[\r\n]+$/, "");
         src.push(block);
-        blocks.push(raw ? schema.nodes.rawBlock.create({ text: block }) : read(block, env.references ?? {}));
+        blocks.push(asIs ? raw(block) : read(block, env.references ?? {}));
         gaps.push(whole.slice(block.length));
       }
       gaps[gaps.length - 1] += lines.slice(end, to).join("");
     };
     let line = 0;
     const tokens = md.parse(text, env);
+    if (small && skips(tokens)) raw(text);
     // `[^1]: Word` also has the shape of a link definition; it is a footnote.
     for (const label of Object.keys(env.references ?? {})) if (label.startsWith("^")) delete env.references![label];
     for (const t of tokens) {
