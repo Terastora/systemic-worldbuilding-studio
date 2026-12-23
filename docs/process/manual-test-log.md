@@ -703,3 +703,12 @@ A release build of `ab22608` with its own identifier and a scratch universe of s
 | 7 | Edit the type, "Add heading", type a name | Pass: it says that a heading needs a field under it |
 
 Found and fixed: the button on a picture said "In the fact box" also when it was not. Not run by hand: export and import, adjusting a picture in the box, renaming a linked entry, a heading kept in a type and shown on an entry, the light theme, Linux, a screen reader.
+
+After the review, a release build of `9fad1fc` and a universe of schema version 11 whose "Rich text" fields held line breaks, a link typed by hand, `5 * 3` and `<unknown>`; what was stored was read from the database and its change log:
+
+| # | Step | Result |
+|---|---|---|
+| 8 | Open it, read the entry | Pass: a backup was made; the breaks and the link show, `<unknown>` stands as typed |
+| 9 | Edit, go through the fields, leave them | Pass: nothing was written |
+| 10 | Add "!" at the end of each | Pass: only the "!" was added |
+| 11 | Rename the linked entry, never saved since the upgrade | Pass: its name in the field followed |
