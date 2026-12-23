@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
-const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [] };
+const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
 const reign: RelationshipType = {
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "ruled", inverse_past: "ruled by", by_field: null },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: 1, max_targets: null,

@@ -334,7 +334,7 @@ export function PageMenu({
         )}
       </p>
       {adjusting && !gone && (adjusting.cards
-        ? <AdjustCards {...adjusted(adjusting)} map={{ seed: adjusting.owner.replace(/^\w+:/, ""), zoom: 85 }} shape={adjusting.cards} rounds={adjusting.owner.startsWith("entry:")} />
+        ? <AdjustCards {...adjusted(adjusting)} map={{ seed: adjusting.owner.replace(/^\w+:/, ""), zoom: 85 }} shape={adjusting.cards} places={adjusting.owner.startsWith("entry:") ? ["card", "round", "box"] : ["card"]} />
         : <AdjustTop {...adjusted(adjusting)} map={shown!} />)}
       {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
       {menu && within(

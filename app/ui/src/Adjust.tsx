@@ -1,10 +1,11 @@
 import { Maximize, Minus, Plus, RotateCcw } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type Framing, pictureData } from "./api";
+import { assetData, type Framing, pictureData } from "./api";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { blank, decoded, drawnMap, type Framed, framedAs, type How, LARGEST, melt, MOST_ENLARGED, moved, place, resized, smallest, watchPixels } from "./drawing";
-import { framedIn } from "./pictures";
+import { type Frame, framedIn } from "./pictures";
+import { shapeOf } from "./FactBox";
 import { T } from "./texts";
 import { useTheme } from "./theme";
 
@@ -13,14 +14,14 @@ type Map = { seed: string; zoom: number; /** What a panel covers at the right, i
 type Pixels = { w: number; h: number; ratio: number };
 type Move = (change: (now: Framed, image: ImageBitmap, w: number, h: number, ratio: number) => Framed) => void;
 
-/** The owner's picture, decoded once for the whole time it is being placed. */
-function useImage(owner: string): ImageBitmap | "bad" | null {
+/** The picture of an owner, or the stored one `sha`, decoded once for the whole time it is being placed. */
+function useImage(owner: string | undefined, sha?: string): ImageBitmap | "bad" | null {
   const [image, setImage] = useState<ImageBitmap | "bad" | null>(null);
   useEffect(() => {
     let live = true;
     let mine: ImageBitmap | undefined;
     decoded(
-      () => pictureData(owner),
+      () => (sha ? assetData(sha) : pictureData(owner!)),
       () => live,
       async (read) => {
         // The queue closes the one it made; this one stays.
@@ -34,7 +35,7 @@ function useImage(owner: string): ImageBitmap | "bad" | null {
       live = false;
       mine?.close();
     };
-  }, [owner]);
+  }, [owner, sha]);
   return image;
 }
 
@@ -282,21 +283,27 @@ export function AdjustTop({ owner, framing, map, name, saving, problem, onCancel
 
 /** The largest round, on a chart of ties. */
 const ROUND = 60;
-const WHERE = ["all", "card", "round"] as const;
+type Where = "all" | Exclude<Frame, "header">;
+/** How wide the fact box is in the panel, for the shape of an entry's own picture there. */
+const BOX = 270;
 
-/** The picture on cards and in rounds, placed in a window beside the real sizes. `shape`: a card's width and height on this screen. */
-export function AdjustCards({ owner, framing, map, name, saving, problem, onCancel, onSave, shape, rounds }: Adjusted & { shape: [number, number]; rounds: boolean }) {
+/** The picture on cards, in rounds and in the fact box, placed in a window beside the real sizes. `shape`: the width and height of the first of its `places` on this screen; with several, all of them can be moved together. */
+export function AdjustCards({ owner, sha, title, framing, map, name, saving, problem, onCancel, onSave, shape, places }: Omit<Adjusted, "owner"> & { owner?: string; sha?: string; title?: string; shape: [number, number]; places: Exclude<Where, "all">[] }) {
   const [draft, setDraft] = useState(framing);
-  const [where, setWhere] = useState<(typeof WHERE)[number]>(rounds ? "all" : "card");
+  const [where, setWhere] = useState<Where>(places.length > 1 ? "all" : places[0]);
   const [px, setPx] = useState<Pixels | null>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const image = useImage(owner);
-  const frame = where === "round" ? "round" : "card";
+  const image = useImage(owner, sha);
+  const frame = where === "all" ? places[0] : where;
+  const sizeOf = (w: Where): [number, number] => {
+    if (w === "round") return [ROUND, ROUND];
+    return w === "box" && places[0] !== "box" ? [BOX, BOX / shapeOf(image && image !== "bad" ? image.width / image.height : 1)] : shape;
+  };
   // While both move together, a place with a position of its own must not hide what is being moved.
   const ratio = window.devicePixelRatio || 1;
-  const [across, down] = frame === "round" ? [1, 1] : shape;
+  const [across, down] = sizeOf(frame);
   // Unplaced it stands here as it does in the real place, whose size decides how far a small one is enlarged.
-  const real = frame === "round" ? ROUND : shape[0];
+  const real = across;
   const base = image && image !== "bad" ? framedAs(frame, image, real * ratio, (real * ratio * down) / across) : undefined;
   const framed = (where === "all" ? draft.all : framedIn(draft, frame)) ?? base;
   const move: Move = (change) =>
@@ -321,8 +328,8 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
         else if (!keyed(e, move)) keepFocus(e);
       }}
     >
-      <div className="dialog adjust-cards" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.adjust.cardsOf(name)}>
-        <h2>{T.adjust.cardsOf(name)}</h2>
+      <div className="dialog adjust-cards" tabIndex={-1} role="dialog" aria-modal="true" aria-label={title ?? T.adjust.cardsOf(name)}>
+        <h2>{title ?? T.adjust.cardsOf(name)}</h2>
         <div className="adjust-both">
           <div className="adjust-large">
             <div
@@ -337,10 +344,10 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
               <Live key={frame} image={image} how={frame} framed={framed} map={map} onSize={setPx} />
             </div>
           </div>
-          {rounds && (
+          {places.length > 1 && (
             <fieldset className="adjust-where">
               <legend>{T.adjust.where}</legend>
-              {WHERE.map((w) => (
+              {(["all", ...places] as Where[]).map((w) => (
                 <label key={w}>
                   <input type="radio" name="adjust-where" checked={where === w} onChange={() => setWhere(w)} />
                   <span>
@@ -348,7 +355,7 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
                     {w !== "all" && draft[w] && <small>{T.adjust.own}</small>}
                   </span>
                   {w !== "all" && (
-                    <span className={w === "round" ? "seal" : "adjust-real"} style={w === "card" ? { width: shape[0], aspectRatio: `${shape[0]} / ${shape[1]}` } : undefined}>
+                    <span className={w === "round" ? "seal" : "adjust-real"} style={w === "round" ? undefined : { width: Math.min(sizeOf(w)[0], shape[0]), aspectRatio: sizeOf(w).join(" / ") }}>
                       <Live image={image} how={w} framed={framedIn(draft, w)} map={map} />
                     </span>
                   )}

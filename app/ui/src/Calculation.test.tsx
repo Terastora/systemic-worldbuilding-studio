@@ -36,7 +36,7 @@ beforeEach(() => {
     return {
       get_type: { id: "person", key: "person", name: "Person", parent_type_id: null, schema_version: 1, fields, inherited: [{ from_type_id: "being", from_type_name: "Being", field: f("span", { kind: "calculated" }) }], entry_count: 2, child_count: 0 },
       list_entries: [{ id: "aldric", name: "Aldric I", summary: "" }],
-      get_entry: { id: args?.id, name: args?.id === "joren" ? "Joren" : "Aldric I", attributes: '{"sons":3}', calculated: [] },
+      get_entry: { id: args?.id, name: args?.id === "joren" ? "Joren" : "Aldric I", type_name: "Person", attributes: '{"sons":3}', calculated: [], links: [], archived_links: [], box_caption: "", attachments: [] },
       preview_type_change: [],
     }[cmd];
   });
@@ -55,7 +55,7 @@ const pick = (label: string, text: string) => {
   const select = screen.getByLabelText(label) as HTMLSelectElement;
   fireEvent.change(select, { target: { value: [...select.options].find((x) => x.text === text)!.value } });
 };
-const now = (kept: { fields?: FieldDef[] }) => kept.fields?.find((x) => x.id === "f-age")?.calculation;
+const now = (kept: { fields?: unknown[] }) => (kept.fields as FieldDef[] | undefined)?.find((x) => x.id === "f-age")?.calculation;
 const names = (label: string) => [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((x) => x.text);
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -163,7 +163,7 @@ test("a_new_calculated_field_starts_with_a_sentence", async () => {
   const kept = await show();
   const kind = () => screen.getByLabelText("Field type") as HTMLSelectElement;
   act(() => menu.current!("f-age")[2][1].run());
-  await waitFor(() => expect(kept.fields?.at(-1)?.calculation?.expression).toBe("years(entry._from, entry._to)"));
+  await waitFor(() => expect((kept.fields?.at(-1) as FieldDef | undefined)?.calculation?.expression).toBe("years(entry._from, entry._to)"));
   expect(screen.getByLabelText("From which date")).toBeTruthy();
   expect(kind().value).toBe("calculated");
   // Any field can become one, or stop being one.
@@ -227,7 +227,7 @@ test("review_waits_for_the_new_key", async () => {
 test("a_new_fields_key_stays_once_a_calculation_uses_it", async () => {
   const kept = await show();
   press(/^Reckon with numbers/);
-  fields = kept.fields!;
+  fields = kept.fields as FieldDef[];
   press("Add field");
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Sons-in-law" } });
   const key = () => screen.getByLabelText<HTMLInputElement>("Key").value;
@@ -271,7 +271,7 @@ test("a_right_click_on_a_field_offers_everything", async () => {
   expect(labels("f-age")).toEqual([
     ["Edit this field", "Move up", "Move down", "Remove field"],
     ["Choose a calculation", "Write it yourself", "Copy the calculation"],
-    ["Add field", "Add a calculated field"],
+    ["Add field", "Add a calculated field", "Add heading"],
     ["Review and apply", "Discard changes"],
   ]);
   expect(labels("f-sons")[1]).toEqual([]);
@@ -279,7 +279,7 @@ test("a_right_click_on_a_field_offers_everything", async () => {
   act(() => menu.current!("f-age")[1][1].run());
   expect(screen.getByLabelText("The calculation")).toBeTruthy();
   act(() => menu.current!("f-age")[0][1].run());
-  expect(kept.fields!.map((x) => x.key)).toEqual(["age", "sons"]);
+  expect((kept.fields as FieldDef[]).map((x) => x.key)).toEqual(["age", "sons"]);
   act(() => menu.current!("f-age")[0][3].run());
-  expect(kept.fields!.map((x) => x.key)).toEqual(["sons"]);
+  expect((kept.fields as FieldDef[]).map((x) => x.key)).toEqual(["sons"]);
 });

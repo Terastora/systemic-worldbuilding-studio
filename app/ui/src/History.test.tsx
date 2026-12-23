@@ -8,14 +8,14 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
-const now = { id: "i", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", own_version: true, aliases: ["Owl"], tags: [], attachments: [], calculated: [] } as unknown as Entry;
-const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false, worked_out_now: ["Nickname"] };
+const now = { id: "i", box_caption: "", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", own_version: true, aliases: ["Owl"], tags: [], attachments: [], calculated: [] } as unknown as Entry;
+const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', box_caption: "", aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false, worked_out_now: ["Nickname"] };
 const save = (seq: number, minute: number, ...changes: string[]): Revision => ({ seq, changed_at: new Date(2026, 0, 5, 12, minute).toISOString(), changes });
 const editor = (status = "saved") =>
   ({
     status,
-    fields: [{ key: "house", label: "House", options: [] }, { key: "alive", label: "Alive", options: [] }],
-    targets: { house: [{ id: "h1", name: "Varn" }, { id: "h2", name: "Holt" }] },
+    fields: [{ key: "house", label: "House", kind: "reference", options: [] }, { key: "alive", label: "Alive", options: [] }],
+    linked: (id: string) => ({ h1: { id, name: "Varn" }, h2: { id, name: "Holt", archived: true } })[id],
   }) as unknown as Editor;
 const onClose = vi.fn(), onRestored = vi.fn();
 const settle = () => act(async () => {});
@@ -71,7 +71,7 @@ test("the_version_before_this_sitting_is_shown_with_what_restoring_changes", asy
 
 test("date_fields_and_missing_names_read_as_words", async () => {
   const date = (n: number) => ({ entered: `year ${n}`, ticks: n * 365 });
-  const ed = { ...editor(), fields: [{ key: "born", label: "Born", options: [] }, { key: "house", label: "House", options: [] }], targets: { house: [{ id: "h1", name: "" }] } } as unknown as Editor;
+  const ed = { ...editor(), fields: [{ key: "born", label: "Born", options: [] }, { key: "house", label: "House", kind: "reference", options: [] }], linked: () => ({ id: "h1", name: "" }) } as unknown as Editor;
   const is = { ...now, name: "", attributes: JSON.stringify({ born: { from: date(3), to: date(4) }, house: "h1" }) };
   const was = { ...then, tags: [], dates_meta: "{}", attributes: '{"born":"year 2"}' };
   invoke.mockImplementation(async (c: string) => (c === "entry_history" ? saves : was));

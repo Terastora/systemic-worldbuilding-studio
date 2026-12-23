@@ -46,11 +46,10 @@ beforeEach(() => {
     const answers: Record<string, unknown> = {
       get_type: info,
       with_new_key: args?.fields,
-      list_link_targets: [{ id: "varn", name: "House Varn" }, { id: "fen", name: "" }],
       preview_type_change: [{ description: "Add field 'Rank' (rank)", entries_affected: 0 }],
       apply_type_change: { ...info, schema_version: 5 },
       list_entries: [{ id: "ilse", name: "Ilse", summary: "" }],
-      get_entry: { id: "e1", name: "Edda", calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "" }], attributes: '{"title": "Queen", "house": "varn", "allies": ["fen", "varn", "lost"], "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
+      get_entry: { id: "e1", name: "Edda", type_name: "Characters", box_caption: "", attachments: [], links: [{ id: "varn", name: "House Varn" }, { id: "fen", name: "" }], archived_links: [{ id: "old", name: "Old Ash" }], calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "" }], attributes: '{"title": "Queen", "house": "varn", "allies": ["fen", "varn", "old", "lost"], "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
     };
     return Promise.resolve(answers[cmd]);
   });
@@ -240,7 +239,7 @@ test("a_refused_review_is_brought_into_view_and_focused", async () => {
   (screen.getByRole("button", { name: "Review and apply" }) as HTMLElement).focus();
   fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
   await screen.findByRole("alert");
-  expect(scroll.mock.contexts).toContain(screen.getByRole("alert"));
+  await vi.waitFor(() => expect(scroll.mock.contexts).toContain(screen.getByRole("alert")));
   expect(document.activeElement).toBe(screen.getByLabelText("Label"));
 });
 
@@ -248,7 +247,8 @@ test("the_preview_names_linked_entries", async () => {
   info = { ...info, fields: [...info.fields, f("allies", { kind: "reference_list" }), f("rival", { kind: "reference" })] };
   render(<TypeEditor {...props} />);
   const preview = await screen.findByRole("complementary", { name: "Preview" });
-  await within(preview).findByText("House Varn");
-  expect(within(preview).getByText("(no name), House Varn, an entry that is archived or no longer exists")).toBeTruthy();
+  await within(preview).findAllByText("House Varn");
+  const allies = within(preview).getByText("Allies").parentElement!.querySelector("dd")!;
+  expect([...allies.children].map((l) => l.textContent)).toEqual(["(no name)", "House Varn", "Old Ash archived", "An entry that no longer exists"]);
   expect(within(preview).getByText("Rival").parentElement!.textContent).toBe("Rival—");
 });
