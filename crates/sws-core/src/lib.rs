@@ -55,6 +55,7 @@ pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
 pub use pictures::{Framed, Framing, Picture};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
+pub use relationships::chronology::{Moment, MomentEnd};
 pub use relationships::graph::{Graph, GraphEdge, GraphNode, GraphQuery};
 pub use relationships::presets::GraphPreset;
 pub use relationships::{

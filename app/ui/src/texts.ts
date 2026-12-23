@@ -744,6 +744,19 @@ export const T = {
     archiveNamed: (entry: string) => `Archive ${entry}`,
   },
   /** Sides of a war, a trial or a match in the fact box. */
+  /** What happened to an entry in its world (the button History is its saved versions). */
+  chronology: {
+    heading: "Chronology",
+    begins: "begins",
+    ends: "ends",
+    oneDay: "begins and ends on this day",
+    own: "from this entry's dates",
+    side: (name: string) => `on the side “${name}”`,
+    unread: "This date can't be read, so it stands last.",
+    backwards: "The start is after the end.",
+    all: (n: number) => `Show all ${n}`,
+    edit: "Edit this date",
+  },
   sides: {
     sides: "Sides",
     nth: (n: number) => `Side ${n}`,

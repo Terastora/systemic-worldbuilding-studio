@@ -65,6 +65,27 @@ struct Side {
     text: BTreeMap<String, String>,
 }
 
+impl Side {
+    fn called(&self, i: usize) -> String {
+        match self.name.trim() {
+            "" => format!("Side {}", i + 1),
+            name => name.into(),
+        }
+    }
+}
+
+/// The name of the side a relationship stands on in an entry with these fields and values.
+pub(crate) fn side_of(
+    id: &str,
+    fields: &[FieldDef],
+    values: &Map<String, Value>,
+) -> Option<String> {
+    let f = fields.iter().find(|f| f.kind == FieldKind::Sides)?;
+    let sides = Vec::<Side>::deserialize(values.get(&f.key)?).ok()?;
+    let at = (sides.iter()).position(|s| s.of.iter().any(|o| o == id))?;
+    Some(sides[at].called(at))
+}
+
 /// What is wrong with the value of a field with sides.
 pub(crate) fn problem(label: &str, value: &Value) -> Option<String> {
     let Ok(sides) = Vec::<Side>::deserialize(value) else {
@@ -112,11 +133,9 @@ pub(crate) fn in_words(
     };
     let mut out = vec![];
     for (i, side) in sides.iter().enumerate() {
-        let name = match side.name.trim() {
-            "" => format!("Side {}", i + 1),
-            name => name.into(),
-        };
-        out.push(json!({name: column(&|id| side.of.iter().any(|o| o == id), &side.text)}));
+        out.push(
+            json!({side.called(i): column(&|id| side.of.iter().any(|o| o == id), &side.text)}),
+        );
     }
     let left = column(&|_| true, &BTreeMap::new());
     if !left.is_empty() {

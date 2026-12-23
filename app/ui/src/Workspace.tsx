@@ -35,6 +35,7 @@ import {
 } from "./api";
 import Attachments, { FILE, type FileActions, useTaking } from "./Attachments";
 import Backups from "./Backups";
+import Chronology, { MOMENT } from "./Chronology";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
 import { type ContentsActions, LINE } from "./Contents";
 import Crumbs from "./Crumbs";
@@ -862,6 +863,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
 
   /** What can be done with a result on the entry's page. */
+  /** Goes to the box of a date, by its id. */
+  const editDate = (box: string) => {
+    flushSync(() => ed.setEditing(true));
+    document.getElementById(box)?.focus();
+  };
   const ofResult = (key: string): MenuItem[] => {
     const how = document.querySelector<HTMLElement>(`[data-how="${key}"]`);
     const shown = ed.draft?.calculated.find((c) => c.key === key)?.shown;
@@ -881,6 +887,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
     if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(MOMENT) && entry) return [entry.archived ? [] : [{ label: T.chronology.edit, icon: <Pencil size={15} aria-hidden="true" />, run: () => editDate(at.owner.slice(MOMENT.length)) }], ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(SIDE) && entry) return [entry.archived ? [] : (sidesMenu.current?.side(Number(at.owner.slice(SIDE.length))) ?? []), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     if (at.owner === PLACED) return placing.current?.menu() ?? [];
@@ -1381,6 +1388,16 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   onRemoved={(words) => shownNow.current === `${timeline}|${entry.id}` && say(words, true)}
                   onError={setError}
                   onEmptied={toPage}
+                />
+              )}
+              {ed.draft && entryView === "facts" && (
+                <Chronology
+                  key={`chron|${timeline}|${ed.draft.id}`}
+                  ed={ed}
+                  revision={revision}
+                  canon={ties.canon}
+                  kinds={kinds}
+                  onOpen={open}
                 />
               )}
               {ed.draft && (

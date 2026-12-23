@@ -15,6 +15,7 @@ use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
 use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe, plain_count_ticks};
 
+pub(crate) mod chronology;
 pub(crate) mod graph;
 pub(crate) mod presets;
 
@@ -1269,13 +1270,20 @@ impl Universe {
         Ok(())
     }
 
-    /// An entry's relationships as they read from its page, those taken out of this timeline included.
-    pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
-        self.shown_entry(timeline, entry)?;
+    /// An entry's relationships in a timeline; one from an entry to itself comes up once.
+    fn shown_rows(&self, timeline: &str, entry: &str) -> Result<Vec<Row>, CoreError> {
         let of = named_params! {":tl": timeline, ":id": entry};
         let mut rows = self.rows(&resolved_from("source_id", "x.source_id = :id"), of)?;
         let filter = format!("x.target_id = :id{OTHERS}");
         rows.extend(self.rows(&resolved_from("target_id", &filter), of)?);
+        Ok(rows)
+    }
+
+    /// An entry's relationships as they read from its page, those taken out of this timeline included.
+    pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
+        self.shown_entry(timeline, entry)?;
+        let of = named_params! {":tl": timeline, ":id": entry};
+        let mut rows = self.shown_rows(timeline, entry)?;
         for row in self.rows(REMOVED_SQL, of)? {
             if self.is_inherited(timeline, &row.lineage)? {
                 rows.push(row);
