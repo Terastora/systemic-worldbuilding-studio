@@ -1,7 +1,8 @@
 import { Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import type { CanonStatus, Related, RelationshipPatch, RelationshipType } from "./api";
-import { FieldInput, parse } from "./EntryEditor";
+import DateBox, { type DatesOf } from "./DateBox";
+import { FieldInput, hasUnread, parse } from "./EntryEditor";
 import { named } from "./shown";
 import Strength from "./Strength";
 import { T } from "./texts";
@@ -13,7 +14,7 @@ type SentenceProps = {
   statuses: CanonStatus[];
   /** States already in use, offered again. */
   states: string[];
-  yearDays: number;
+  of: DatesOf;
   /** A save or an action on this line that was refused. */
   refusal?: string;
   onChange: (patch: RelationshipPatch) => void;
@@ -26,7 +27,7 @@ type SentenceProps = {
 };
 
 /** A relationship opened for editing: a sentence with blanks. */
-export function Sentence({ line: r, entryName, kind, statuses, states, yearDays, refusal, onChange, onLeave, onRemove, onClose, onInherit }: SentenceProps) {
+export function Sentence({ line: r, entryName, kind, statuses, states, of, refusal, onChange, onLeave, onRemove, onClose, onInherit }: SentenceProps) {
   const [more, setMore] = useState(true);
   /** Boxes that stay although they are empty again: one being cleared must not go away under the cursor. */
   const [asked, setAsked] = useState({ source: !!r.source, notes: !!r.notes });
@@ -41,10 +42,6 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
   const suggested = states.filter((s) => s !== r.status).slice(0, 6);
   const problems = (key: string) => r.problems.filter((p) => p.key === key).map((p) => p.message).join(" ");
   const problem = (key: string) => problems(key) && <span id={`rel-${key}-problem`} className="field-problem">{problems(key)}</span>;
-  const described = (...keys: string[]) => {
-    const ids = keys.filter(problems).map((k) => `rel-${k}-problem`);
-    return ids.length ? { "aria-invalid": true, "aria-describedby": ids.join(" ") } : {};
-  };
   const values = parse(r.metadata);
   const setValue = (key: string, v: unknown) => {
     const next = { ...values };
@@ -58,8 +55,16 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
     <>
       <span className="word">{words.toLowerCase()}</span>
       <span className="blank">
-        <input aria-label={words} data-first={key === "from" || undefined} {...described(key, "dates")} value={r[key]} onChange={(e) => onChange({ [key]: e.target.value })} />
-        {problem(key)}
+        <DateBox
+          of={of}
+          end={key}
+          value={r[key]}
+          onChange={(text) => onChange({ [key]: text })}
+          onAnew={() => onChange({ anew: [key] })}
+          onBoth={r[key === "from" ? "to" : "from"] ? undefined : (from, to) => onChange({ from, to })}
+          problem={problems("dates") ? "rel-dates-problem" : undefined}
+          input={{ "aria-label": words, "data-first": key === "from" || undefined }}
+        />
       </span>
     </>
   );
@@ -115,21 +120,25 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
             </select>
             <small id="rel-canon-means">{T.relationships.canonMeans[r.canon_status]}</small>
           </label>
-          {fields.map((f) => (
-            <div key={f.id} className="kind-field">
-              <label id={`${KIND_FIELD}${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `${KIND_FIELD}${f.key}`}>
-                {f.label}
-              </label>
-              <FieldInput
-                prefix="rel-field"
-                f={f}
-                value={values[f.key]}
-                bad={!!problems(`metadata.${f.key}`)}
-                ed={{ yearDays, targets: {}, setField: (k, v) => setValue(`${KIND_FIELD}${k}`, v) }}
-              />
-              {problems(`metadata.${f.key}`) && <span id={`${KIND_FIELD}${f.key}-problem`} className="field-problem">{problems(`metadata.${f.key}`)}</span>}
-            </div>
-          ))}
+          {fields.map((f) => {
+            const bad = f.kind === "date" && hasUnread(values[f.key]) ? "" : problems(`metadata.${f.key}`);
+            return (
+              <div key={f.id} className="kind-field">
+                <label id={`${KIND_FIELD}${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `${KIND_FIELD}${f.key}`}>
+                  {f.label}
+                </label>
+                <FieldInput
+                  prefix="rel-field"
+                  f={f}
+                  value={values[f.key]}
+                  bad={!!bad}
+                  of={of}
+                  ed={{ targets: {}, setField: (k, v) => setValue(`${KIND_FIELD}${k}`, v) }}
+                />
+                {bad && <span id={`${KIND_FIELD}${f.key}-problem`} className="field-problem">{bad}</span>}
+              </div>
+            );
+          })}
           <div className="wide later">
             {later("source", T.relationships.addSource, (
               <label>

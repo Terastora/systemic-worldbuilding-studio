@@ -165,6 +165,10 @@ pub struct RelationshipPatch {
     pub from: Option<String>,
     #[ts(optional)]
     pub to: Option<String>,
+    /// The ends whose words are to be read again although they stay the same; see `DateLook::anew`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub anew: Vec<String>,
     /// `null` clears it.
     #[serde(deserialize_with = "given")]
     #[ts(optional, type = "number | null")]
@@ -1186,6 +1190,17 @@ impl Universe {
         Ok(shown.into_iter().next())
     }
 
+    /// The kind's own values and the dates of a relationship as the timeline shows it; nothing if it doesn't.
+    pub(crate) fn relationship_dates(
+        &self,
+        timeline: &str,
+        id: &str,
+    ) -> Result<(Map<String, Value>, Map<String, Value>), CoreError> {
+        let row = self.shown_row(timeline, id)?;
+        let dates = row.map(|r| (object(&r.metadata), r.whole_dates()));
+        Ok(dates.unwrap_or_default())
+    }
+
     /// Whether the timelines above have it, so that this one must say if it doesn't.
     fn is_inherited(&self, timeline: &str, id: &str) -> Result<bool, CoreError> {
         let above = self.rows(ABOVE_SQL, [id, timeline])?;
@@ -1509,6 +1524,11 @@ impl Universe {
         for (end, text) in [("from", &patch.from), ("to", &patch.to)] {
             if let Some(text) = text.as_ref().filter(|t| *t != entered(&old, end)) {
                 new.insert(end.into(), json!({"entered": text}));
+            }
+            if let Some(Value::Object(of_end)) = new.get_mut(end)
+                && patch.anew.iter().any(|e| e == end)
+            {
+                of_end.insert("anew".into(), true.into());
             }
         }
         if new != old {

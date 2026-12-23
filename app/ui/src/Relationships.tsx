@@ -102,7 +102,7 @@ function scaleOf(lines: Related[]) {
 /** Under an entry's article: how it belongs together with others (#21). */
 export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onKind, onSay, onTies, actions }: Props) {
   const entry = ed.draft!;
-  const { editing, statuses, yearDays } = ed;
+  const { editing, statuses } = ed;
   const [lines, setLines] = useState<Related[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** The line that is open for editing. */
@@ -291,7 +291,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
             kind={kind}
             statuses={statuses}
             states={states}
-            yearDays={yearDays}
+            of={{ timeline, id: r.id, relationship: true, saves: ed.saves }}
             refusal={refused?.id === r.id ? refused.message : ed.refusal(r.id)}
             onChange={(patch) => change(r.id, patch)}
             onLeave={() => void ed.flush()}

@@ -10,6 +10,8 @@ import type { CoreErrorDto } from "./bindings/CoreErrorDto";
 import type { CanonStatus } from "./bindings/CanonStatus";
 import type { ChangeOp } from "./bindings/ChangeOp";
 import type { Checked } from "./bindings/Checked";
+import type { DateLook } from "./bindings/DateLook";
+import type { DatePlace } from "./bindings/DatePlace";
 import type { DeleteOutcome } from "./bindings/DeleteOutcome";
 import type { EntryPatch } from "./bindings/EntryPatch";
 import type { Explained } from "./bindings/Explained";
@@ -167,7 +169,8 @@ export const findEntries = (timeline: string, text: string, types: string[] = []
 /** Search (#11): every word must be found, and every filter given must hold. */
 export const search = (timeline: string, query: SearchQuery) => invoke<SearchResults>("search", { timeline, query });
 export const listTags = () => invoke<string[]>("list_tags");
-export const calendarYearDays = () => invoke<number>("calendar_year_days");
+/** How words typed as a date are understood; nothing is saved. */
+export const lookAtDate = (text: string, place: DatePlace) => invoke<DateLook>("look_at_date", { text, place });
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 
 // Kinds of relationship (#21): shared by all timelines. An empty id saves a new one.

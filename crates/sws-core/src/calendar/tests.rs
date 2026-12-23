@@ -902,7 +902,7 @@ fn what_is_refused_says_why() {
     assert_eq!(told(&p, "year 3 day 366"), "✗ Year 3 has 365 days.");
     assert_eq!(
         told(&p, "3 Frostfall 412"),
-        "✗ “Frostfall” isn't understood. This calendar has no months; write it like “year 0 day 1”."
+        "✗ “Frostfall” isn't understood. This calendar has no months; write it like “year 412 day 1”."
     );
 }
 
@@ -1460,7 +1460,7 @@ fn what_could_mean_two_things() {
         (
             &p,
             "5-3-1",
-            "✗ This calendar has no months. Write it like “year 0 day 1”.",
+            "✗ This calendar has no months. Write it like “year 412 day 1”.",
         ),
         (
             &c,

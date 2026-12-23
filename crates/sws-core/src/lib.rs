@@ -45,6 +45,7 @@ pub use copies::{CopyReport, SkippedFile, copy_entries};
 /// For tests/copies.rs, which stops a run at every step.
 #[doc(hidden)]
 pub use copies::{copy_entries_watched, copy_entries_within};
+pub use dates::{DateLook, DatePlace};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};

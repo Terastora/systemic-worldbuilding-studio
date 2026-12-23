@@ -5,11 +5,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, named_params};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use ts_rs::TS;
 
-use crate::calendar::{Calendar, Counted, Definition, Rules};
+use crate::calendar::{Calendar, Counted, Definition, Reading, Rules};
 use crate::relationships::{entered, object};
+use crate::resolve::{Fact, resolved};
 use crate::{CoreError, Universe, check_year_days};
 
 /// The earliest and the latest second. The ends of the numbers mean "open".
@@ -91,6 +94,50 @@ fn date(value: &Value) -> Option<&Map<String, Value>> {
     ends.any(is_end).then_some(dates)
 }
 
+/// A date whose words mean something else by now than what is stored.
+fn kept(
+    calendar: &Calendar,
+    main: &Counted,
+    stored: Option<Bounds>,
+    read: Option<Reading>,
+) -> DateLook {
+    let count = match calendar {
+        Calendar::Counted(c) => c,
+        Calendar::Names(_) => main,
+    };
+    let line = match stored {
+        Some((lo, hi)) => match count.written_span(lo, hi) {
+            Some(span) => format!("Counts as {span}, as before"),
+            None => "Counts as it did before".into(),
+        },
+        None => "Doesn't count yet: it couldn't be read before".into(),
+    };
+    let anew = read.map(|read| {
+        let year = count.year_at(read.lo) == Some((read.lo, read.hi));
+        match year && stored == Some((read.lo, read.lo)) {
+            true => "Count the whole year".into(),
+            false => {
+                let told = told(calendar, &read);
+                let what = match read.one && read.lo == read.hi {
+                    true => read.understood,
+                    false => {
+                        let mut letters = told.chars();
+                        let first = letters.next().into_iter().flat_map(char::to_lowercase);
+                        first.chain(letters).collect()
+                    }
+                };
+                format!("Count it: {what}")
+            }
+        }
+    });
+    DateLook {
+        line,
+        read: stored.is_some(),
+        anew,
+        ..Default::default()
+    }
+}
+
 /// The universe's calendars, ready for use.
 pub(crate) struct Calendars {
     /// `None` for a damaged one: dates keep their words and bounds, and nothing new is read with it.
@@ -100,7 +147,35 @@ pub(crate) struct Calendars {
     pub main: Arc<Counted>,
 }
 
+/// Whether an end of `new` is the same date as in `old`: its words and its calendar, if it names one.
+fn same(new: &Map<String, Value>, old: &Map<String, Value>, end: &str) -> bool {
+    let id = calendar_of(new, end);
+    entered(new, end).trim() == entered(old, end).trim()
+        && (id.is_none() || id == calendar_of(old, end))
+}
+
+fn calendar_of(dates: &Map<String, Value>, end: &str) -> Option<String> {
+    let id = dates.get(end)?.get("calendar")?.as_str();
+    id.map(String::from)
+}
+
 impl Calendars {
+    /// Which calendar the words at an end are read with: the one named, else that of the entry's other date.
+    fn calendar_for(
+        &self,
+        new: &Map<String, Value>,
+        old: &Map<String, Value>,
+        end: &str,
+    ) -> String {
+        let other = if end == "from" { "to" } else { "from" };
+        let own = calendar_of(new, end).or_else(|| calendar_of(old, end));
+        own.or_else(|| {
+            let of_other = calendar_of(new, other).or_else(|| calendar_of(old, other));
+            of_other.filter(|id| self.all.contains_key(id))
+        })
+        .unwrap_or_else(|| self.main_id.clone())
+    }
+
     fn read(&self, calendar: &str, text: &str) -> Option<Bounds> {
         let read = self.all.get(calendar)?.as_ref()?.read(text).ok()?;
         Some((read.lo, read.hi))
@@ -108,22 +183,15 @@ impl Calendars {
 
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
     /// `old` an end stays as it was, any other is read. If the start was after the end, a change to one of them
-    /// reads both again: one was waiting for the other.
+    /// reads both again: one was waiting for the other. An end with `anew` is read again, too; that isn't stored.
     pub fn settle(&self, new: &Map<String, Value>, old: &Map<String, Value>) -> Map<String, Value> {
-        let calendar = |dates: &Map<String, Value>, end: &str| {
-            let id = dates.get(end)?.get("calendar")?.as_str();
-            id.map(String::from)
-        };
-        let same = |end: &str| {
-            let id = calendar(new, end);
-            entered(new, end).trim() == entered(old, end).trim()
-                && (id.is_none() || id == calendar(old, end))
-        };
+        let same = |end: &str| same(new, old, end);
         let again = backwards(old) && !(same("from") && same("to"));
         let mut out = new.clone();
-        for (end, other) in [("from", "to"), ("to", "from")] {
+        for end in ["from", "to"] {
             let (words, kept) = (entered(new, end), old.get(end).filter(|_| same(end)));
-            if words.trim().is_empty() || (kept.is_some() && !again) {
+            let anew = new.get(end).is_some_and(|e| e.get("anew").is_some());
+            if words.trim().is_empty() || (kept.is_some() && !again && !anew) {
                 match kept {
                     Some(kept) => {
                         let mut kept = kept.clone();
@@ -137,13 +205,7 @@ impl Calendars {
                 }
                 continue;
             }
-            let id = calendar(new, end)
-                .or_else(|| calendar(old, end))
-                .or_else(|| {
-                    let of_other = calendar(new, other).or_else(|| calendar(old, other));
-                    of_other.filter(|id| self.all.contains_key(id))
-                })
-                .unwrap_or_else(|| self.main_id.clone());
+            let id = self.calendar_for(new, old, end);
             let read = self.read(&id, words);
             let mut stored = json!({"calendar": id, "entered": words});
             if let Some((lo, hi)) = read.or_else(|| bounds(old, end).filter(|_| kept.is_some())) {
@@ -184,7 +246,148 @@ impl Calendars {
     }
 }
 
+/// Where a date is typed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DatePlace {
+    pub timeline: String,
+    /// Of the entry, or the relationship.
+    pub id: String,
+    pub relationship: bool,
+    /// The key of a date field; without it the dates of the entry or relationship itself.
+    pub field: Option<String>,
+    /// "from" or "to".
+    pub end: String,
+}
+
+/// What the box for a date says about the words in it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DateLook {
+    /// How they are understood, or why not. Empty if there are none.
+    pub line: String,
+    /// Whether the date counts.
+    pub read: bool,
+    /// Whole texts that could be meant instead.
+    pub offers: Vec<String>,
+    /// For a date that still counts as it did before: what reading the same words again would do.
+    pub anew: Option<String>,
+    /// For "412-415": the two dates, if it lasted from one to the other.
+    pub lasted: Option<(String, String)>,
+}
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
+/// A reading as a sentence.
+fn told(calendar: &Calendar, read: &Reading) -> String {
+    let mut line = match read.one && read.lo != read.hi && matches!(calendar, Calendar::Counted(_))
+    {
+        true => format!("Some time in {}", read.understood),
+        false => capital(&read.understood),
+    };
+    if let Some(also) = &read.also {
+        line += &format!(", also {also}");
+    }
+    if let Calendar::Counted(c) = calendar
+        && read.one
+        && read.lo == read.hi
+        && let Some(day) = c.date_at(read.lo).as_ref().and_then(|d| c.weekday(d))
+    {
+        let an = day.to_lowercase().starts_with(['a', 'e', 'i', 'o', 'u']);
+        line += &format!(", {} {day}", if an { "an" } else { "a" });
+    }
+    line
+}
+
 impl Universe {
+    /// How words typed as a date are understood, before anything is saved.
+    pub fn look_at_date(&self, text: &str, place: &DatePlace) -> Result<DateLook, CoreError> {
+        let end = place.end.as_str();
+        if !ENDS.iter().any(|(e, _)| *e == end) {
+            return Err(CoreError::Refused(format!("a date has no end '{end}'")));
+        }
+        if text.trim().is_empty() {
+            return Ok(DateLook::default());
+        }
+        let old = self.dates_at(place)?;
+        let mut new = old.clone();
+        new.insert(end.into(), json!({"entered": text}));
+        let calendars = self.calendars()?;
+        let id = calendars.calendar_for(&new, &old, end);
+        let Some(Some(calendar)) = calendars.all.get(&id) else {
+            return Ok(DateLook {
+                line: "The calendar of this date is damaged, so it can't be read.".into(),
+                ..Default::default()
+            });
+        };
+        let read = calendar.read(text);
+        let stored = bounds(&old, end);
+        if same(&new, &old, end) && stored != read.as_ref().ok().map(|r| (r.lo, r.hi)) {
+            return Ok(kept(calendar, &calendars.main, stored, read.ok()));
+        }
+        Ok(match read {
+            Ok(read) => {
+                let near = read
+                    .about
+                    .iter()
+                    .zip(&read.width)
+                    .flat_map(|(date, width)| {
+                        let unit = width.trim_start_matches(|c: char| !c.is_alphabetic());
+                        let one = unit.trim_end_matches('s');
+                        [format!("{date} ± 1 {one}"), format!("{date} ± 10 {unit}")]
+                    });
+                DateLook {
+                    line: told(calendar, &read),
+                    read: true,
+                    offers: near.filter(|o| calendar.read(o).is_ok()).collect(),
+                    anew: None,
+                    lasted: read.sides,
+                }
+            }
+            Err(refusal) => DateLook {
+                line: match calendar {
+                    Calendar::Counted(c) if refusal.offers.is_empty() => {
+                        c.with_example(refusal.message)
+                    }
+                    _ => refusal.message,
+                },
+                offers: refusal.offers,
+                ..Default::default()
+            },
+        })
+    }
+
+    /// The dates stored at a place, with their bounds; none if nothing is there.
+    fn dates_at(&self, place: &DatePlace) -> Result<Map<String, Value>, CoreError> {
+        let (values, dates) = match place.relationship {
+            true => self.relationship_dates(&place.timeline, &place.id)?,
+            false => {
+                let sql = format!(
+                    "SELECT attributes, dates_meta, exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi FROM ({})",
+                    resolved(Fact::Entity, "x.entity_id = :id")
+                );
+                let of = named_params! {":tl": place.timeline, ":id": place.id};
+                let found = self.conn.query_row(&sql, of, |r| {
+                    let (from, to) = ((r.get(2)?, r.get(3)?), (r.get(4)?, r.get(5)?));
+                    let dates = whole(&r.get::<_, String>(1)?, from, to);
+                    Ok((object(&r.get::<_, String>(0)?), dates))
+                });
+                found.optional()?.unwrap_or_default()
+            }
+        };
+        Ok(match &place.field {
+            None => dates,
+            Some(key) => {
+                let value = values.get(key).and_then(Value::as_object);
+                value.cloned().unwrap_or_default()
+            }
+        })
+    }
+
     pub(crate) fn calendars(&self) -> Result<Calendars, CoreError> {
         let mut stmt = self
             .conn

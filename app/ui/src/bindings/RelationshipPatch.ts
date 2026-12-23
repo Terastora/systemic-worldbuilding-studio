@@ -9,6 +9,10 @@ export type RelationshipPatch = {
  */
 from?: string, to?: string, 
 /**
+ * The ends whose words are to be read again although they stay the same; see `DateLook::anew`.
+ */
+anew?: Array<string>, 
+/**
  * `null` clears it.
  */
 strength?: number | null, status?: string, canon_status?: string, source?: string, notes?: string, 
