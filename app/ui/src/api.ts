@@ -8,8 +8,10 @@ import type { Category } from "./bindings/Category";
 import type { CoreErrorDto } from "./bindings/CoreErrorDto";
 import type { CanonStatus } from "./bindings/CanonStatus";
 import type { ChangeOp } from "./bindings/ChangeOp";
+import type { Checked } from "./bindings/Checked";
 import type { DeleteOutcome } from "./bindings/DeleteOutcome";
 import type { EntryPatch } from "./bindings/EntryPatch";
+import type { Explained } from "./bindings/Explained";
 import type { ExportInfo } from "./bindings/ExportInfo";
 import type { FieldError } from "./bindings/FieldError";
 import type { SavedEntry } from "./bindings/SavedEntry";
@@ -131,6 +133,11 @@ export const setTypeParent = (id: string, parent: string | null) => write<void>(
 export const deleteType = (id: string) => write<void>("delete_type", { id });
 export const previewTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   invoke<ChangeOp[]>("preview_type_change", { id, fields, baseVersion });
+/** Tries the calculation of one of `fields`, which may all be unsaved. */
+export const checkCalculation = (timeline: string, typeId: string, fields: FieldDef[], fieldId: string) =>
+  invoke<Checked>("check_calculation", { timeline, typeId, fields, fieldId });
+export const explainCalculation = (timeline: string, id: string, key: string) =>
+  invoke<Explained>("explain_calculation", { timeline, id, key });
 export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   write<TypeInfo>("apply_type_change", { id, fields, baseVersion });
 

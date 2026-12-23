@@ -1,4 +1,4 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
+import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -10,6 +10,7 @@ import {
   createEntry,
   createType,
   deleteRelationshipType,
+  explainCalculation,
   type Entry,
   type EntrySummary,
   errorMessage,
@@ -42,7 +43,7 @@ import FolderTree, { type FolderActions } from "./Folders";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
-import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
+import { DeleteDialog, EntryArticle, EntryDetails, RESULT, useEntryEditor } from "./EntryEditor";
 import { type MenuItem, PageMenu, type Target } from "./pictures";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
@@ -52,7 +53,7 @@ import UniverseName from "./UniverseName";
 import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import Ties, { FIRST_VIEW, TIE, type TiesActions } from "./Ties";
-import TypeEditor, { type Keep, newKeep } from "./TypeEditor";
+import TypeEditor, { FIELD, type FieldMenu, type Keep, newKeep } from "./TypeEditor";
 import { useMedia } from "./media";
 import UnusedFiles from "./UnusedFiles";
 import { useUndo } from "./undo";
@@ -256,6 +257,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   /** The open entry's editor, which counts its pictures and files among what is saved. */
   const ed = { ...text, status: files.status(active, text.status), saveError: text.saveError ?? files.of(active).problem };
   const fileActions = useRef<FileActions>(null);
+  const fieldActions = useRef<FieldMenu>(null);
   useEffect(() => stale(), [active, timeline]);
   useEffect(() => {
     setFiled(null);
@@ -449,7 +451,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   /** What each entry last shown said about being archived, for its tab's menu. */
   const wasArchived = useRef(new Map<string, boolean>());
   if (entry) wasArchived.current.set(entry.id, entry.archived);
-  const editType = (typeId: string, name: string) => open({ id: EDIT + typeId, name: T.workspace.editNamed(name) });
+  const editType = (typeId: string, name: string, field?: string) => {
+    if (field) keepOf(EDIT + typeId).selected = field;
+    open({ id: EDIT + typeId, name: T.workspace.editNamed(name) });
+  };
   const typeChanged = (typeId: string, name: string) => {
     setEntries({});
     setRevision((r) => r + 1);
@@ -764,6 +769,17 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     ];
   };
 
+  /** What can be done with a result on the entry's page. */
+  const ofResult = (key: string): MenuItem[] => {
+    const how = document.querySelector<HTMLElement>(`[data-how="${key}"]`);
+    const shown = ed.draft?.calculated.find((c) => c.key === key)?.shown;
+    return [
+      { label: T.calc.how, icon: <Calculator size={15} aria-hidden="true" />, disabled: !how, run: () => how!.click() },
+      { label: T.calc.copyResult, icon: <Copy size={15} aria-hidden="true" />, disabled: !shown, run: () => void navigator.clipboard.writeText(shown!).then(() => say(T.calc.copied)).catch(fail) },
+      { label: T.calc.changeAny, icon: <Pencil size={15} aria-hidden="true" />, run: () => void explainCalculation(timeline, entry!.id, key).then((why) => editType(why.type_id, why.type_name, why.field_id)).catch(fail) },
+    ];
+  };
+
   /** The right-click menu: what can be done with a card or sidebar line, or with the page itself. */
   const menu = (at: Target, isCard: boolean): MenuItem[][] => {
     if (at.tab !== undefined) return tabMenu(at);
@@ -771,6 +787,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const shared = (change: Promise<unknown>) =>
       void change.then(() => (id === active ? reloadEntry() : (setEntries({}), setRevision((r) => r + 1)))).catch(fail);
     const own: MenuItem[] = [];
+    if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
+    if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     const many = at.filed === undefined ? null : folderActions.current?.many(id);
     if (many) return many;
@@ -879,7 +897,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <p className="side-empty">{T.workspace.countHere(activeCategory.count)}</p>
           </>
         ) : (
-          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} />
+          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} onEditType={editType} />
         )}
       </div>
     </aside>
@@ -1127,6 +1145,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               typeId={active.slice(EDIT.length)}
               timeline={timeline}
               types={categories ?? []}
+              menu={fieldActions}
+              onEditType={editType}
               onChanged={(t) => typeChanged(t.id, t.name)}
               onDeleted={() => typeDeleted(active.slice(EDIT.length))}
             />

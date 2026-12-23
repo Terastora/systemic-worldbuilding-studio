@@ -1,5 +1,6 @@
-import { Archive, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { Archive, Calculator as CalculatorIcon, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   calendarYearDays,
   type Attachment,
@@ -10,6 +11,7 @@ import {
   type EntryPatch,
   type EntrySummary,
   errorMessage,
+  explainCalculation,
   type FieldDef,
   type FieldError,
   getType,
@@ -24,7 +26,9 @@ import {
 } from "./api";
 import { KEPT } from "./Attachments";
 import type { Calculated } from "./bindings/Calculated";
+import type { Explained } from "./bindings/Explained";
 import BodyEditor from "./BodyEditor";
+import { Reads } from "./Calculation";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
 import { named, show } from "./shown";
@@ -319,7 +323,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
   /** Whether a change still waits to be saved or couldn't be. */
   const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current || failed.current.size > 0;
-  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? failed.current.values().next().value?.message ?? null, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
+  return { timeline, draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? failed.current.values().next().value?.message ?? null, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -666,10 +670,94 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
   return <>{show(value)}</>;
 }
 
-/** What a calculated field comes to, or what it still waits for. */
-function CalculatedValue({ c }: { c: Calculated | undefined }) {
-  if (c?.shown) return <span title={c.how || undefined}>{c.shown}</span>;
-  return <span className="muted">{c?.needs.length ? T.entry.needs(c.needs) : c?.how}</span>;
+/** What a calculated field comes to, or what it still waits for, and the button that explains it. */
+function CalculatedValue({ c, label, ed, onEditType }: { c: Calculated | undefined; label: string; ed: Editor; onEditType: EditType }) {
+  const [from, setFrom] = useState<HTMLElement | null>(null);
+  return (
+    <span className="calc-value">
+      {c?.shown ? <span>{c.shown}</span> : <span className="calc-missing">{c?.needs.length ? T.entry.needs(c.needs) : c?.how}</span>}
+      {c && (
+        <button type="button" className="ghost icon" data-how={c.key} aria-label={T.calc.howIs(label)} title={T.calc.how} aria-haspopup="dialog" aria-expanded={!!from} onMouseDown={(e) => e.preventDefault()} onClick={(e) => setFrom(from ? null : e.currentTarget)}>
+          <CalculatorIcon size={15} aria-hidden="true" />
+        </button>
+      )}
+      {from && c && <Why c={c} label={label} from={from} timeline={ed.timeline} id={ed.draft!.id} onClose={() => setFrom(null)} onEditType={onEditType} />}
+    </span>
+  );
+}
+
+/** What a right-click on a result is told about it. */
+export const RESULT = "result:";
+const ofResult = (f: FieldDef | undefined) => (f?.kind === "calculated" ? { "data-picture": RESULT + f.key, "data-name": f.label, "data-bare": true } : {});
+
+/** Opens a type's editor at one of its fields. */
+export type EditType = (typeId: string, name: string, field: string) => void;
+
+/** How a result came about, beside its button. */
+function Why({ c, label, from, timeline, id, onClose, onEditType }: { c: Calculated; label: string; from: HTMLElement; timeline: string; id: string; onClose: () => void; onEditType: EditType }) {
+  const [why, setWhy] = useState<Explained | null>(null);
+  const [error, setError] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current!.focus(), []);
+  useEffect(() => {
+    explainCalculation(timeline, id, c.key).then(setWhy).catch((err) => setError(errorMessage(err)));
+  }, [c, timeline, id]);
+  useLayoutEffect(() => {
+    const at = from.getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h, style } = box.current!;
+    style.left = `${Math.max(8, Math.min(at.right - w, window.innerWidth - w - 8))}px`;
+    style.top = `${Math.max(8, at.bottom + 6 + h > window.innerHeight - 8 ? at.top - h - 6 : at.bottom + 6)}px`;
+  }, [why, error]);
+  const [start, end] = why?.inputs ?? [];
+  return createPortal(
+    <div
+      ref={box}
+      role="dialog"
+      aria-label={T.calc.howIs(label)}
+      aria-describedby="calc-why"
+      tabIndex={-1}
+      className="popup why"
+      onKeyDown={(e) => {
+        keepFocus(e);
+        if (e.key === "Escape") (from.focus(), onClose());
+      }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && document.hasFocus() && onClose()}
+    >
+      <div id="calc-why" aria-live="polite">
+        {error && <p className="error">{error}</p>}
+        {!!why?.reads.length && (
+          <p className="reads-as">
+            <Reads reads={why.reads} />
+          </p>
+        )}
+        {why?.span && start.shown && end.shown && c.shown ? (
+          <ul className="span">
+            <li>{start.shown}</li>
+            <li className="n">{c.shown}</li>
+            <li>{end.shown}</li>
+          </ul>
+        ) : (
+          !!why?.inputs.length && (
+            <dl className="inputs">
+              {why.inputs.map((i) => (
+                <div key={i.label}>
+                  <dt>{i.label}</dt>
+                  <dd>{i.shown || <span className="calc-missing">{T.calc.notFilledIn}</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        )}
+        {(why?.note || c.how) && <p>{why?.note || c.how}</p>}
+      </div>
+      {why && (
+        <button type="button" className="ghost" onClick={() => (onClose(), onEditType(why.type_id, why.type_name, why.field_id))}>
+          <Pencil size={14} aria-hidden="true" /> {T.calc.change(why.type_name)}
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
 }
 
 /** Goes to a part of the page, with the focus. */
@@ -679,7 +767,7 @@ const jumpTo = (id: string) => {
   part?.focus({ preventScroll: true });
 };
 
-export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void }) {
+export function EntryDetails({ ed, kept, onOpen, onShared, onEditType }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void; onEditType: EditType }) {
   const e = ed.draft;
   if (!e) return null;
   const attrs = parse(e.attributes);
@@ -727,11 +815,13 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
           <DateInput id="date-to" label={T.common.to} end="to" dates={dates} onChange={ed.setDates} ed={ed} />
           {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
           {ed.fields.map((f) => (
-            <div key={f.key}>
+            <div key={f.key} {...ofResult(f)}>
               <dt>
                 {/* A date has two boxes, each with a label of its own. A calculated field has none. */}
                 {f.kind === "calculated" ? (
-                  f.label
+                  <>
+                    {f.label} <CalculatorIcon size={13} className="calc-mark" aria-hidden="true" />
+                  </>
                 ) : (
                   <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
                     {f.label}
@@ -740,7 +830,7 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
                 )}
               </dt>
               <dd>
-                {f.kind === "calculated" ? <CalculatedValue c={results.get(f.key)} /> : <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />}
+                {f.kind === "calculated" ? <CalculatedValue c={results.get(f.key)} label={f.label} ed={ed} onEditType={onEditType} /> : <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />}
                 {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
               </dd>
             </div>
@@ -763,10 +853,10 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
             )}
             {[...ed.fields.filter(isThere).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
               ([k, label, f]) => (
-                <div key={k}>
+                <div key={k} {...ofResult(f)}>
                   <dt>{label}</dt>
                   <dd>
-                    {f?.kind === "calculated" ? <CalculatedValue c={results.get(k)} /> : <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />}
+                    {f?.kind === "calculated" ? <CalculatedValue c={results.get(k)} label={label} ed={ed} onEditType={onEditType} /> : <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />}
                     {problem(k) && <span className="field-problem">{problem(k)}</span>}
                   </dd>
                 </div>

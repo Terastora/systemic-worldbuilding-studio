@@ -488,13 +488,13 @@ test("a_calculated_field_shows_its_result_and_has_no_box", async () => {
   const results = [c("age", { shown: "about 46", about: true, how: "Only the year" }), c("reign", { needs: ["From", "To"] }), c("share", { how: "It was divided by 0." })];
   ilse = { ...ilse, attributes: "{}", calculated: results };
   await openIlse();
-  expect((await within(details()).findByText("about 46")).title).toBe("Only the year");
+  expect(await within(details()).findByText("about 46")).toBeTruthy();
   expect(within(details()).getByText("It was divided by 0.")).toBeTruthy();
   expect(within(details()).queryByText("Reign")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(await within(details()).findByText("Appears once From, To are filled in")).toBeTruthy();
-  expect(within(details()).queryByLabelText("Age")).toBeNull();
+  expect(within(details()).queryByRole("textbox", { name: "Age" })).toBeNull();
   // Each save brings the new results, and none of them is sent back.
   const answer = invoke.getMockImplementation()!;
   invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
