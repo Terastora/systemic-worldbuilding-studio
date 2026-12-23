@@ -683,6 +683,10 @@ pub(crate) struct EveryRelationship<'a> {
 }
 
 impl EveryRelationship<'_> {
+    pub(crate) fn is_directed(&self, kind: &str) -> bool {
+        self.look.rules.get(kind).is_none_or(|r| r.kind.directed)
+    }
+
     /// Those of one entry, as they read from its page, without what doesn't fit.
     pub(crate) fn of(
         &self,
@@ -970,6 +974,12 @@ impl Universe {
             if f.kind == FieldKind::Calculated {
                 return Err(bad(format!(
                     "{}: a relationship can't have calculated fields",
+                    f.label
+                )));
+            }
+            if matches!(f.kind, FieldKind::Relationships | FieldKind::Sides) {
+                return Err(bad(format!(
+                    "{}: a relationship can't have rows of relationships or sides",
                     f.label
                 )));
             }

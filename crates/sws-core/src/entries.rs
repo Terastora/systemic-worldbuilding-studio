@@ -346,7 +346,7 @@ impl Universe {
                 |r| r.get::<_, String>(0),
             )?;
             let stored = object(&stored);
-            for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
+            for f in fields.iter().filter(|f| !f.kind.is_stored()) {
                 match stored.get(&f.key) {
                     Some(value) => _ = values.insert(f.key.clone(), value.clone()),
                     None => _ = values.remove(&f.key),

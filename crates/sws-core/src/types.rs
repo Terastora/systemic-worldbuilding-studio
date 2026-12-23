@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::sides::{RelationshipsOf, SidesPart};
 use crate::{Calculation, CoreError, Universe};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -26,6 +27,17 @@ pub enum FieldKind {
     ReferenceList,
     /// Worked out from `calculation`; an entry holds no value for it.
     Calculated,
+    /// The entry's relationships of the kind in `from`; an entry holds no value for it.
+    Relationships,
+    /// Who and what stands on each side of the entry, line by line as in `parts`. At most one in a type and its parents.
+    Sides,
+}
+
+impl FieldKind {
+    /// Whether an entry holds a value for it.
+    pub(crate) fn is_stored(self) -> bool {
+        !matches!(self, FieldKind::Calculated | FieldKind::Relationships)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -68,6 +80,14 @@ pub struct FieldDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub calculation: Option<Calculation>,
+    /// Of `Relationships` only: which ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from: Option<RelationshipsOf>,
+    /// Of `Sides` only: its lines, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<SidesPart>>")]
+    pub parts: Vec<SidesPart>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -156,14 +176,26 @@ pub(crate) fn key_used(key: &str) -> CoreError {
     ))
 }
 
+fn sides_twice() -> CoreError {
+    bad("a type can have only one field of Sides, counting its parent and child types")
+}
+
 /// Without what is left over from another sort of field, which the editor keeps while the author tries sorts.
 pub(crate) fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
     let trimmed = fields.iter().map(|f| FieldDef {
         group: f.group.trim().into(),
         ..f.clone()
     });
-    let fields = trimmed.map(|f| match f.kind {
-        FieldKind::Calculated => FieldDef {
+    let fields = trimmed.map(|f| {
+        let (calculation, from) = (f.calculation.clone(), f.from.clone());
+        let parts = f.parts.iter().map(SidesPart::tidy).collect();
+        let plain = FieldDef {
+            calculation: None,
+            from: None,
+            parts: vec![],
+            ..f
+        };
+        let bare = |f| FieldDef {
             required: false,
             indexed: false,
             min: None,
@@ -172,11 +204,22 @@ pub(crate) fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
             options: vec![],
             target_type: None,
             ..f
-        },
-        _ => FieldDef {
-            calculation: None,
-            ..f
-        },
+        };
+        match plain.kind {
+            FieldKind::Calculated => FieldDef {
+                calculation,
+                ..bare(plain)
+            },
+            FieldKind::Relationships => FieldDef {
+                from,
+                ..bare(plain)
+            },
+            FieldKind::Sides => FieldDef {
+                parts,
+                ..bare(plain)
+            },
+            _ => plain,
+        }
     });
     fields.collect()
 }
@@ -243,7 +286,9 @@ pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError>
             schema
                 .fields
                 .into_iter()
-                .filter(|f| f.indexed && f.kind != FieldKind::Calculated && key_ok(&f.key))
+                .filter(|f| {
+                    f.indexed && f.kind.is_stored() && f.kind != FieldKind::Sides && key_ok(&f.key)
+                })
                 .map(|f| f.key),
         );
     }
@@ -384,6 +429,14 @@ impl Universe {
                 .map(|f| f.field.key.clone())
                 .collect();
             above.extend(parent_info.fields.iter().map(|f| f.key.clone()));
+            let has_sides = |fields: &[FieldDef]| fields.iter().any(|f| f.kind == FieldKind::Sides);
+            if has_sides(&self.effective_fields(p)?) {
+                for t in self.subtree(id)? {
+                    if has_sides(&self.type_row(&t)?.4.fields) {
+                        return Err(sides_twice());
+                    }
+                }
+            }
             if let Some(k) = self
                 .subtree_keys(id)?
                 .into_iter()
@@ -521,7 +574,9 @@ impl Universe {
             }
         }
         for o in &info.fields {
-            if !new_ids.contains(o.id.as_str()) {
+            if let Some(f) = fields.iter().find(|f| f.id == o.id) {
+                ops.extend(self.parts_lost(id, o, f)?);
+            } else {
                 ops.push(ChangeOp {
                     description: format!(
                         "Remove field '{}' ({}) and delete its values",
@@ -704,7 +759,7 @@ impl Universe {
         attrs: &Value,
     ) -> Result<Vec<FieldError>, CoreError> {
         let mut errors = Vec::new();
-        for f in fields.iter().filter(|f| f.kind != FieldKind::Calculated) {
+        for f in fields.iter().filter(|f| f.kind.is_stored()) {
             let v = attrs.get(&f.key).filter(|v| !v.is_null());
             let empty = match v {
                 None => true,
@@ -825,6 +880,21 @@ impl Universe {
                 info.name
             )));
         }
+        let mut sides = (fields.iter())
+            .filter(|f| f.kind == FieldKind::Sides)
+            .count();
+        if sides > 0 {
+            sides += (info.inherited.iter())
+                .filter(|f| f.field.kind == FieldKind::Sides)
+                .count();
+            for t in self.subtree(id)?.iter().filter(|t| *t != id) {
+                let below = self.type_row(t)?.4.fields;
+                sides += below.iter().filter(|f| f.kind == FieldKind::Sides).count();
+            }
+        }
+        if sides > 1 {
+            return Err(sides_twice());
+        }
         let mut keys = self.keys_around(&info)?;
         let mut ids = HashSet::new();
         for f in fields {
@@ -837,8 +907,8 @@ impl Universe {
             }
             if let Some(old) = info.fields.iter().find(|o| o.id == f.id)
                 && old.kind != f.kind
-                // A value under a calculated one isn't seen: this way it is again.
-                && old.kind != FieldKind::Calculated
+                // A value under one that holds none isn't seen: this way it is again.
+                && old.kind.is_stored()
                 && self.holding(id, &old.key)? > 0
             {
                 return Err(bad(format!(
@@ -846,8 +916,8 @@ impl Universe {
                     f.label
                 )));
             }
-            // Values no field has, from an import: under a calculated one they would be there and never seen.
-            if f.kind == FieldKind::Calculated
+            // Values no field has, from an import: under one that holds none they would be there and never seen.
+            if !f.kind.is_stored()
                 && info.fields.iter().all(|o| o.key != f.key)
                 && self.holding(id, &f.key)? > 0
             {
@@ -891,6 +961,12 @@ impl Universe {
         let calculation = f.calculation.as_ref().map_or("", |c| c.expression.trim());
         if f.kind == FieldKind::Calculated && calculation.is_empty() {
             return Err(bad(format!("{}: there is no calculation yet", f.label)));
+        }
+        if f.kind == FieldKind::Relationships && f.from.is_none() {
+            return Err(bad(format!("{}: choose a kind of relationship", f.label)));
+        }
+        if f.kind == FieldKind::Sides {
+            self.check_parts(f)?;
         }
         if let Some(t) = &f.target_type
             && self.type_row(t).is_err()
@@ -953,6 +1029,7 @@ impl Universe {
                 }
                 problem
             }
+            (FieldKind::Sides, v) => crate::sides::problem(&f.label, v),
             _ => Some(format!("{} has the wrong kind of value", f.label)),
         })
     }
