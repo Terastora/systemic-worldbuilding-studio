@@ -283,7 +283,12 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
     if (options[0] && !options[0].make) options[0].pick();
   });
 
-  useEffect(() => box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }), [hit, open]);
+  const listing = options.length > 0;
+  useEffect(() => {
+    // The list opens below the line, which may be the last thing in the window.
+    if (listing) box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [listing]);
+  useEffect(() => void box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }), [hit, listing]);
 
   const show = (at: Box) => {
     if (saving || quiet.current || open === at) return;
@@ -443,7 +448,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
 }
 
 /** Below the edge of the window it would be missed. */
-const reveal = (e: HTMLElement | null) => e?.scrollIntoView?.({ block: "nearest" });
+const reveal = (e: HTMLElement | null) => void e?.scrollIntoView?.({ block: "nearest" });
 
 type SuggestedProps = { label: string; suggestion: string; placeholder?: string; value: string; className?: string; "data-box"?: string; "data-needed"?: boolean; autoFocus?: boolean; onChange: (v: string) => void; onEnter?: () => void };
 /** A box with a greyed suggestion while it is empty: Tab or a click on its button takes it. */
