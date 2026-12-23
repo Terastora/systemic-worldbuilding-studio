@@ -51,7 +51,7 @@ beforeEach(() => {
     attributes: '{"title": "Queen", "house": "varn"}',
     dates_meta: "{}",
     linked_from: [],
-    archived_links: [], box_caption: "", links: [],
+    archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
     archived: false,
     own_version: true,
     aliases: [],

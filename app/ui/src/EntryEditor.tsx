@@ -42,6 +42,7 @@ import { usePicture } from "./pictures";
 import type { Pictures } from "./PlacedPicture";
 import { named, show } from "./shown";
 import Terrain from "./Terrain";
+import { Notes, Sources } from "./Notes";
 import { T } from "./texts";
 
 /** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
@@ -527,7 +528,9 @@ export function EntryArticle({
       ) : (
         !e.summary && <p className="muted">{T.entry.empty}</p>
       ))}
+      {!facts && <Sources ed={ed} />}
       {children}
+      {!facts && <Notes ed={ed} />}
       </div>
       </div>
     </article>

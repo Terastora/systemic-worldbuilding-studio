@@ -62,6 +62,10 @@ pub struct Entry {
     pub dates_meta: String,
     /// The text under the pictures of the fact box, in Markdown.
     pub box_caption: String,
+    /// One to a line, as typed.
+    pub sources: String,
+    /// What the author notes for themselves: only for the entry's own page, never for anything made for readers.
+    pub author_notes: String,
     pub linked_from: Vec<EntrySummary>,
     /// The entries its texts and fields link to that are live in this timeline.
     pub links: Vec<LinkTarget>,
@@ -177,7 +181,7 @@ impl Universe {
         let sql = format!(
             "SELECT x.entity_id, e.type_id, t.name, x.name, x.summary, x.body_md, x.canon_status, s.label,
                     x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl, x.box_caption,
-                    x.timeline_id, x.vid
+                    x.timeline_id, x.vid, coalesce(x.source_ref, ''), x.author_notes
              FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
              JOIN canon_status s ON s.key = x.canon_status",
             resolved(Fact::Entity, "x.entity_id = :id")
@@ -197,6 +201,8 @@ impl Universe {
                     attributes: r.get(8)?,
                     dates_meta: r.get(9)?,
                     box_caption: r.get(12)?,
+                    sources: r.get(15)?,
+                    author_notes: r.get(16)?,
                     linked_from: Vec::new(),
                     links: Vec::new(),
                     archived_links: Vec::new(),

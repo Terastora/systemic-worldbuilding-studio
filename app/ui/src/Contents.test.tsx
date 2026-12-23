@@ -58,7 +58,7 @@ beforeEach(() => {
   });
   invoke.mockReset();
   const entry = () => ({
-    id: "fords", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: body, canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", links: [],
+    id: "fords", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: body, canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
     archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [{ sha256: "cc", name: "ledger.pdf", caption: "", picture: false, kind: "PDF", bytes: 3, width: 0, height: 0, in_box: false, framing: {} }],
   });
   invoke.mockImplementation(async (cmd: string) => ({

@@ -35,7 +35,7 @@ beforeEach(() => {
   war = {
     id: "war", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: "It began.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}",
     attributes: JSON.stringify({ sides: [{ name: "The Crown", of: ["crown", "salt"], text: { s: "22,000" } }, { name: "The League", of: ["vail", "gone"], text: {} }] }),
-    linked_from: [], links: [], archived_links: [], box_caption: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
+    linked_from: [], links: [], archived_links: [], box_caption: "", sources: "", author_notes: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
   };
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {

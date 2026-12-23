@@ -33,7 +33,7 @@ beforeEach(() => {
   ];
   entry = {
     id: "aldric", type_id: "noble", type_name: "Noble", name: "Aldric I", summary: "", body_md: "He ruled.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", attributes: "{}",
-    linked_from: [], links: [], archived_links: [], box_caption: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
+    linked_from: [], links: [], archived_links: [], box_caption: "", sources: "", author_notes: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
   };
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {

@@ -2092,6 +2092,9 @@ button.primary.danger {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
+.past-values td {
+  white-space: pre-line;
+}
 .past-values th {
   font: 600 13px var(--display);
   color: var(--muted);
@@ -4986,6 +4989,55 @@ article .holder > .fact-box {
   padding-left: 0.8rem;
   border-left: 3px solid var(--accent);
   font: 15px/1.5 var(--serif);
+}
+/* Where an entry's facts come from, and what the author notes for themselves. */
+.sources ol {
+  margin: 0;
+  padding-left: 1.5rem;
+  max-width: 62ch;
+  font: 16px/1.7 var(--serif);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.sources li::marker {
+  color: var(--muted);
+}
+.kept textarea.edit {
+  max-width: none;
+  font: 16px/1.7 var(--serif);
+  field-sizing: content;
+}
+.notes {
+  padding: 0.9rem 1.2rem 1.1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.notes header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem 1.5rem;
+  margin-bottom: 0.6rem;
+}
+.notes h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.notes small {
+  color: var(--muted);
+}
+.notes p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notes textarea.edit {
+  margin: 0;
+  font: 15px/1.6 var(--sans);
 }
 /* What happened to an entry in its world: the dates left of a line, what happened right of it. */
 .chron {

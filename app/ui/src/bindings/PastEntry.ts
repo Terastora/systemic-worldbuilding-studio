@@ -4,7 +4,7 @@ import type { PastAttachment } from "./PastAttachment";
 /**
  * An entry as it was, with its field values under the keys its type uses now.
  */
-export type PastEntry = { name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, box_caption: string, aliases: Array<string>, tags: Array<string>, 
+export type PastEntry = { name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, box_caption: string, sources: string, author_notes: string, aliases: Array<string>, tags: Array<string>, 
 /**
  * Pictures and files, in their order then.
  */

@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 7, created_at: "2026-12-21T00:00:00Z", archived: false };
 const entry = (id: string, name: string, archived = false): Entry => ({
   id, name, type_id: "person", type_name: "People", summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}",
-  dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", links: [], archived, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
+  dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
 });
 const all = [entry("a", "Ada"), entry("b", "Bo"), entry("c", "Cyrus the very long named"), entry("d", "Dee", true)];
 

@@ -37,6 +37,12 @@ pub struct EntryPatch {
     #[serde(default)]
     #[ts(optional)]
     pub box_caption: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub sources: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub author_notes: Option<String>,
 }
 
 /// An entry as saved, with what breaks its type's rules (saved anyway: nothing typed is lost).
@@ -386,6 +392,7 @@ impl Universe {
                body_md = coalesce(?4, body_md), attributes = coalesce(?5, attributes),
                canon_status = coalesce(?6, canon_status), schema_version = ?7,
                box_caption = coalesce(?8, box_caption),
+               source_ref = nullif(coalesce(?9, source_ref), ''), author_notes = coalesce(?10, author_notes),
                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
              WHERE vid = ?1",
             params![
@@ -403,6 +410,8 @@ impl Universe {
                 patch.canon_status,
                 ty.schema_version,
                 (patch.box_caption.as_ref()).or(shown.as_ref().map(|e| &e.box_caption)),
+                patch.sources,
+                patch.author_notes,
             ],
         )?;
         if let (Some(text), Some(d)) = (&patch.dates_meta, &dates) {

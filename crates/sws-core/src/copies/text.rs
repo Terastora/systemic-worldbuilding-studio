@@ -1,4 +1,5 @@
-//! What stands in the file of one entry: a head in YAML, the article, and its relationships as sentences.
+//! What stands in the file of one entry: a head in YAML, the article, its sources, and its relationships as sentences.
+//! The author's notes (`author_notes`) are for the author alone and are never read here.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -25,6 +26,7 @@ pub(super) struct Page {
     values: Map<String, Value>,
     dates: Map<String, Value>,
     caption: String,
+    sources: String,
     status: String,
     type_id: String,
     type_name: String,
@@ -55,7 +57,7 @@ pub(super) fn pages(
                  WHERE entity_id = x.entity_id),
                 (SELECT json_group_array(g.name ORDER BY g.name COLLATE NOCASE, g.name)
                  FROM entity_tag et JOIN tag g ON g.id = et.tag_id WHERE et.entity_id = x.entity_id),
-                e.archived_at IS NOT NULL, x.box_caption
+                e.archived_at IS NOT NULL, x.box_caption, coalesce(x.source_ref, '')
          FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
          ORDER BY x.entity_id",
         resolved(Fact::Entity, "1")
@@ -79,6 +81,7 @@ pub(super) fn pages(
             values: object(&text(4)?),
             dates: object(&text(5)?),
             caption: text(13)?,
+            sources: text(14)?,
             status: text(6)?,
             type_id: text(7)?,
             type_name: text(8)?,
@@ -105,6 +108,11 @@ pub(super) struct Writer<'a> {
     year_days: u32,
     /// When the time for calculations is used up.
     until: Instant,
+}
+
+/// Plain text on one line, as Markdown.
+fn one_line(text: &str) -> String {
+    escape(&text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 impl<'a> Writer<'a> {
@@ -193,6 +201,12 @@ impl<'a> Writer<'a> {
             let body = self.led(place, &body);
             let body = body.trim_end();
             out += &format!("\n{body}\n{}", missing_fence(body));
+        }
+        if !page.sources.trim().is_empty() {
+            out += "\n## Sources\n\n";
+            for source in page.sources.lines().filter(|s| !s.trim().is_empty()) {
+                out += &format!("- {}\n", one_line(source));
+            }
         }
         if !related.is_empty() {
             out += "\n## Relationships\n\n";
@@ -309,7 +323,6 @@ impl<'a> Writer<'a> {
             Some(address) => format!("[{}](<{address}>)", self.name(name)),
             None => self.name(name),
         };
-        let one_line = |text: &str| escape(&text.split_whitespace().collect::<Vec<_>>().join(" "));
         let mut out = format!(
             "- {} {} {}",
             self.name(&page.name),

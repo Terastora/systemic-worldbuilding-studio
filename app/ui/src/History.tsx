@@ -333,6 +333,8 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor, sides: (f: Field
     [T.common.to, dates(now, "to"), dates(then, "to")],
     ...fields,
     [T.views.boxCaption, plain(now.box_caption), plain(then.box_caption)],
+    [T.sources.heading, now.sources, then.sources],
+    [T.notes.heading, now.author_notes, then.author_notes],
     [T.history.otherNames, list(now.aliases), list(then.aliases)],
     [T.common.tags, list(now.tags), list(then.tags)],
   ];
