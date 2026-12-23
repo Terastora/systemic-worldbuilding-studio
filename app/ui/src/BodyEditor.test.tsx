@@ -25,7 +25,7 @@ let n = 0;
 async function open(body: string, links: LinkTarget[] = [salt]) {
   ilse = {
     id: `ilse${n++}`, type_id: "person", type_name: "Characters", name: "Ilse Varn", summary: "", body_md: body, canon_status: "canon", canon_label: "Canon",
-    attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", links, archived: false, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
+    attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", links, archived: false, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
   };
   render(<Workspace universe={vael} onClose={() => {}} />);
   const sidebar = screen.getByRole("navigation", { name: "Encyclopedia" });

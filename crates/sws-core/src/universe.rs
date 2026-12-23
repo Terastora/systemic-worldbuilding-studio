@@ -315,8 +315,8 @@ impl Universe {
         copied
     }
 
-    /// Like `create_in`, then copies the template universe's structure (entity types, relationship
-    /// types, canon statuses, saved views), never its entries. The template is only read.
+    /// Like `create_in`, then copies the template universe's structure (calendars, entity types,
+    /// relationship types, canon statuses, saved views), never its entries. The template is only read.
     pub fn create_in_from(parent: &Path, name: &str, template: &Path) -> Result<Self, CoreError> {
         let tpl = Self::peek(template)?;
         if tpl.schema_version > SCHEMA_VERSION {
@@ -351,6 +351,10 @@ impl Universe {
             let tx = self.conn.transaction()?;
             tx.execute_batch(
                 "PRAGMA defer_foreign_keys = ON;
+                 DELETE FROM calendar;
+                 INSERT INTO calendar(id, name, definition) SELECT id, name, definition FROM tpl.calendar;
+                 UPDATE universe_meta SET value = t.value FROM tpl.universe_meta t
+                   WHERE universe_meta.key = 'default_calendar' AND t.key = universe_meta.key;
                  INSERT INTO canon_status(key, label, counts_as_fact, builtin)
                    SELECT key, label, counts_as_fact, builtin FROM tpl.canon_status WHERE true
                    ON CONFLICT(key) DO UPDATE SET label = excluded.label,

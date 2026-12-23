@@ -234,7 +234,7 @@ fn each_branch_of_the_alternate_history_shows_its_own_entries() {
 #[test]
 fn each_world_keeps_what_makes_it_different() {
     let rows = |world: &str, list: &str| data(world)[list].as_array().unwrap().clone();
-    let years = |world: &str| data(world)["universe"]["calendar_year_days"].clone();
+    let years = |world: &str| data(world)["calendars"][0]["definition"]["days"].clone();
     // Of a relationship type: (source, target, from, to), a row for each record in the main timeline.
     let related = |world: &str, key: &str| -> Vec<(String, String, i64, i64)> {
         let kind = rows(world, "relationship_types");
@@ -299,8 +299,8 @@ fn each_world_keeps_what_makes_it_different() {
     // Billions of years back, and years of another length.
     let oldest = rows("interstellar-polity", "entity_versions");
     let oldest = oldest.iter().map(|v| v["exists_from_lo"].as_i64().unwrap());
-    assert!(oldest.filter(|t| *t != i64::MIN).min().unwrap() < -4_000_000_000_000);
-    assert_eq!(years("interstellar-polity"), "400");
+    assert!(oldest.filter(|t| *t != i64::MIN).min().unwrap() < -4_000_000_000_000 * 86_400);
+    assert_eq!(years("interstellar-polity"), 400);
     // A branch of a branch.
     let branches = rows("alternate-history", "timelines");
     let parent =
@@ -320,7 +320,7 @@ fn each_world_keeps_what_makes_it_different() {
     };
     assert!(grazed.iter().any(|g| again(g) >= 4));
     assert_eq!(longest(&related("nomadic-peoples", "follows")), None);
-    assert_eq!(years("nomadic-peoples"), "364");
+    assert_eq!(years("nomadic-peoples"), 364);
     // Shares that add up, and a status of the author's own that counts as fact.
     let shares = rows("corporate-state", "relationships");
     let total: f64 = shares

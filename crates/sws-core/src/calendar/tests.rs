@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::plain_count_ticks;
+use crate::seconds::day_of;
 
 const DAY: i64 = 86_400;
 const MIN: i64 = i64::MIN;
@@ -1038,7 +1038,8 @@ fn dates_are_written_as_the_calendar_says() {
 fn the_plain_count_is_todays() {
     for days in [1, 360, 364, 365, 400, 100_000] {
         let c = plain(days);
-        let old = |text: &str| plain_count_ticks(text, days).map(|d| d * DAY);
+        let old =
+            |text: &str| day_of(&text.to_lowercase().replace("  ", " "), days).map(|d| d * DAY);
         for y in [-9_000_000, -412, -1, 0, 1, 961, 4_480_000] {
             let year = format!("year {y}");
             let next = old(&format!("year {}", y + 1)).unwrap();

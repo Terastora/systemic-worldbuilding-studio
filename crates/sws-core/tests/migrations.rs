@@ -435,7 +435,7 @@ fn make_v5(dir: &Path) {
         DELETE FROM relationship_type WHERE id = 'k3';
         INSERT INTO relationship(vid, lineage_id, timeline_id, type_id, source_id, target_id, valid_from_lo, valid_from_hi,
             valid_to_lo, valid_to_hi, dates_meta, strength, canon_status, perspective_id, source_ref, metadata, tombstone)
-          VALUES (7, 'l1', 'canon', 'k1', 'a', 'b', -3, 4, 9007199254740993, 9223372036854775807,
+          VALUES (7, 'l1', 'canon', 'k1', 'a', 'b', -3, 4, 90071992547409, 9223372036854775807,
               '{"from": {"entered": "between"}}', 0.1, 'rumour', NULL, 'Leaf "2"', '{"hours": 1.10,  "x": [null]}', 0),
             (9, 'l1', 'alt', 'k1', 'a', 'b', -9223372036854775808, -9223372036854775808, 5, 6, '{}', NULL, 'draft', 'b',
               NULL, '{}', 1);
@@ -461,11 +461,60 @@ const NEW_SINCE_11: [&str; 5] = [
     "entity_version.author_notes",
 ];
 
-/// Every row of every table as column = value, but for `skip`.
+const DATES: [&str; 9] = [
+    "exists_from_lo",
+    "exists_from_hi",
+    "exists_to_lo",
+    "exists_to_hi",
+    "valid_from_lo",
+    "valid_from_hi",
+    "valid_to_lo",
+    "valid_to_hi",
+    "diverges_at",
+];
+
+/// A stored value as it was before version 14, if `now` is one from then on: dates in days, without a calendar.
+fn in_days(column: &str, value: rusqlite::types::Value, now: bool) -> rusqlite::types::Value {
+    use rusqlite::types::Value as Sql;
+    let day = |at: i64| match at {
+        i64::MIN | i64::MAX => at,
+        _ => {
+            assert_eq!(at % 86_400, 0, "{column}");
+            at / 86_400
+        }
+    };
+    match value {
+        Sql::Integer(at) if now && DATES.contains(&column) => Sql::Integer(day(at)),
+        Sql::Text(text) if ["dates_meta", "state"].contains(&column) => {
+            let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
+            for key in DATES {
+                if let Some(at) = json.get(key).and_then(|at| at.as_i64()).filter(|_| now) {
+                    json[key] = day(at).into();
+                }
+            }
+            let dates = match column {
+                "state" => json.get_mut("dates_meta"),
+                _ => Some(&mut json),
+            };
+            for end in dates.and_then(|d| d.as_object_mut()).into_iter().flatten() {
+                let calendar = end.1.as_object_mut().unwrap().remove("calendar");
+                assert_eq!(calendar.is_some(), now);
+            }
+            Sql::Text(json.to_string())
+        }
+        other => other,
+    }
+}
+
+/// Every row of every table as column = value, but for `skip` and the calendar; dates as they were before version 14.
 fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
     let mut all = vec![];
+    let now = has_table(conn, "calendar");
     let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'entity_fts_%' ORDER BY name")
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'entity_fts_%'
+                    AND name <> 'calendar' ORDER BY name",
+        )
         .unwrap()
         .query_map([], |r| r.get(0))
         .unwrap()
@@ -483,8 +532,12 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
             for (i, column) in columns.iter().enumerate() {
                 let name = format!("{table}.{column}");
                 if !skip.contains(&&*name) && !NEW_SINCE_11.contains(&&*name) {
-                    line += &format!(" {column}={:?}", row.get_ref(i).unwrap());
+                    let value = in_days(column, row.get(i).unwrap(), now);
+                    line += &format!(" {column}={value:?}");
                 }
+            }
+            if line.contains("default_calendar") {
+                continue;
             }
             all.push(line);
             count += 1;
@@ -524,7 +577,7 @@ fn a_full_v5_universe_keeps_every_row_and_its_whole_history() {
         line.starts_with("universe_meta")
             && line.contains(&format!(
                 "{:?}",
-                rusqlite::types::ValueRef::Text(b"schema_version")
+                rusqlite::types::Value::Text("schema_version".into())
             ))
     };
     let old: Vec<&String> = before.iter().filter(|l| !is_version(l)).collect();
@@ -534,7 +587,10 @@ fn a_full_v5_universe_keeps_every_row_and_its_whole_history() {
             && (last + 1..=last + 9).any(|n| l.contains(&format!(" seq=Integer({n}) ")))
     };
     let added: Vec<&String> = after.iter().filter(new_log).collect();
-    let version = format!("{:?}", rusqlite::types::ValueRef::Text(b"schema_version"));
+    let version = format!(
+        "{:?}",
+        rusqlite::types::Value::Text("schema_version".into())
+    );
     assert!(!added.is_empty(), "{after:#?}");
     assert!(added.iter().all(|l| l.contains(&version)), "{added:#?}");
     let now: Vec<&String> = after
@@ -608,7 +664,10 @@ fn a_full_v5_universe_keeps_every_row_and_its_whole_history() {
         "{}",
         states[1]
     );
-    assert!(states[2].starts_with("delete") && states[2].contains("9007199254740993"));
+    assert!(
+        states[2].starts_with("delete")
+            && states[2].contains(&(90071992547409i64 * 86_400).to_string())
+    );
     // The app reads what was there before.
     let u = Universe::open(tmp.path()).unwrap();
     let kept = u.relationships("canon", "b").unwrap();

@@ -20,6 +20,8 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (10, include_str!("../migrations/0010_calculated_fields.sql")),
     (11, include_str!("../migrations/0011_backgrounds.sql")),
     (12, include_str!("../migrations/0012_fact_box.sql")),
+    (13, include_str!("../migrations/0013_sides.sql")),
+    (14, include_str!("../migrations/0014_calendars.sql")),
 ];
 
 /// The newest schema version this build can read and write.
@@ -35,8 +37,10 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
     for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > from) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
-        if *version == 12 {
-            crate::entries::index_text_fields(&tx)?;
+        match *version {
+            12 => crate::entries::index_text_fields(&tx)?,
+            14 => crate::seconds::convert(&tx)?,
+            _ => {}
         }
         tx.execute(
             "UPDATE universe_meta SET value = ?1 WHERE key = 'schema_version'",

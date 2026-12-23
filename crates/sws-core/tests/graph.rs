@@ -45,7 +45,7 @@ fn world() -> World {
         holds,
         tmp,
     };
-    w.sql("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 36500)");
+    w.sql("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 36500 * 86400)");
     w
 }
 

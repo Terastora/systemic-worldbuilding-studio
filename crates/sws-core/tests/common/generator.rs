@@ -23,7 +23,8 @@ impl Size {
 }
 
 pub const TYPES: u32 = 10;
-pub const YEAR: i64 = 365;
+/// In seconds.
+pub const YEAR: i64 = 365 * 86_400;
 /// The alternate timeline "alt" leaves canon in this year. Facts start in the years 0 to 999.
 pub const DIVERGES: i64 = 500;
 

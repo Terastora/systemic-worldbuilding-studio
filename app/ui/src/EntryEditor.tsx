@@ -58,16 +58,9 @@ export const linkedIn = (e: Entry | null, id: string): Linked | undefined => {
   return archived ? { ...archived, archived: true } : e?.links.find((l) => l.id === id);
 };
 
-type DateEnd = { entered: string; ticks: number | null };
+/** What was typed. The core reads it on saving and adds the calendar and, if it was understood, the bounds. */
+type DateEnd = { entered: string; calendar?: string; lo?: number };
 type Dates = { from?: DateEnd; to?: DateEnd };
-
-/** "year N" or "year N day D" as ticks on the universe's plain count (same rule as the core's). */
-export function plainTicks(text: string, yearDays: number): number | null {
-  const m = /^year\s+(-?\d+)(?:\s+day\s+(\d+))?$/i.exec(text.trim());
-  if (!m) return null;
-  const day = m[2] ? Number(m[2]) : 1;
-  return day < 1 || day > yearDays ? null : Number(m[1]) * yearDays + day - 1;
-}
 
 const SAVE_DELAY = 500;
 const RETRY_DELAY = 3000;
@@ -161,7 +154,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         const newer = queue.current.some((j) => sameTarget(j, job));
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
           // The core finds the text's links, and renames this entry's links to itself.
-          const { links, archived_links, attributes, box_caption, body_md, name, calculated } = saved.entry;
+          const { links, archived_links, attributes, dates_meta, dates_unread, box_caption, body_md, name, calculated } = saved.entry;
           const label = (n: string) => `[${n}](${entityHref(job.id)}`;
           const old = savedName.current;
           const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
@@ -172,7 +165,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           if (waiting?.body_md) waiting.body_md = renamed(waiting.body_md);
           if (waiting?.box_caption) waiting.box_caption = renamed(waiting.box_caption);
           if (waiting?.attributes) waiting.attributes = inValues(waiting.attributes);
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md), box_caption: renamed(d.box_caption), attributes: inValues(d.attributes) } : { attributes, box_caption, body_md }) } : d));
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md), box_caption: renamed(d.box_caption), attributes: inValues(d.attributes) } : { attributes, dates_meta, dates_unread, box_caption, body_md }) } : d));
         }
         savedRef.current(saved.entry);
         if (mounted.current) setSaves((n) => n + 1);
@@ -569,14 +562,15 @@ function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alia
 /** Marks a box whose value has a problem, and ties the message (`<id>-problem`) to it. */
 const flagged = (id: string, bad: unknown) => (bad ? { "aria-invalid": true, "aria-describedby": `${id}-problem` } : {});
 
-/** One end of a date: the entry's own, or of the field `of`, which it names for a screen reader. `problem`: id of the core's message about that field. */
-function DateInput({ id, label, of, end, dates, onChange, ed, required, problem }: { id: string; label: string; of?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; ed: Pick<Editor, "yearDays">; required?: boolean; problem?: string }) {
+/**
+ * One end of a date: the entry's own, or of the field `of`, which it names for a screen reader. `bad`: the core couldn't
+ * read what was saved. `problem`: id of the core's message about that field.
+ */
+function DateInput({ id, label, of, end, dates, onChange, ed, required, bad, problem }: { id: string; label: string; of?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; ed: Pick<Editor, "yearDays">; required?: boolean; bad: boolean; problem?: string }) {
   const entered = String(dates[end]?.entered ?? "");
   const [text, setText] = useState(entered);
   // Undo changes the date from outside; while typing, only spaces around it differ.
   useEffect(() => setText((t) => (t.trim() === entered.trim() ? t : entered)), [entered]);
-  const ticks = plainTicks(text, ed.yearDays);
-  const bad = text.trim() !== "" && ticks === null;
   const problems = [bad && `${id}-problem`, problem].filter(Boolean).join(" ");
   return (
     <div>
@@ -597,11 +591,9 @@ function DateInput({ id, label, of, end, dates, onChange, ed, required, problem 
           onChange={(x) => {
             const v = x.target.value;
             setText(v);
-            const t = plainTicks(v, ed.yearDays);
             const next = { ...dates };
             if (v.trim() === "") delete next[end];
-            // Unreadable text is kept as typed (the core leaves that end open and flags it).
-            else next[end] = { entered: v.trim(), ticks: t };
+            else next[end] = { entered: v.trim() };
             onChange(next);
           }}
         />
@@ -612,10 +604,10 @@ function DateInput({ id, label, of, end, dates, onChange, ed, required, problem 
 }
 
 /** A date field's ends. Anything else stored there (older versions kept plain text) counts as the start, as typed. */
-function datesOf(value: unknown, yearDays: number): Dates {
+function datesOf(value: unknown): Dates {
   if (value && typeof value === "object" && !Array.isArray(value)) return value;
   const entered = value == null ? "" : show(value).trim();
-  return entered ? { from: { entered, ticks: plainTicks(entered, yearDays) } } : {};
+  return entered ? { from: { entered } } : {};
 }
 
 export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDef; value: unknown; ed: Pick<Editor, "yearDays" | "setField" | "targets"> & Partial<Pick<Editor, "linked">>; bad: boolean; prefix?: string }) {
@@ -638,7 +630,7 @@ export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDe
         />
       );
     case "date": {
-      const dates = datesOf(value, ed.yearDays);
+      const dates = datesOf(value);
       const end = {
         of: f.label,
         dates,
@@ -646,12 +638,14 @@ export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDe
         onChange: (d: Dates) => set(d.from || d.to ? d : undefined),
         problem: bad ? `${id}-problem` : undefined,
       };
+      // Without a calendar the core hasn't seen it yet.
+      const unread = (at: "from" | "to") => !!dates[at]?.calendar && dates[at].lo === undefined;
       // One end is enough for a required date.
       return (
         <div role="group" aria-labelledby={`${id}-label`}>
           <dl>
-            <DateInput {...end} id={`${id}-from`} label={T.common.from} end="from" required={f.required && !dates.to} />
-            <DateInput {...end} id={`${id}-to`} label={T.common.to} end="to" required={f.required && !dates.from} />
+            <DateInput {...end} id={`${id}-from`} label={T.common.from} end="from" bad={unread("from")} required={f.required && !dates.to} />
+            <DateInput {...end} id={`${id}-to`} label={T.common.to} end="to" bad={unread("to")} required={f.required && !dates.from} />
           </dl>
         </div>
       );
@@ -923,7 +917,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Gr
     );
   };
   const end = (at: "from" | "to") => {
-    if (ed.editing) return <DateInput key={at} id={`date-${at}`} label={T.common[at]} end={at} dates={dates} onChange={ed.setDates} ed={ed} />;
+    if (ed.editing) return <DateInput key={at} id={`date-${at}`} label={T.common[at]} end={at} dates={dates} bad={!!dates[at]?.calendar && e.dates_unread.includes(at)} onChange={ed.setDates} ed={ed} />;
     return dates[at]?.entered && (
       <div key={at}>
         <dt>{T.common[at]}</dt>

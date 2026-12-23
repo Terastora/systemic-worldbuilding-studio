@@ -1,0 +1,1 @@
+-- Only a new version number; nothing changes in the database.

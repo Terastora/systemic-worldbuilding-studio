@@ -22,10 +22,12 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 8;
+/// 9 only says that a kind of relationship can have sides.
+const FORMAT_VERSION: u32 = 10;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
+    ("calendars", "calendar", "id"),
     ("canon_statuses", "canon_status", "key"),
     ("timelines", "timeline", "id"),
     ("types", "entity_type", "id"),
@@ -86,6 +88,7 @@ const JSON: &[&str] = &[
     "subject_ids",
     "state",
     "body",
+    "definition",
 ];
 const YES_NO: &[&str] = &[
     "counts_as_fact",
@@ -208,11 +211,16 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
     if !settings.contains_key("id") || !settings.contains_key("created_at") {
         return Err(missing("id or created_at"));
     }
-    if let Some(days) = settings.get("calendar_year_days") {
-        crate::types::read_year_days(days).map_err(|e| refused(e.to_string()))?;
+    if version < 10
+        && let Some(days) = settings.get("calendar_year_days")
+    {
+        crate::check_year_days(days.parse().unwrap_or(0)).map_err(refused)?;
     }
     let mut lists = vec![];
     for (list, table, _) in LISTS {
+        if version < 10 && *list == "calendars" {
+            continue;
+        }
         match take(list) {
             Some(rows) => lists.push((*table, rows)),
             None if *list == HISTORY => {}
@@ -254,6 +262,14 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
         }
         if version < 8 {
             crate::entries::index_text_fields(&tx)?;
+        }
+        if version < 10 {
+            crate::seconds::convert(&tx)?;
+        }
+        let main = "SELECT EXISTS (SELECT 1 FROM calendar WHERE id =
+                      (SELECT value FROM universe_meta WHERE key = 'default_calendar'))";
+        if !tx.query_row(main, [], |r| r.get(0))? {
+            return Err(refused("its main calendar isn't there"));
         }
         if lists.iter().all(|(table, _)| *table != "revision") {
             // One moment, however long it took: otherwise a page's history could start with several saves, and

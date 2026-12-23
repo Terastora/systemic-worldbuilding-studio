@@ -5,6 +5,7 @@ use std::collections::hash_map::Entry;
 use serde_json::json;
 
 use super::*;
+use crate::dates::Bounds;
 use crate::expression::{Phrase, member};
 use crate::types::{check_key, key_used, tidy};
 use crate::{EnumOption, Mistake};
@@ -274,14 +275,15 @@ impl Universe {
         let of_family = "x.entity_id IN
             (SELECT id FROM entity WHERE type_id IN (SELECT value FROM json_each(:types)))";
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT q.entity_id, (SELECT type_id FROM entity WHERE id = q.entity_id), q.name, q.attributes, q.dates_meta
+            "SELECT q.entity_id, (SELECT type_id FROM entity WHERE id = q.entity_id), q.name, q.attributes, q.dates_meta,
+               q.exists_from_lo, q.exists_from_hi, q.exists_to_lo, q.exists_to_hi
              FROM ({}) q ORDER BY q.name COLLATE NOCASE LIMIT {LOOKED_AT}",
             resolved(Fact::Entity, &format!("{LIVE} AND {of_family}"))
         ))?;
         let rows = stmt.query_map(named_params! {":tl": timeline, ":types": types}, |r| {
             Ok((r.get::<_, String>(0)?, linked_row(r)?))
         })?;
-        let year_days = self.calendar_year_days()?;
+        let calendars = self.calendars()?;
         let mut plans: HashMap<String, Plan> = HashMap::new();
         let (mut with, mut without) = (vec![], vec![]);
         for (i, row) in rows.enumerate() {
@@ -298,7 +300,7 @@ impl Universe {
             let linked = linked.into_iter().map(|(id, e)| (id, moved(e)));
             let linked: HashMap<String, Linked> = linked.collect();
             let find = |id: &str| linked.get(id).map(Linked::source);
-            let calculated = plan.work_out(entry.source(), &find, year_days, Some(until));
+            let calculated = plan.work_out(entry.source(), &find, &calendars, Some(until));
             let Some(own) = calculated.iter().find(|c| c.key == key) else {
                 continue; // a damaged child type
             };
@@ -354,18 +356,19 @@ impl Universe {
         out.reads = read.in_words();
         out.span = read.is_span() && read.uses().len() == 2;
 
-        let (values, dates) = (object(&entry.attributes), object(&entry.dates_meta));
+        let (values, dates) = (object(&entry.attributes), self.dates_of(timeline, id)?);
         let of = Source {
             type_id: &entry.type_id,
             name: &entry.name,
             values: &values,
             dates: &dates,
         };
-        let year_days = self.calendar_year_days()?;
+        let calendars = self.calendars()?;
+        let calendar = &*calendars.main;
         let linked = self.linked(timeline, plan.linked_ids(&values).0)?;
         let find = |id: &str| linked.get(id).map(Linked::source);
-        let own = data(of, &plan.fields, |_| true);
-        let mut unsure: Vec<(&[String], String, i64)> = vec![];
+        let own = data(of, &plan.fields, &calendars, |_| true);
+        let mut unsure: Vec<(&[String], String, Bounds)> = vec![];
         for path in read.uses() {
             let (label, sort) = &plan.shape.names[&path[0]];
             let mut input = Input {
@@ -392,8 +395,8 @@ impl Universe {
                     input.label += &format!(": {}", shape.names[key].0);
                 }
                 let all = there.map(|e| {
-                    let data = Datum::Entry(data(e, &target.fields, |k| k == key));
-                    in_words(&data, &Sort::Entry(shape.clone()), path, year_days)
+                    let data = Datum::Entry(data(e, &target.fields, &calendars, |k| k == key));
+                    in_words(&data, &Sort::Entry(shape.clone()), path, calendar)
                 });
                 let mut all: Vec<String> = all.filter(|s| !s.is_empty()).take(6).collect();
                 if all.len() > 5 {
@@ -403,12 +406,14 @@ impl Universe {
             } else if let Some(c) = entry.calculated.iter().find(|c| c.key == path[0]) {
                 input.shown.clone_from(&c.shown);
             } else if let Some(value) = own.get(&path[0]) {
-                input.shown = in_words(value, sort, &path[1..], year_days);
+                input.shown = in_words(value, sort, &path[1..], calendar);
                 if let (Some(end), Sort::Entry(shape)) = (path.get(1), sort) {
                     input.label += &format!(": {}", shape.names[end].0);
                 }
-                if let Some(Datum::Date { day, about: true }) = at(value, &path[1..]) {
-                    unsure.push((path, input.label.clone(), *day));
+                if let Some(Datum::Date { lo, hi }) = at(value, &path[1..])
+                    && lo != hi
+                {
+                    unsure.push((path, input.label.clone(), (*lo, *hi)));
                 }
             }
             out.inputs.push(input);
@@ -417,13 +422,13 @@ impl Universe {
             return Ok(out);
         }
 
-        // The first and the last day of each year.
+        // The first and the last day each of them can be.
         let mut results: Vec<String> = vec![];
         for ends in 0..1 << unsure.len() {
             let (mut values, mut dates) = (values.clone(), dates.clone());
-            for (i, (path, _, first)) in unsure.iter().enumerate() {
-                let day = first + i64::from(ends >> i & 1) * i64::from(year_days - 1);
-                let date = json!({"entered": "day", "ticks": day});
+            for (i, (path, _, (lo, hi))) in unsure.iter().enumerate() {
+                let day = calendar.day_start(if ends >> i & 1 == 0 { *lo } else { *hi });
+                let date = json!({"calendar": "", "lo": day, "hi": day});
                 match path {
                     [own] => _ = dates.insert(own.trim_start_matches('_').into(), date),
                     [field, end] => values[field][end] = date,
@@ -435,7 +440,7 @@ impl Universe {
                 dates: &dates,
                 ..of
             };
-            let all = plan.work_out(of, &find, year_days, None);
+            let all = plan.work_out(of, &find, &calendars, None);
             match all.into_iter().find(|c| c.key == key) {
                 Some(c) if !c.about && !c.shown.is_empty() => results.push(c.shown),
                 _ => return Ok(out), // something else is unsure too
@@ -447,8 +452,14 @@ impl Universe {
         });
         results.dedup();
         let labels: Vec<&str> = unsure.iter().map(|(_, label, _)| label.as_str()).collect();
-        let gives = if labels.len() > 1 { "give" } else { "gives" };
-        out.note = format!("{} {gives} only the year.", labels.join(" and "));
+        let one_year = |(lo, hi): Bounds| calendar.year_at(lo).is_some_and(|year| hi <= year.1);
+        let says = match (unsure.iter().all(|(.., at)| one_year(*at)), labels.len()) {
+            (true, 1) => "gives only the year",
+            (true, _) => "give only the year",
+            (false, 1) => "isn't exact",
+            (false, _) => "aren't exact",
+        };
+        out.note = format!("{} {says}.", labels.join(" and "));
         if let [first, .., last] = &results[..] {
             let numbers: Option<Vec<f64>> = results.iter().map(|r| r.parse().ok()).collect();
             // Between two whole numbers next to each other there is no other, if it gives only whole ones.
@@ -463,6 +474,20 @@ impl Universe {
     }
 }
 
+impl Universe {
+    fn dates_of(&self, timeline: &str, id: &str) -> Result<Map<String, Value>, CoreError> {
+        let sql = format!(
+            "SELECT x.dates_meta, x.exists_from_lo, x.exists_from_hi, x.exists_to_lo, x.exists_to_hi FROM ({}) x",
+            resolved(Fact::Entity, "x.entity_id = :id")
+        );
+        let of = named_params! {":tl": timeline, ":id": id};
+        Ok(self.conn.query_row(&sql, of, |r| {
+            let (from, to) = ((r.get(1)?, r.get(2)?), (r.get(3)?, r.get(4)?));
+            Ok(whole(&r.get::<_, String>(0)?, from, to))
+        })?)
+    }
+}
+
 /// What lies at the end of the path.
 fn at<'d>(value: &'d Datum, path: &[String]) -> Option<&'d Datum> {
     match (path, value) {
@@ -472,13 +497,13 @@ fn at<'d>(value: &'d Datum, path: &[String]) -> Option<&'d Datum> {
     }
 }
 
-fn in_words(value: &Datum, sort: &Sort, path: &[String], year_days: u32) -> String {
+fn in_words(value: &Datum, sort: &Sort, path: &[String], calendar: &Counted) -> String {
     let found = path.iter().try_fold(sort, |sort, key| match sort {
         Sort::Entry(shape) => shape.names.get(key).map(|(_, sort)| sort),
         _ => None,
     });
     match (at(value, path), found) {
-        (Some(value), Some(sort)) => words(value, sort, false, year_days),
+        (Some(value), Some(sort)) => words(value, sort, false, calendar),
         _ => String::new(),
     }
 }

@@ -231,13 +231,14 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
         ("", "", "A letter")
     );
     assert_eq!(
-        (r.from.as_str(), r.from_lo, r.from_hi),
-        ("between year 2 and year 3", Some(730), Some(1095))
+        (r.from.as_str(), r.from_lo.as_ref().unwrap().at),
+        ("between year 2 and year 3", 2.0)
     );
+    assert_eq!(r.from_hi.as_ref().unwrap().at, 3.0);
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
-    let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 8);
+    let before = in_seconds(serde_json::from_str(&text).unwrap());
+    assert_eq!(again["format_version"], 10);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -286,7 +287,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
 #[test]
 fn an_export_from_before_format_3_has_no_folders() {
     let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-2");
-    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    let before = in_seconds(serde_json::from_str(&json(&old)).unwrap());
     assert_eq!(before["format_version"], 2);
     let tmp = tempfile::tempdir().unwrap();
     let info = import(&old, tmp.path()).unwrap();
@@ -313,7 +314,7 @@ fn an_export_from_before_format_3_has_no_folders() {
 #[test]
 fn an_export_from_before_format_4_has_nothing_attached() {
     let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-3");
-    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    let before = in_seconds(serde_json::from_str(&json(&old)).unwrap());
     assert_eq!(before["format_version"], 3);
     let tmp = tempfile::tempdir().unwrap();
     let info = import(&old, tmp.path()).unwrap();
@@ -347,7 +348,7 @@ fn an_export_from_before_format_4_has_nothing_attached() {
 #[test]
 fn an_export_from_before_format_5_has_no_saved_views() {
     let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4");
-    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    let before = in_seconds(serde_json::from_str(&json(&old)).unwrap());
     assert_eq!(before["format_version"], 4);
     let tmp = tempfile::tempdir().unwrap();
     let info = import(&old, tmp.path()).unwrap();
@@ -379,6 +380,9 @@ fn an_export_in_format_4_is_read() {
     let mut lists: Value = serde_json::from_str(&json(&made.path)).unwrap();
     let lists = lists.as_object_mut().unwrap();
     lists["format_version"] = 4.into();
+    lists.remove("calendars");
+    let of_universe = lists["universe"].as_object_mut().unwrap();
+    of_universe.remove("default_calendar");
     for list in ["pictures", "attachments", "entity_versions"] {
         for row in lists[list].as_array_mut().unwrap() {
             let row = row.as_object_mut().unwrap();
@@ -393,8 +397,36 @@ fn an_export_in_format_4_is_read() {
     import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
 }
 
-/// Takes out what came with formats 7 and 8, which holds nothing yet.
+/// The dates of an old fixture as format 10 has them. In years of 365 days.
+fn in_seconds(mut value: Value) -> Value {
+    fn walk(value: &mut Value) {
+        let Value::Object(o) = value else {
+            let items = value.as_array_mut();
+            return items.into_iter().flatten().for_each(walk);
+        };
+        for (key, value) in o {
+            let day = value.as_i64().filter(|d| ![i64::MIN, i64::MAX].contains(d));
+            let dated = ["_from_lo", "_from_hi", "_to_lo", "_to_hi", "diverges_at"];
+            if let Some(day) = day.filter(|_| dated.iter().any(|d| key.ends_with(d))) {
+                *value = (day * 86_400).into();
+            }
+            if ["from", "to"].contains(&&**key) && value.get("entered").is_some() {
+                value["calendar"] = "plain".into();
+            }
+            walk(value);
+        }
+    }
+    walk(&mut value);
+    value["universe"]["default_calendar"] = "plain".into();
+    value
+}
+
+/// Takes out what came with formats 7 to 10, which holds nothing yet but for the one calendar.
 fn without_later(lists: &mut serde_json::Map<String, Value>) {
+    let calendars = lists.remove("calendars").unwrap();
+    assert_eq!(calendars[0]["id"], "plain");
+    assert_eq!(calendars[0]["definition"]["days"], 365);
+    assert_eq!(calendars.as_array().unwrap().len(), 1);
     for list in ["pictures", "attachments"] {
         let rows = lists.get_mut(list).and_then(Value::as_array_mut);
         for row in rows.into_iter().flatten() {
@@ -417,7 +449,7 @@ fn without_later(lists: &mut serde_json::Map<String, Value>) {
 #[test]
 fn an_export_from_before_format_7_has_nothing_moved_or_marked() {
     let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4-pictures");
-    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    let before = in_seconds(serde_json::from_str(&json(&old)).unwrap());
     assert_eq!(before["format_version"], 4);
     let tmp = tempfile::tempdir().unwrap();
     let info = import(&old, tmp.path()).unwrap();
@@ -508,8 +540,19 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         "can't be read",
     );
     refuse(
-        &good.replace("\"format_version\": 8", "\"format_version\": 9"),
+        &good.replace("\"format_version\": 10", "\"format_version\": 11"),
         "newer version",
+    );
+    refuse(
+        &good.replace("\"format_version\": 10", "\"format_version\": 9"),
+        "'calendars' is not known",
+    );
+    refuse(
+        &good.replace(
+            "\"default_calendar\":\"plain\"",
+            "\"default_calendar\": \"x\"",
+        ),
+        "main calendar isn't there",
     );
     refuse(
         &good.replace("sws-universe", "other"),

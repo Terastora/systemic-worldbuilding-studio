@@ -3,8 +3,23 @@ use std::time::Instant;
 use proptest::prelude::*;
 
 use super::*;
+use crate::calendar::Rules;
 
 const YEAR: u32 = 360;
+
+fn plain(days: u32) -> Arc<Counted> {
+    Arc::new(Counted::new(Rules::plain_count(days)).unwrap())
+}
+
+/// That day, or some day of its year. The days are counted from the year 0 on.
+fn on(calendar: &Counted, day: i64, only_year: bool) -> Datum {
+    let at = day * 86_400;
+    let (lo, hi) = match only_year {
+        true => calendar.year_at(at).unwrap(),
+        false => (at, at),
+    };
+    Datum::Date { lo, hi }
+}
 
 fn shape(what: &str, names: &[(&str, &str, Sort)]) -> Shape {
     let names = names.iter();
@@ -84,17 +99,11 @@ fn word(s: &str) -> Datum {
 }
 
 fn day(year: i64, day: i64) -> Datum {
-    Datum::Date {
-        day: year * i64::from(YEAR) + day - 1,
-        about: false,
-    }
+    on(&plain(YEAR), year * i64::from(YEAR) + day - 1, false)
 }
 
 fn in_a_year(year: i64) -> Datum {
-    Datum::Date {
-        day: year * i64::from(YEAR),
-        about: true,
-    }
+    on(&plain(YEAR), year * i64::from(YEAR), true)
 }
 
 fn holding(name: &str, income: Option<f64>, taxed: bool) -> Datum {
@@ -139,20 +148,14 @@ fn told(source: &str, data: &Datum) -> String {
             return all.collect::<Vec<_>>().join("\n");
         }
     };
-    match expression.run(data, YEAR) {
+    match expression.run(data, &plain(YEAR)) {
         Outcome::Is { value, about } => {
             let about = if about { "about " } else { "" };
             match value {
                 Datum::Number(n) => format!("{about}{n}"),
                 Datum::Text(s) => format!("\"{s}\""),
                 Datum::YesNo(b) => format!("{b}"),
-                Datum::Date { day, about } => {
-                    let year = day.div_euclid(YEAR.into());
-                    match about {
-                        true => format!("year {year}"),
-                        false => format!("year {year} day {}", day.rem_euclid(YEAR.into()) + 1),
-                    }
-                }
+                Datum::Date { lo, hi } => plain(YEAR).written_span(lo, hi).unwrap(),
                 other => panic!("{source} gives {other:?}"),
             }
         }
@@ -880,10 +883,11 @@ fn uses_and_new_keys() {
 #[test]
 fn years_of_any_length() {
     let run = |source: &str, year_days: u32, from: (i64, bool), to: (i64, bool)| {
-        let date = |(day, about)| Datum::Date { day, about };
+        let calendar = plain(year_days);
+        let date = |(day, only_year)| on(&calendar, day, only_year);
         let data = entry(&[("_from", date(from)), ("_to", date(to))]);
         let e = Expression::check(source, &person()).unwrap();
-        match e.run(&data, year_days) {
+        match e.run(&data, &calendar) {
             Outcome::Is {
                 value: Datum::Number(n),
                 about,
@@ -960,15 +964,15 @@ fn values_of_another_sort() {
         (
             "_from",
             Datum::Date {
-                day: i64::MIN,
-                about: false,
+                lo: i64::MIN,
+                hi: i64::MIN,
             },
         ),
         (
             "_to",
             Datum::Date {
-                day: i64::MAX,
-                about: false,
+                lo: i64::MAX,
+                hi: i64::MAX,
             },
         ),
         ("sex", word("x")),
@@ -995,12 +999,9 @@ fn values_of_another_sort() {
     }
     let e = Expression::check("1", &person()).unwrap();
     assert_eq!(
-        e.run(&word("no entry"), YEAR),
+        e.run(&word("no entry"), &plain(YEAR)),
         Outcome::Failed(UNKNOWN.into())
     );
-    // A panic inside (a year without days divides by zero) is an answer too.
-    let e = Expression::check("year(entry._to)", &person()).unwrap();
-    assert_eq!(e.run(&edda(), 0), Outcome::Failed(UNKNOWN.into()));
 }
 
 /// On the smallest stack the app has: 1 MiB for the main thread on Windows.
@@ -1073,7 +1074,7 @@ fn limits_of_a_run() {
         let run = |source: &str, data: &Datum| {
             let e =
                 Expression::check(source, &person).unwrap_or_else(|m| panic!("{source}: {m:?}"));
-            match e.run(data, YEAR) {
+            match e.run(data, &plain(YEAR)) {
                 Outcome::Is {
                     value: Datum::Number(n),
                     ..
@@ -1161,7 +1162,7 @@ fn a_run_ends_soon() {
     let source = format!("entry.fiefs.all(f, {}1 > 0)", part.repeat(9));
     let e = Expression::check(&source, &wide).unwrap();
     let start = Instant::now();
-    let outcome = e.run(&data, YEAR);
+    let outcome = e.run(&data, &plain(YEAR));
     assert!(
         matches!(outcome, Outcome::Needs(_) | Outcome::Failed(_)),
         "{outcome:?}"
@@ -1297,7 +1298,7 @@ fn holds(source: &str) {
         }
         Ok(e) => {
             assert_eq!(e.renamed(&|path| path.last().cloned()).unwrap(), source);
-            match (e.run(&edda(), YEAR), e.result()) {
+            match (e.run(&edda(), &plain(YEAR)), e.result()) {
                 (
                     Outcome::Is {
                         value: Datum::Number(_),
@@ -1375,7 +1376,7 @@ fn speed_of_calculations() {
         let e = Expression::check(source, &person).unwrap();
         let start = Instant::now();
         for _ in 0..RUNS {
-            e.run(&edda, YEAR);
+            e.run(&edda, &plain(YEAR));
         }
         println!(
             "check {check:?}, run {:?}: {source}",
@@ -1386,10 +1387,9 @@ fn speed_of_calculations() {
 
 #[test]
 fn comparing_dates() {
-    let year = i64::from(YEAR);
     let run = |source: &str, from: Datum, to: Datum| {
         let e = Expression::check(source, &person()).unwrap();
-        match e.run(&entry(&[("_from", from), ("_to", to)]), YEAR) {
+        match e.run(&entry(&[("_from", from), ("_to", to)]), &plain(YEAR)) {
             Outcome::Is { value, about } => (value, about),
             other => panic!("{source}: {other:?}"),
         }
@@ -1462,18 +1462,32 @@ fn comparing_dates() {
     );
     assert_eq!(told, yes(true, false));
 
-    // An "about" date is its year, whichever of its days it was given with.
-    let late = Datum::Date {
-        day: 1055 * year + 200,
-        about: true,
+    // Between two years, and at a time of a day.
+    let c = plain(YEAR);
+    let read = |text: &str| {
+        let read = c.read(text).unwrap();
+        Datum::Date {
+            lo: read.lo,
+            hi: read.hi,
+        }
     };
+    let either = read("between year 1055 and year 1057");
+    for (source, expected) in [
+        ("year(entry._from)", (Datum::Number(1055.0), true)),
+        ("entry._from < inYear(1056)", yes(true, true)),
+        ("entry._from <= inYear(1057)", yes(true, false)),
+        ("entry._from == entry._to", yes(false, true)),
+        ("years(entry._from, entry._to)", (Datum::Number(1.0), true)),
+    ] {
+        let told = run(source, either.clone(), in_a_year(1056));
+        assert_eq!(told, expected, "{source}");
+    }
+    let (noon, dusk) = (read("year 5 day 2, 12:00"), read("year 5 day 2, 18:00"));
+    let told = |source: &str| run(source, noon.clone(), dusk.clone());
+    assert_eq!(told("entry._from < entry._to"), yes(true, false));
     assert_eq!(
-        run("years(entry._from, entry._to)", late.clone(), day(1101, 3)),
-        (Datum::Number(46.0), true)
-    );
-    assert_eq!(
-        run("entry._from < entry._to", late, day(1055, 3)),
-        yes(true, true)
+        told("days(entry._from, entry._to)"),
+        (Datum::Number(0.0), false)
     );
 
     let e = Expression::check(
@@ -1487,7 +1501,7 @@ fn comparing_dates() {
         value: Datum::Number(1.0),
         about: true,
     };
-    assert_eq!(e.run(&data, YEAR), expected);
+    assert_eq!(e.run(&data, &plain(YEAR)), expected);
 }
 
 /// A number that got too large is no number to go on with.
@@ -1522,8 +1536,8 @@ fn dates_with_neither_end() {
         entry(&[(
             "to",
             Datum::Date {
-                day: i64::MAX,
-                about: false,
+                lo: i64::MAX,
+                hi: i64::MAX,
             },
         )]),
     ] {
@@ -1740,7 +1754,7 @@ fn more_mistakes() {
         value: Datum::YesNo(true),
         about: false,
     };
-    assert_eq!(e.run(&data, YEAR), expected);
+    assert_eq!(e.run(&data, &plain(YEAR)), expected);
 }
 
 /// Nothing linked is 0 of them, but no sum: that one waits for the list.

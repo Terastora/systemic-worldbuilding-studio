@@ -5,7 +5,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 use serde_json::json;
-use sws_core::{CoreError, FieldDef, FieldKind, Universe, plain_count_ticks};
+use sws_core::{CoreError, FieldDef, FieldKind, Universe};
 
 fn field(key: &str, kind: FieldKind) -> FieldDef {
     FieldDef {
@@ -318,11 +318,11 @@ fn attributes_are_validated_against_the_effective_fields() {
     u.apply_type_change(&chars, &f, 2).unwrap();
 
     let ok = json!({"age": 30, "title": "Queen", "code": "ABC", "status": "alive", "friends": ["oren"],
-                    "lifespan": {"from": {"entered": "year 389", "ticks": 1}, "to": {"entered": "year 438", "ticks": 2}}});
+                    "lifespan": {"from": {"entered": "year 389", "lo": 1, "hi": 1}, "to": {"entered": "year 438", "lo": 2, "hi": 3}}});
     assert!(u.validate_attributes(&chars, &ok).unwrap().is_empty());
 
     let bad = json!({"age": -1, "code": "abcd", "status": "dead", "friends": ["oren", "ilse"],
-                     "lifespan": {"from": {"ticks": 5}, "to": {"ticks": 2}}});
+                     "lifespan": {"from": {"lo": 5, "hi": 6}, "to": {"lo": 2, "hi": 4}}});
     let errs: Vec<String> = u
         .validate_attributes(&chars, &bad)
         .unwrap()
@@ -352,7 +352,7 @@ fn attributes_are_validated_against_the_effective_fields() {
 }
 
 #[test]
-fn the_placeholder_calendar_counts_years_and_days() {
+fn the_days_of_a_year_can_be_set() {
     let tmp = tempfile::tempdir().unwrap();
     let u = Universe::create(tmp.path(), "T").unwrap();
     assert_eq!(u.calendar_year_days().unwrap(), 365);
@@ -362,11 +362,6 @@ fn the_placeholder_calendar_counts_years_and_days() {
         u.set_calendar_year_days(0),
         Err(CoreError::InvalidType(_))
     ));
-    assert_eq!(plain_count_ticks("year 2", 400), Some(800));
-    assert_eq!(plain_count_ticks("Year 2 day 10", 400), Some(809));
-    assert_eq!(plain_count_ticks("year -1", 400), Some(-400));
-    assert_eq!(plain_count_ticks("year 2 day 401", 400), None);
-    assert_eq!(plain_count_ticks("sometime", 400), None);
 }
 
 #[test]

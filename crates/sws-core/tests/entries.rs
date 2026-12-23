@@ -159,7 +159,8 @@ fn dates_set_the_entrys_existence_interval() {
     let tmp = tempfile::tempdir().unwrap();
     let (u, chars, _) = world(tmp.path());
     let e = u.create_entry(&chars, "canon", "Ilse").unwrap();
-    let dates = r#"{"from": {"entered": "year 389", "ticks": 141985}, "to": {"entered": "year 438", "ticks": 159870}}"#;
+    let dates =
+        r#"{"from": {"entered": "year 389", "lo": 1, "hi": 2}, "to": {"entered": "year 438"}}"#;
     u.update_entry(
         "canon",
         &e.id,
@@ -176,7 +177,8 @@ fn dates_set_the_entrys_existence_interval() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!((lo, hi), (141985, 159870));
+    // To the last second of year 438. The bounds that were sent don't count.
+    assert_eq!((lo, hi), (141_985 * 86_400, 439 * 365 * 86_400 - 1));
     assert!(
         u.entry("canon", &e.id)
             .unwrap()
@@ -593,7 +595,7 @@ fn a_date_that_cannot_be_read_is_kept_and_flagged() {
     let tmp = tempfile::tempdir().unwrap();
     let (u, chars, _) = world(tmp.path());
     let e = u.create_entry(&chars, "canon", "Ilse").unwrap();
-    let dates = r#"{"from": {"entered": "year 412 da", "ticks": null}}"#;
+    let dates = r#"{"from": {"entered": "year 412 da"}}"#;
     let saved = u
         .update_entry(
             "canon",

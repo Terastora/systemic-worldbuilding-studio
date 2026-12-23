@@ -1,0 +1,125 @@
+//! Dates became seconds and got calendars (#25): nothing the app shows may differ from before. What it showed was
+//! recorded with the last version that stored days, for the seven test worlds and for four made up of every odd
+//! kind of date, with years of 1, 360, 365 and 100,000 days (tests/fixtures/before-calendars). It can't be recorded
+//! again with this code: if something is meant to look different from now on, change what is compared here.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use rusqlite::{Connection, types::Value as Sql};
+use serde_json::{Value, json};
+use sws_core::{Universe, import};
+
+#[path = "common/before.rs"]
+mod before;
+#[path = "common/shown.rs"]
+mod shown;
+use before::{make_v12, recorded};
+use shown::{Seams, shown};
+
+fn unread(_: &Universe, entry: &Value) -> Vec<&'static str> {
+    let ends = entry["dates_unread"].as_array().unwrap();
+    let ends = ends.iter().map(|end| end.as_str().unwrap());
+    ends.map(|end| if end == "from" { "from" } else { "to" })
+        .collect()
+}
+
+fn place(u: &Universe, at: &Value) -> Value {
+    let days = f64::from(u.calendar_year_days().unwrap());
+    let (at, label) = (at["at"].as_f64().unwrap(), at["year"].as_str().unwrap());
+    let year: i64 = label.parse().unwrap();
+    assert_eq!(at.floor(), year as f64);
+    json!([year, ((at - at.floor()) * days).round() as i64])
+}
+
+fn compare(dir: &Path, world: &Path) {
+    let was = std::fs::read_to_string(world.join("shown.json")).unwrap();
+    let was: BTreeMap<String, Value> = serde_json::from_str(&was).unwrap();
+    let mut now = shown(dir, &Seams { unread, place });
+    for (place, page) in &mut now {
+        if place.ends_with("/page") {
+            // How the page now learns of the hints that are compared above.
+            page.as_object_mut()
+                .unwrap()
+                .remove("dates_unread")
+                .unwrap();
+        }
+    }
+    let places = |all: &BTreeMap<String, Value>| all.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(places(&now), places(&was));
+    let differ = was.iter().filter(|(place, was)| now[*place] != **was);
+    let differ: Vec<String> = differ
+        .map(|(place, was)| format!("{place}\n  was {was}\n  now {}", now[place]))
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{}: {} of {} differ\n{}",
+        world.display(),
+        differ.len(),
+        was.len(),
+        differ[..differ.len().min(6)].join("\n")
+    );
+}
+
+#[test]
+fn an_upgraded_universe_shows_the_same_as_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    for world in recorded() {
+        let dir = tmp.path().join(world.file_name().unwrap());
+        drop(make_v12(&world, &dir));
+        compare(&dir, &world);
+    }
+}
+
+/// Every row, but for the version number and the lines about it in the log.
+fn rows(dir: &Path) -> Vec<String> {
+    let conn = Connection::open(dir.join("universe.sqlite")).unwrap();
+    let named = "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+                 AND name NOT LIKE 'entity_fts_%' ORDER BY name";
+    let mut tables = conn.prepare(named).unwrap();
+    let tables = tables.query_map([], |r| r.get::<_, String>(0)).unwrap();
+    let mut all = vec![];
+    for table in tables.map(Result::unwrap) {
+        let but = match table.as_str() {
+            "universe_meta" => "WHERE key <> 'schema_version'",
+            "revision" => "WHERE record_key <> 'schema_version'",
+            _ => "",
+        };
+        let mut query = conn
+            .prepare(&format!("SELECT * FROM {table} {but} ORDER BY 1, 2, 3"))
+            .or_else(|_| conn.prepare(&format!("SELECT * FROM {table} {but} ORDER BY 1, 2")))
+            .unwrap();
+        let columns = query.column_count();
+        let mut found = query.query([]).unwrap();
+        while let Some(row) = found.next().unwrap() {
+            let row = (0..columns).map(|i| row.get::<_, Sql>(i).unwrap());
+            all.push(format!("{table} {:?}", row.collect::<Vec<_>>()));
+        }
+    }
+    all
+}
+
+#[test]
+fn an_old_export_holds_the_same_as_the_upgraded_universe() {
+    let tmp = tempfile::tempdir().unwrap();
+    for world in recorded() {
+        let dir = tmp.path().join(world.file_name().unwrap());
+        drop(make_v12(&world, &dir));
+        drop(Universe::open(&dir).unwrap());
+        let imported = import(&world, &tmp.path().join("imported")).unwrap().path;
+        let (upgraded, imported) = (rows(&dir), rows(Path::new(&imported)));
+        assert!(upgraded.len() > 100);
+        for (a, b) in upgraded.iter().zip(&imported) {
+            assert_eq!(a, b, "{}", world.display());
+        }
+        assert_eq!(upgraded.len(), imported.len());
+    }
+}
+
+#[test]
+fn an_old_export_shows_the_same_as_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    for world in recorded() {
+        compare(Path::new(&import(&world, tmp.path()).unwrap().path), &world);
+    }
+}

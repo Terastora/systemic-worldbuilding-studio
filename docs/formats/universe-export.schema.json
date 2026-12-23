@@ -8,18 +8,44 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 8
+      "const": 10
     },
     "universe": {
-      "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
+      "description": "The universe itself: id, name, created_at, default_calendar (the id of the main calendar) and other settings, all as text.",
       "type": "object",
       "required": [
         "id",
         "name",
-        "created_at"
+        "created_at",
+        "default_calendar"
       ],
       "additionalProperties": {
         "type": "string"
+      }
+    },
+    "calendars": {
+      "description": "How dates are read and written. The main one is named in universe.default_calendar.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "definition": {
+            "type": "object",
+            "description": "The \"kind\" is \"counted\", with the rules it counts by, or \"names\", which only has names."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "definition"
+        ],
+        "additionalProperties": false
       }
     },
     "canon_statuses": {
@@ -287,7 +313,7 @@
           },
           "attributes": {
             "type": "object",
-            "description": "The entry's own fields, by field key."
+            "description": "The entry's own fields, by field key. A date is {\"from\": {...}, \"to\": {...}}, either end may be missing; each has the words in \"entered\", the id of the \"calendar\" they were read with, and \"lo\" and \"hi\", the earliest and latest second they stand for, if they could be read."
           },
           "schema_version": {
             "type": "integer"
@@ -313,7 +339,7 @@
           },
           "dates_meta": {
             "type": "object",
-            "description": "The dates as the author typed them."
+            "description": "The dates as the author typed them: \"from\" and \"to\", each with the words in \"entered\" and the id of the \"calendar\" they were read with. \"lo\" and \"hi\", in seconds, are there only where they can't be read from the columns beside it, such as when the start is after the end."
           },
           "perspective_id": {
             "type": [
@@ -521,7 +547,7 @@
           },
           "dates_meta": {
             "type": "object",
-            "description": "The dates as the author typed them."
+            "description": "The dates as the author typed them: \"from\" and \"to\", each with the words in \"entered\" and the id of the \"calendar\" they were read with. \"lo\" and \"hi\", in seconds, are there only where they can't be read from the columns beside it, such as when the start is after the end."
           },
           "strength": {
             "type": [
@@ -626,7 +652,7 @@
           },
           "dates_meta": {
             "type": "object",
-            "description": "The dates as the author typed them."
+            "description": "The dates as the author typed them: \"from\" and \"to\", each with the words in \"entered\" and the id of the \"calendar\" they were read with. \"lo\" and \"hi\", in seconds, are there only where they can't be read from the columns beside it, such as when the start is after the end."
           },
           "canon_status": {
             "type": "string"
@@ -984,6 +1010,7 @@
     "format",
     "format_version",
     "universe",
+    "calendars",
     "canon_statuses",
     "timelines",
     "types",

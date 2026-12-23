@@ -74,7 +74,7 @@ fn names(list: &[&str]) -> Vec<String> {
 fn changed(w: &World) -> String {
     let id = w.u.create_entry(&w.people, "canon", "Ilse").unwrap().id;
     w.pass("1 minutes");
-    let dates = r#"{"from":{"entered":"year 3","ticks":1095}}"#;
+    let dates = r#"{"from":{"entered":"year 3"}}"#;
     w.save("canon", &id, serde_json::json!({
         "summary": "Keeper", "body_md": "Old text.", "attributes": r#"{"rank":"captain","motto":"Hold"}"#, "dates_meta": dates,
     }));
@@ -168,7 +168,7 @@ fn restoring_puts_every_part_back_as_a_new_change() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(from, 1095);
+    assert_eq!(from, 1095 * 86_400);
     assert_eq!(
         (now.aliases, now.tags),
         (names(&["Lamp", "Owl"]), names(&["coast"]))

@@ -20,7 +20,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::EnumOption;
-use crate::types::{whole_years, year_of, year_start};
+use crate::calendar::Counted;
 
 mod say;
 pub use say::Phrase;
@@ -35,8 +35,6 @@ pub(crate) const UNOPTIMISED: u64 = if cfg!(debug_assertions) { 40 } else { 1 };
 const LINKED: usize = 1_000;
 const TEXT: usize = 2_000;
 const RESULT: usize = 10_000;
-/// Days beyond it can't be counted exactly in decimal numbers; the stored "for ever" bounds lie beyond it too.
-const FARTHEST: u64 = 1 << 53;
 
 /// What a value is.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,10 +66,10 @@ pub(crate) enum Datum {
     /// Also a choice, by its key.
     Text(String),
     YesNo(bool),
-    /// `about`: only the year is known, and `day` is its first day.
+    /// The first and the last second it can be. The time of day counts only between two exact dates.
     Date {
-        day: i64,
-        about: bool,
+        lo: i64,
+        hi: i64,
     },
     Entry(BTreeMap<String, Datum>),
     List(Vec<Datum>),
@@ -191,12 +189,12 @@ impl Expression {
 
     /// Works it out for one entry. Touches no database, no clock but its own time limit, and no files.
     /// Each run may take that long, so whoever runs many needs a limit for all of them together.
-    pub(crate) fn run(&self, entry: &Datum, year_days: u32) -> Outcome {
-        catch_unwind(AssertUnwindSafe(|| self.work_out(entry, year_days)))
+    pub(crate) fn run(&self, entry: &Datum, calendar: &Arc<Counted>) -> Outcome {
+        catch_unwind(AssertUnwindSafe(|| self.work_out(entry, calendar)))
             .unwrap_or_else(|_| Outcome::Failed(UNKNOWN.into()))
     }
 
-    fn work_out(&self, entry: &Datum, year_days: u32) -> Outcome {
+    fn work_out(&self, entry: &Datum, calendar: &Arc<Counted>) -> Outcome {
         let Datum::Entry(data) = entry else {
             return Outcome::Failed(UNKNOWN.into());
         };
@@ -225,7 +223,7 @@ impl Expression {
             }),
         );
         let run = Run {
-            year_days,
+            calendar: calendar.clone(),
             about: about.clone(),
         };
         context.add_variable_as_val(RUN, Box::new(run));
@@ -240,10 +238,7 @@ impl Expression {
             }
             Ok(Value::String(s)) => Datum::Text(s.to_string()),
             Ok(Value::List(parts)) => match parts.as_slice() {
-                [Value::Int(day), Value::Bool(about)] => Datum::Date {
-                    day: *day,
-                    about: *about,
-                },
+                [Value::Int(lo), Value::Int(hi)] => Datum::Date { lo: *lo, hi: *hi },
                 _ => return Outcome::Failed(UNKNOWN.into()),
             },
             Err(ExecutionError::FunctionError { function, message }) => {
@@ -1767,8 +1762,14 @@ static ENV: LazyLock<Arc<Env>> = LazyLock::new(|| {
         (SUM, 3, sum),
         (RECKON, 3, reckon),
         (COMPARE, 4, compare),
-        (YEARS, 3, |args| between(args, whole_years)),
-        (DAYS, 3, |args| between(args, |from, to, _| to - from)),
+        (YEARS, 3, |args| {
+            between(args, |c, from, to| {
+                c.years_between(from, to).unwrap_or(0) as f64
+            })
+        }),
+        (DAYS, 3, |args| {
+            between(args, |c, from, to| c.days_between(from, to) as f64)
+        }),
         (YEAR, 2, year),
         (IN_YEAR, 2, in_year),
     ];
@@ -1799,8 +1800,8 @@ fn decimal<'b, 'v>(n: f64) -> Worked<'b, 'v> {
 fn plain<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     let day: &Day = arg(&args, 0)?;
     let parts: Vec<Box<dyn Val + 'v>> = vec![
-        Box::new(CelInt::from(day.day)),
-        Box::new(CelBool::from(day.about)),
+        Box::new(CelInt::from(day.lo)),
+        Box::new(CelInt::from(day.hi)),
     ];
     Ok(CowVal::owned(CelList::from(parts)))
 }
@@ -1872,22 +1873,27 @@ fn compare<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     };
     let order = if let Some(a) = args[2].downcast_ref::<Day>() {
         let b: &Day = arg(&args, 3)?;
-        let ((a_first, a_last), (b_first, b_last)) = (a.range(run), b.range(run));
-        if a.whole_year || b.whole_year {
-            year_of(a_first, run.year_days).cmp(&year_of(b_first, run.year_days))
-        } else {
-            let possible = [
-                (a_first < b_last, Less),
-                (a_first <= b_last && b_first <= a_last, Equal),
-                (a_last > b_first, Greater),
-            ];
-            let mut answers = possible.iter().filter(|p| p.0).map(|p| holds(p.1));
-            let one = answers.next();
-            if answers.any(|other| Some(other) != one) {
-                run.about.store(true, Ordering::Relaxed);
-            }
-            a_first.cmp(&b_first)
+        let years = a.whole_year || b.whole_year;
+        let exact = a.lo == a.hi && b.lo == b.hi;
+        let place = |at| match (years, exact) {
+            (true, _) => year_of(at, run).map(i128::from),
+            (_, true) => Ok(i128::from(at)),
+            // The last second of a day is still that day.
+            _ => Ok(run.calendar.days_between(0, at)),
+        };
+        let ((a_first, a_last), (b_first, b_last)) =
+            ((place(a.lo)?, place(a.hi)?), (place(b.lo)?, place(b.hi)?));
+        let possible = [
+            (a_first < b_last, Less),
+            (a_first <= b_last && b_first <= a_last, Equal),
+            (a_last > b_first, Greater),
+        ];
+        let mut answers = possible.iter().filter(|p| p.0).map(|p| holds(p.1));
+        let one = answers.next();
+        if answers.any(|other| Some(other) != one) {
+            run.about.store(true, Ordering::Relaxed);
         }
+        a_first.cmp(&b_first)
     } else {
         let (a, b): (&CelDouble, &CelDouble) = (arg(&args, 2)?, arg(&args, 3)?);
         let (a, b) = (*a.inner(), *b.inner());
@@ -1909,21 +1915,29 @@ fn rounded(n: f64) -> f64 {
 }
 
 /// Counts from one date to another, and notes when a missing day could change the answer.
-fn between<'b, 'v>(args: Args<'b, 'v>, counted: fn(i64, i64, u32) -> i64) -> Worked<'b, 'v> {
+fn between<'b, 'v>(args: Args<'b, 'v>, counted: fn(&Counted, i64, i64) -> f64) -> Worked<'b, 'v> {
     let run: &Run = arg(&args, 0)?;
     let (from, to): (&Day, &Day) = (arg(&args, 1)?, arg(&args, 2)?);
-    let ((from_first, from_last), (to_first, to_last)) = (from.range(run), to.range(run));
-    let least = counted(from_last, to_first, run.year_days);
-    let most = counted(from_first, to_last, run.year_days);
-    if least != most {
+    let c = &run.calendar;
+    if counted(c, from.hi, to.lo) != counted(c, from.lo, to.hi) {
         run.about.store(true, Ordering::Relaxed);
     }
-    decimal(counted(from_first, to_first, run.year_days) as f64)
+    decimal(counted(c, from.lo, to.lo))
 }
 
 fn year<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     let (run, day): (&Run, &Day) = (arg(&args, 0)?, arg(&args, 1)?);
-    decimal(year_of(day.day, run.year_days) as f64)
+    let year = year_of(day.lo, run)?;
+    if year != year_of(day.hi, run)? {
+        run.about.store(true, Ordering::Relaxed);
+    }
+    decimal(year as f64)
+}
+
+// shortcut: in the calendar's own count of years, not that of its eras; no calendar with eras can be made yet (#25).
+fn year_of(tick: i64, run: &Run) -> Result<i64, ExecutionError> {
+    let date = run.calendar.date_at(tick);
+    Ok(date.ok_or_else(|| failed(UNKNOWN))?.year)
 }
 
 fn in_year<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
@@ -1932,11 +1946,11 @@ fn in_year<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     if n.fract() != 0.0 {
         return Err(failed("inYear needs a whole year."));
     }
-    let day = year_start(n as i64, run.year_days).filter(|d| d.unsigned_abs() <= FARTHEST);
-    let day = day.ok_or_else(|| failed(TOO_LARGE))?;
+    let year = run.calendar.year_range(n as i64);
+    let (lo, hi) = year.ok_or_else(|| failed(TOO_LARGE))?;
     Ok(CowVal::owned(Day {
-        day,
-        about: true,
+        lo,
+        hi,
         whole_year: true,
     }))
 }
@@ -1946,27 +1960,16 @@ static OWN_TYPE: LazyLock<Type> = LazyLock::new(|| Type::new_opaque_type("sws"))
 /// What our functions know of the run they belong to.
 #[derive(Debug, Clone)]
 struct Run {
-    year_days: u32,
+    calendar: Arc<Counted>,
     about: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Clone)]
 struct Day {
-    day: i64,
-    about: bool,
+    lo: i64,
+    hi: i64,
     /// From `inYear`.
     whole_year: bool,
-}
-
-impl Day {
-    /// The first and the last day it can be, whichever day of its year an `about` date was given with.
-    fn range(&self, run: &Run) -> (i64, i64) {
-        let first = year_start(year_of(self.day, run.year_days), run.year_days);
-        match (self.about, first) {
-            (true, Some(first)) => (first, first + i64::from(run.year_days) - 1),
-            _ => (self.day, self.day),
-        }
-    }
 }
 
 macro_rules! own_value {
@@ -2044,10 +2047,11 @@ fn value<'a>(
         (Datum::Text(s), Sort::Choice(options)) if options.iter().any(|o| o.key == *s) => {
             Box::new(CelString::from(s.as_str()))
         }
-        (Datum::Date { day, about }, Sort::Date) if day.unsigned_abs() <= FARTHEST => {
+        // One without an earliest or a latest moment counts as not filled in.
+        (Datum::Date { lo, hi }, Sort::Date) if *lo != i64::MIN && *hi != i64::MAX => {
             Box::new(Day {
-                day: *day,
-                about: *about,
+                lo: *lo,
+                hi: *hi,
                 whole_year: false,
             })
         }

@@ -36,6 +36,7 @@ import type { GraphQuery } from "./bindings/GraphQuery";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
 import type { PastAttachment } from "./bindings/PastAttachment";
+import type { Moment } from "./bindings/Moment";
 import type { PastEntry } from "./bindings/PastEntry";
 import type { Related } from "./bindings/Related";
 import type { RelatedPair } from "./bindings/RelatedPair";
@@ -53,7 +54,7 @@ import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, Moment, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { Attachment, AttachmentEdit, Framing, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphPreset, GraphQuery };

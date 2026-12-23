@@ -30,7 +30,7 @@ beforeEach(() => {
   war = {
     id: "war", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: "It began.", canon_status: "canon", canon_label: "Canon",
     attributes: JSON.stringify({ place: "ford", cause: "Tolls", result: `- Peace at [Weir](${entityHref("weir")})\n- **Tolls** end`, dead: 900, allies: ["ash", "lost"], old: "kept" }),
-    dates_meta: '{"from":{"entered":"year 1014","ticks":1}}', linked_from: [], links: [target("ford", "Upper Ford"), target("weir", "Weir")], archived_links: [target("ash", "House Ash")],
+    dates_meta: '{"from":{"entered":"year 1014"}}', dates_unread: [], linked_from: [], links: [target("ford", "Upper Ford"), target("weir", "Weir")], archived_links: [target("ash", "House Ash")],
     box_caption: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
   };
   invoke.mockReset();

@@ -19,7 +19,7 @@ beforeEach(() => {
   saved = [];
   maud = {
     id: "maud", type_id: "noble", type_name: "Noble", name: "Maud", summary: "Queen for twenty years", body_md: "She rode north.", canon_status: "canon", canon_label: "Canon",
-    attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968","ticks":353320}}', linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], archived_links: [], box_caption: "", links: [], archived: false, own_version: true,
+    attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968"}}', dates_unread: [], linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], archived_links: [], box_caption: "", links: [], archived: false, own_version: true,
     aliases: ["Owl"], tags: ["coast"], calculated: [], attachments: [{ sha256: "aa", name: "maud.png", caption: "", picture: true, kind: "PNG", bytes: 9, width: 10, height: 10, in_box: false, framing: {} }],
   };
   invoke.mockReset();

@@ -5,7 +5,7 @@ use std::path::Path;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sws_core::{Calculated, CoreError, EntryPatch, FieldDef, RelationshipType, Universe};
-use sws_core::{copy_entries, export, import, plain_count_ticks, validate};
+use sws_core::{copy_entries, export, import, validate};
 
 struct World {
     u: Universe,
@@ -76,7 +76,7 @@ fn world() -> World {
     ]);
     w.apply(&w.person.clone(), &fields).unwrap();
     w.sql(
-        "INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 999999)",
+        "INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 999999 * 86400)",
     );
     w
 }
@@ -152,14 +152,10 @@ impl World {
         self.u.update_entry(timeline, id, &patch).unwrap();
     }
     fn dates(&self, timeline: &str, id: &str, from: &str, to: &str) {
-        let days = self.u.calendar_year_days().unwrap();
         let ends = [("from", from), ("to", to)].into_iter();
         let ends = ends
             .filter(|(_, text)| !text.is_empty())
-            .map(|(end, text)| {
-                let ticks = plain_count_ticks(text, days);
-                (end.to_string(), json!({"entered": text, "ticks": ticks}))
-            });
+            .map(|(end, text)| (end.to_string(), json!({"entered": text})));
         let patch = EntryPatch {
             dates_meta: Some(Value::Object(ends.collect()).to_string()),
             ..Default::default()
@@ -1007,23 +1003,31 @@ fn a_value_under_a_calculated_field_is_named_and_kept() {
     assert_eq!(values["many"], 7);
 }
 
+/// Dates keep their words and bounds, new words aren't understood, and calculations count years of 365 days.
 #[test]
-fn a_year_without_days_is_refused_and_never_used() {
+fn a_damaged_calendar_stops_nothing() {
     let w = world();
     let (edda, ..) = edda(&w);
-    for days in ["0", "100001", "many"] {
-        w.sql(&format!(
-            "INSERT OR REPLACE INTO universe_meta(key, value) VALUES ('calendar_year_days', '{days}')"
-        ));
+    let page = w.u.entry("canon", &edda).unwrap();
+    for definition in ["{}", "3", r#"{"count": {"days": 0}}"#] {
+        w.sql(&format!("UPDATE calendar SET definition = '{definition}'"));
         assert_eq!(w.u.calendar_year_days().unwrap(), 365);
-        assert_eq!(w.told(&edda, "age"), "49");
+        assert_eq!(w.u.entry("canon", &edda).unwrap(), page);
         validate(&w.dir).unwrap();
         copy_entries(&w.dir).unwrap();
         let made = export(&w.dir, None, false).unwrap();
         let into = w.dir.parent().unwrap().join("into");
-        let error = import(Path::new(&made.path), &into).unwrap_err();
-        assert!(error.to_string().contains("days per year"), "{error}");
+        let made = import(Path::new(&made.path), &into).unwrap();
+        let copy = Universe::open(Path::new(&made.path)).unwrap();
+        assert_eq!(
+            copy.entry("canon", &edda).unwrap().unwrap().calculated,
+            page.as_ref().unwrap().calculated
+        );
     }
+    w.dates("canon", &edda, "year 9", "");
+    let now = w.u.entry("canon", &edda).unwrap().unwrap();
+    assert_eq!(now.dates_unread, ["from"]);
+    assert!(now.dates_meta.contains("year 9"));
 }
 
 #[test]

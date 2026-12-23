@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::dates::{Bounds, OPEN_END, OPEN_START};
 use crate::relationships::comparable;
 use crate::resolve::{Fact, resolved};
 use crate::{
@@ -101,6 +102,16 @@ impl State {
             Some(Value::Object(o)) => o.clone(),
             _ => Map::new(),
         }
+    }
+
+    fn bounds(&self, start: &str, open: Bounds) -> Bounds {
+        let at = |end| {
+            self.version
+                .as_ref()?
+                .get(&format!("{start}_{end}"))?
+                .as_i64()
+        };
+        at("lo").zip(at("hi")).unwrap_or(open)
     }
 
     /// The attachments in their order.
@@ -276,6 +287,16 @@ impl Universe {
 
     /// The entry as the save `seq` left it.
     pub fn past_entry(&self, timeline: &str, id: &str, seq: i64) -> Result<PastEntry, CoreError> {
+        Ok(self.past_state(timeline, id, seq)?.0)
+    }
+
+    /// Also what its dates stood for.
+    fn past_state(
+        &self,
+        timeline: &str,
+        id: &str,
+        seq: i64,
+    ) -> Result<(PastEntry, (Bounds, Bounds)), CoreError> {
         let gone = || CoreError::NotFound("this version is no longer in the history".into());
         let (mut rows, type_id, _) = self.log_of(timeline, id)?;
         if !rows.iter().any(|r| r.seq == seq) {
@@ -320,9 +341,13 @@ impl Universe {
                 ..a.clone()
             });
         }
+        let bounds = (
+            state.bounds("exists_from", OPEN_START),
+            state.bounds("exists_to", OPEN_END),
+        );
         let (attributes, worked_out_now) =
             self.under_present_keys(&type_id, seq, state.object("attributes"))?;
-        Ok(PastEntry {
+        let past = PastEntry {
             name: state.text("name").into(),
             summary: state.text("summary").into(),
             body_md: state.text("body_md").into(),
@@ -336,7 +361,8 @@ impl Universe {
             tags,
             attachments,
             worked_out_now,
-        })
+        };
+        Ok((past, bounds))
     }
 
     /// Puts back the state the save `seq` left, as a new change in this timeline. With `archiving` (undo), the
@@ -351,9 +377,9 @@ impl Universe {
         archiving: bool,
     ) -> Result<SavedEntry, CoreError> {
         let tx = self.writing()?;
-        let mut past = self.past_entry(timeline, id, seq)?;
+        let (mut past, bounds) = self.past_state(timeline, id, seq)?;
         let last = self.log_of(timeline, id)?.0.last().map_or(seq, |r| r.seq);
-        let now = self.past_entry(timeline, id, last)?;
+        let (now, bounds_now) = self.past_state(timeline, id, last)?;
         let known = self
             .canon_statuses()?
             .iter()
@@ -401,7 +427,7 @@ impl Universe {
             let json = [&e.attributes, &e.dates_meta];
             (parts.map(String::clone), json.map(String::clone))
         };
-        if text(&past) == text(&now) {
+        if text(&past) == text(&now) && bounds == bounds_now {
             let saved = self.saved_entry(timeline, id, vec![])?;
             tx.commit()?;
             return Ok(SavedEntry {
@@ -423,6 +449,7 @@ impl Universe {
                 dates_meta: Some(past.dates_meta),
                 box_caption: Some(past.box_caption),
             },
+            Some(bounds),
         )?;
         tx.commit()?;
         Ok(SavedEntry {

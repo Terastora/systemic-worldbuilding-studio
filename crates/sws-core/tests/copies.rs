@@ -225,10 +225,10 @@ fn a_file_holds_the_head_the_article_and_the_relationships() {
             attributes: Some(
                 serde_json::json!({"rank": "k", "liege": osric, "tall": true, "motto": nasty,
                     "deeds": format!("- beside [him](swu://entity/{osric})"),
-                    "born": {"from": {"entered": "year 3", "ticks": 730}}})
+                    "born": {"from": {"entered": "year 3"}}})
                 .to_string(),
             ),
-            dates_meta: Some(r#"{"from": {"entered": "year 2", "ticks": 365}}"#.into()),
+            dates_meta: Some(r#"{"from": {"entered": "year 2"}}"#.into()),
             box_caption: Some(format!("With [Osric](swu://entity/{osric})")),
             ..Default::default()
         },

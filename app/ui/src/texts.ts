@@ -666,7 +666,7 @@ export const T = {
     value: (label: string, value: string) => `${label}: ${value}`,
     strength: (n: number) => `Strength: ${n}`,
     gone: "not in this timeline",
-    either: (first: number, last: number) => `${first}/${last}`,
+    either: (first: string, last: string) => `${first}/${last}`,
     /** A block's count, in its entries' type. A plain English plural: a name that already ends in s is left. */
     of: (n: number, type: string) => `${n} ${n === 1 || /s$/i.test(type) ? type.toLowerCase() : type.toLowerCase().replace(/([^aeiou])y$/, "$1ie") + "s"}`,
     earlier: "earlier",

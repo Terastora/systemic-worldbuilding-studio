@@ -20,7 +20,7 @@ const person = {
 const ilse = {
   id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "Queen", canon_status: "canon", canon_label: "Canon", archived: false, own_version: true, aliases: ["Owl"], tags: ["coast"],
   body_md: "## Youth\n\nBorn in [Saltmarch](swu://entity/salt).\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] one",
-  calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
+  calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"calendar":"plain","entered":"soon"}}', dates_unread: ["from"],
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], archived_links: [], box_caption: "", links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
   attachments: [
     { sha256: "aa", name: "harbour.png", caption: "The harbour", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {} },
@@ -34,9 +34,11 @@ const kinds = [{
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,
   fields: [field("seat", "text")], used: 4,
 }];
+/** As the core places a day of a year of 365 days. */
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year) });
 const reigns = [1, 2, 3, 4].map((n) => ({
   id: `r${n}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id: "salt", name: "Saltmarch", type_name: "People", archived: n === 1 },
-  from: `year ${n}`, to: `year ${n + 1}`, from_lo: n * 365, from_hi: n * 365, to_lo: (n + 1) * 365, to_hi: (n + 1) * 365, strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",
+  from: `year ${n}`, to: `year ${n + 1}`, from_lo: at(n), from_hi: at(n), to_lo: at(n + 1), to_hi: at(n + 1), strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",
   claimed_by: null, own_version: true, removed: n === 4, problems: n === 2 ? [{ key: "dates", message: "Too long" }] : [],
 }));
 const tied = (id: string, name: string, step: number, via: string | null) => ({ id, name, type_id: "person", type_name: "People", step, via, archived: step === 1, canon_status: "canon", from: "", to: "", more: step });

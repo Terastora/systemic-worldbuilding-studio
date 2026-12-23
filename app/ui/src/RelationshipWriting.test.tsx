@@ -11,16 +11,18 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
-const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
+const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
 const kind = (id: string, forward: string, inverse: string, source: string[], target: string[], more: Partial<RelationshipType> = {}): RelationshipType => ({
   id, key: id, name: id, forward_label: forward, inverse_label: inverse, wording: { forward_past: "", inverse_past: "", by_field: null }, directed: true, acyclic: false,
   source_must_exist: false, target_must_exist: false, allowed_source_types: source, allowed_target_types: target, max_sources: null, max_targets: null, fields: [], used: 1, ...more,
 });
 const seat = { id: "f1", key: "seat", label: "Seat", kind: "text" as const, required: false, indexed: false, min: null, max: null, pattern: null, options: [], target_type: null };
 const kinds = [kind("reign", "rules", "ruled by", ["noble"], ["holding"], { fields: [seat] }), kind("liege", "liege of", "vassal of", ["noble"], ["noble"])];
+/** As the core places a day of a year of 365 days. */
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year) });
 const line = (id: string, name: string, year: number, more: Partial<Related> = {}): Related => ({
   id: `r-${id}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id, name, type_name: "Noble", archived: false },
-  from: `year ${year}`, to: `year ${year + 5}`, from_lo: year * 365, from_hi: year * 365, to_lo: (year + 5) * 365, to_hi: (year + 5) * 365,
+  from: `year ${year}`, to: `year ${year + 5}`, from_lo: at(year), from_hi: at(year), to_lo: at(year + 5), to_hi: at(year + 5),
   strength: null, status: "", canon_status: "canon", source: "", notes: "", metadata: "{}", claimed_by: null, own_version: true, removed: false, problems: [], ...more,
 });
 let store: Related[];
@@ -200,7 +202,7 @@ test("a_line_stays_where_it_is_while_it_is_edited", async () => {
   await open();
   await openLine("Aldric");
   type("From", "year 2000");
-  store[0] = { ...store[0], from_lo: 2000 * 365, from_hi: 2000 * 365, phrase: "rules" };
+  store[0] = { ...store[0], from_lo: at(2000), from_hi: at(2000), phrase: "rules" };
   await wait(700);
   expect(names()).toEqual(["Aldric", "Osric", "Edda"]);
   expect(document.activeElement).not.toBe(document.body);

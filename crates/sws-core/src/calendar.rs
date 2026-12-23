@@ -501,6 +501,66 @@ impl Counted {
         Some((to.date_at(lo)?, to.date_at(hi)?))
     }
 
+    // For calculations and drawing, which go by days: the time of day doesn't count.
+
+    fn day_at(&self, tick: i64) -> i128 {
+        (i128::from(tick) - self.zero).div_euclid(self.day_seconds().into())
+    }
+
+    /// Days from one second to another, negative if `to` is the earlier one.
+    pub(crate) fn days_between(&self, from: i64, to: i64) -> i128 {
+        self.day_at(to) - self.day_at(from)
+    }
+
+    /// The same in whole years.
+    pub(crate) fn years_between(&self, from: i64, to: i64) -> Option<i64> {
+        if self.days_between(from, to) < 0 {
+            return Some(-self.years_between(to, from)?);
+        }
+        let (from, to) = (self.date_at(from)?, self.date_at(to)?);
+        let not_yet = (to.month, to.day) < (from.month, from.day);
+        Some(to.year - from.year - i64::from(not_yet))
+    }
+
+    pub(crate) fn day_start(&self, tick: i64) -> i64 {
+        self.second_of(self.day_at(tick)).unwrap_or(tick)
+    }
+
+    /// The first and the last second of a year.
+    pub(crate) fn year_range(&self, year: i64) -> Option<(i64, i64)> {
+        let end = self.second_of(self.year_start(year.checked_add(1)?))?;
+        Some((self.second_of(self.year_start(year))?, end - 1))
+    }
+
+    /// The same of the year a second lies in.
+    pub(crate) fn year_at(&self, tick: i64) -> Option<(i64, i64)> {
+        self.year_range(self.date_at(tick)?.year)
+    }
+
+    /// The year and how much of it has gone by on that day, and the year as it is written. Rounded: for drawing only.
+    pub(crate) fn place(&self, tick: i64) -> Option<(f64, String)> {
+        let date = self.date_at(tick)?;
+        let start = self.year_start(date.year);
+        let gone = (self.day_at(tick) - start) as f64;
+        let days = (self.year_start(date.year + 1) - start) as f64;
+        let label = self.label(&date, self.rules.writing.era)?;
+        Some((date.year as f64 + gone / days, label.text()))
+    }
+
+    /// From one second to another: "year 412" if that is all of it, "year 412 day 3" for one day.
+    pub(crate) fn written_span(&self, lo: i64, hi: i64) -> Option<String> {
+        let (a, b) = (self.date_at(lo)?, self.date_at(hi)?);
+        if lo == hi {
+            let day = self.day_start(lo) == lo;
+            return self.written(&a.to(if day { Unit::Day } else { Unit::Minute }));
+        }
+        let mut whole = [Unit::Year, Unit::Month].into_iter().map(|unit| a.to(unit));
+        match whole.find(|unit| self.extent(unit) == Some((lo, hi))) {
+            Some(unit) => self.written(&unit),
+            None => self.written_range(&a, &b),
+        }
+    }
+
     /// The name of its day of the week, if the calendar has weeks.
     pub fn weekday(&self, date: &Date) -> Option<&str> {
         let place = &self.rules.place;

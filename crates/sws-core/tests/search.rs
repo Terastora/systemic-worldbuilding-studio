@@ -192,7 +192,7 @@ fn type_tag_status_and_fields_narrow_with_and_without_words() {
             r#"{{"rank": "king", "age": 40, "motto": "Über Alles", "alive": false, "allies": ["{a}", "{c}"]}}"#
         ),
     );
-    set(&c, r#"{"rank": "kingsguard", "age": 41.5, "alive": true, "born": {"from": {"entered": "year 12 day 3", "ticks": 4382}, "to": {"entered": "year 80", "ticks": 29200}}}"#.into());
+    set(&c, r#"{"rank": "kingsguard", "age": 41.5, "alive": true, "born": {"from": {"entered": "year 12 day 3"}, "to": {"entered": "year 80"}}}"#.into());
 
     let q = |t: &str| text(t);
     let typed = |id: &str| SearchQuery {
