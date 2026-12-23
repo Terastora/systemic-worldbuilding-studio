@@ -63,7 +63,7 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
       </span>
     </>
   );
-  const box = (label: string, value: string, patch: (v: string) => RelationshipPatch, rest: { placeholder?: string; autoFocus?: boolean } = {}) => (
+  const box = (label: string, value: string, patch: (v: string) => RelationshipPatch, rest: { placeholder?: string; list?: string; autoFocus?: boolean } = {}) => (
     <input aria-label={label} value={value} {...rest} onChange={(e) => onChange(patch(e.target.value))} />
   );
   return (
@@ -87,7 +87,12 @@ export function Sentence({ line: r, entryName, kind, statuses, states, yearDays,
           <div className="stand">
             <label>
               {T.relationships.state}
-              {box(T.relationships.state, r.status, (status) => ({ status }), { placeholder: T.relationships.stateHow })}
+              {box(T.relationships.state, r.status, (status) => ({ status }), { placeholder: T.relationships.stateHow, list: "rel-states" })}
+              <datalist id="rel-states">
+                {states.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
             </label>
             {suggested.length > 0 && (
               <div className="used" role="group" aria-label={T.relationships.statesUsed}>

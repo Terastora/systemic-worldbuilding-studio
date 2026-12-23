@@ -1274,6 +1274,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   // The answer can come when another page is open: its Undo would take back something else.
                   onRemoved={(text) => shownNow.current === `${timeline}|${entry.id}` && say(text, true)}
                   onKind={openKind}
+                  onSay={say}
                   onTies={() => openTies(entry)}
                 />
               )}

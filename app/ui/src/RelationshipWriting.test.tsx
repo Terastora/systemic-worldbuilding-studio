@@ -796,3 +796,101 @@ test("a_kinds_own_field_called_from_does_not_share_the_dates_ids", async () => {
   const ids = [...section().querySelectorAll("[id]")].map((e) => e.id);
   expect(new Set(ids).size).toBe(ids.length);
 });
+
+test("the_other_way_round_is_asked_anew_for_another_wording", async () => {
+  await makeKind();
+  fireEvent.change(otherSide(), { target: { value: "is owed by" } });
+  await phrase("fears");
+  await enter(how());
+  expect(saved()).toEqual([]);
+  expect([otherSide().value, otherSide().placeholder]).toEqual(["", "is feared by"]);
+  fireEvent.click(screen.getByLabelText("the same both ways"));
+  await phrase("dreads");
+  await enter(how());
+  expect(saved()).toEqual([]);
+  expect(otherSide().value).toBe("");
+});
+
+test("enter_pressed_too_early_is_forgotten_on_leaving_the_box", async () => {
+  await open();
+  await click("Edit");
+  who().focus();
+  fireEvent.change(who(), { target: { value: "mau" } });
+  fireEvent.keyDown(who(), { key: "Enter" });
+  how().focus();
+  await wait();
+  expect([how().value, calls("add_relationship").length]).toEqual(["", 0]);
+});
+
+test("a_kind_that_reads_so_but_does_not_fit_is_not_made_again_by_just_pressing_enter", async () => {
+  await open();
+  await click("Edit");
+  // A holding is ruled; it can't rule.
+  await phrase("rules");
+  expect(section().textContent).toContain("“rules” is there already, but only from Noble to Holding.");
+  expect(section().querySelector('[aria-selected="true"]')!.textContent).toBe("ruled byNoble");
+  await phrase("vassal of");
+  expect(section().querySelector('[aria-selected="true"]')).toBeNull();
+  await enter(how());
+  expect(screen.queryByRole("textbox", { name: "How it reads the other way" })).toBeNull();
+  fireEvent.keyDown(how(), { key: "ArrowDown" });
+  await enter(how());
+  expect(who()).toBe(document.activeElement);
+});
+
+const pick = async (from: string, item: string) => {
+  await act(async () => void fireEvent.click(within(await menuOn(from)).getByRole("menuitem", { name: item })));
+  await wait();
+};
+test.each([
+  ["another line asked for", () => pick("Osric", "Add another “ruled by”…")],
+  ["Done", () => click("Done")],
+  ["another page", async () => (fireEvent.click(within(openPages()).getByRole("button", { name: "Overview" })), wait())],
+] as [string, () => Promise<unknown>][])("what_is_being_added_with_a_new_entry_is_finished_after_%s", async (_, leave) => {
+  const slow = held();
+  instead = (cmd) => (cmd === "create_entry" ? slow.promise : undefined);
+  await open();
+  await addWith("ruled by");
+  await name("Bo");
+  fireEvent.keyDown(who(), { key: "ArrowDown" });
+  await enter(who());
+  await leave();
+  await act(async () => slow.done({ ...land, id: "new", type_id: "noble", name: "Bo" }));
+  await wait();
+  expect(calls("add_relationship")).toEqual([{ timeline: "canon", entry: "land", kind: "reign", inverse: true, other: "new" }]);
+  expect(screen.getByText("Added: Orrenmark ruled by Bo")).toBeTruthy();
+});
+
+test("a_refusal_after_the_line_is_gone_is_said", async () => {
+  const slow = held();
+  instead = (cmd) => (cmd === "add_relationship" ? slow.promise : undefined);
+  await open();
+  await addWith("ruled by");
+  await name("mau");
+  await enter(who());
+  await click("Done");
+  await act(async () => slow.fail({ kind: "Refused", message: "No." }));
+  await wait();
+  expect(screen.getByText("Not added: Orrenmark ruled by Maud. No.")).toBeTruthy();
+});
+
+test("a_drop_while_a_line_is_saved_is_ignored", async () => {
+  const slow = held();
+  instead = (cmd) => (cmd === "add_relationship" ? slow.promise : undefined);
+  await open();
+  await addWith("ruled by");
+  await name("mau");
+  await enter(who());
+  await act(async () => void window.dispatchEvent(new CustomEvent("sws:entry-dropped", { detail: { id: "edda", name: "Edda" } })));
+  expect(who().value).toBe("Maud");
+  await act(async () => slow.done(line("maud", "Maud", 0, { id: "r-new" })));
+  await wait();
+  expect(who().value).toBe("");
+});
+
+test("all_states_in_use_are_offered_by_the_box_itself", async () => {
+  store = Array.from({ length: 9 }, (_, i) => line(`n${i}`, `N${i}`, 900 + i, { status: `s${i}` }));
+  await open();
+  await openLine("N0");
+  expect([...box("How do things stand?").list!.options].map((o) => o.value)).toEqual(store.map((r) => r.status));
+});

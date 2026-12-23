@@ -292,14 +292,17 @@ test("the_name_follows_the_wording_until_it_is_changed_by_hand", async () => {
   expect(value("Name of this kind")).toBe("Service");
 });
 
-test("suggestions_are_only_offered_and_taken_with_tab_or_a_click", async () => {
+test("suggestions_are_only_offered_and_taken_with_the_right_arrow_or_a_click", async () => {
   await begin();
   fireEvent.change(screen.getByLabelText("From the first side"), { target: { value: "hates" } });
   const other = screen.getByLabelText<HTMLInputElement>("From the other side");
   expect([other.value, other.placeholder]).toEqual(["", "is hated by"]);
-  fireEvent.keyDown(other, { key: "Tab" });
+  expect(fireEvent.keyDown(other, { key: "Tab" })).toBe(true); // goes on, and changes nothing
+  expect(other.value).toBe("");
+  expect(screen.getByRole("button", { name: "Use “is hated by”" }).tabIndex).toBe(0);
+  fireEvent.keyDown(other, { key: "ArrowRight" });
   expect(other.value).toBe("is hated by");
-  expect(fireEvent.keyDown(other, { key: "Tab" })).toBe(true); // the next one goes on
+  expect(fireEvent.keyDown(other, { key: "ArrowRight" })).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Use “hated”" }));
   expect(value("Past form")).toBe("hated");
   expect(value("Past form, other side")).toBe("");

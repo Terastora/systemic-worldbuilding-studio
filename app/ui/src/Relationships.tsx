@@ -31,6 +31,7 @@ type Props = {
   onRemoved: (words: string) => void;
   /** Opens the page of a kind. */
   onKind: (id: string, name: string) => void;
+  onSay: (words: string) => void;
   /** Shows them as a chart. */
   onTies: () => void;
   actions?: Ref<RelationshipActions>;
@@ -100,7 +101,7 @@ function scaleOf(lines: Related[], yearDays: number) {
 }
 
 /** Under an entry's article: how it belongs together with others (#21). */
-export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onKind, onTies, actions }: Props) {
+export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onKind, onSay, onTies, actions }: Props) {
   const entry = ed.draft!;
   const { editing, statuses, yearDays } = ed;
   const [lines, setLines] = useState<Related[]>([]);
@@ -169,11 +170,13 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     setOpen(null);
     setAdding((a) => ({ preset, dropped, n: a.n + 1 }));
   };
+  /** New ones being saved: a drop must not take their line away. */
+  const saving = useRef(0);
   // An entry let go over this section (Folders.tsx).
   const drop = useRef<(e: Event) => void>(undefined);
   drop.current = (e) => {
     const { id, name } = (e as CustomEvent<{ id: string; name: string }>).detail;
-    if (!entry.archived && id !== entry.id) add(null, { id, name });
+    if (!saving.current && !entry.archived && id !== entry.id) add(null, { id, name });
   };
   useEffect(() => {
     const on = (e: Event) => drop.current!(e);
@@ -483,6 +486,8 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
           }}
           onEdit={edit}
           onKind={onKind}
+          onSaving={(on) => void (saving.current += on ? 1 : -1)}
+          onSay={onSay}
         />
       )}
     </section>

@@ -36,6 +36,10 @@ type Props = {
   onMade: () => void;
   onEdit: (id: string) => void;
   onKind: (id: string, name: string) => void;
+  /** While a line is being saved. */
+  onSaving: (on: boolean) => void;
+  /** What came of a save when this line is no longer there to show it. */
+  onSay: (words: string) => void;
 };
 
 /** The phrases chosen last, newest first: a kind's id and which side. */
@@ -60,7 +64,7 @@ async function familyOf(type: string) {
 }
 
 /** A relationship being added: a sentence with two blanks, how and who, in either order. */
-export default function AddRelationship({ timeline, entry, types, kinds, preset, dropped, wanted, example, reads, flush, onAdded, onMade, onEdit, onKind }: Props) {
+export default function AddRelationship({ timeline, entry, types, kinds, preset, dropped, wanted, example, reads, flush, onAdded, onMade, onEdit, onKind, onSaving, onSay }: Props) {
   const [how, setHow] = useState<How | null>(() => {
     const kind = preset && kinds.find((k) => k.id === preset.kind);
     return kind ? { kind, inverse: preset.inverse } : null;
@@ -72,7 +76,8 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
   const [back, setBack] = useState("");
   const [bothWays, setBothWays] = useState(false);
   const [open, setOpen] = useState<Box | null>(null);
-  const [hit, setHit] = useState(0);
+  /** The option moved to; null until then. */
+  const [moved, setHit] = useState<number | null>(null);
   const [family, setFamily] = useState<string[] | null>(null);
   /** The types of the one chosen first; `of`: who that is. */
   const [others, setOthers] = useState<{ of: string; family: string[] } | null>(null);
@@ -82,8 +87,8 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
   const [done, setDone] = useState<{ line: Related; kind?: RelationshipType } | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  /** Enter was pressed before the matches for what is typed had come. */
-  const enter = useRef(false);
+  /** Where Enter was pressed, and on what, before the matches for it had come. */
+  const enter = useRef<{ at: Box; text: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   /** Where the focus goes as soon as it is there; `quiet`: without opening its list. */
   const want = useRef<{ at: Box | "back"; quiet?: boolean } | null>(wanted ? { at: how ? "who" : "how" } : null);
@@ -143,7 +148,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
       .then((list) => {
         if (!live) return;
         setFound({ of: asked, list: list ?? [] });
-        setHit(0);
+        setHit(null);
       });
     return () => void (live = false);
   }, [asked, !who, timeline, allowed.join("|")]);
@@ -153,11 +158,13 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
   const refocus = (at: Box) => {
     if (document.activeElement === document.body || box.current?.contains(document.activeElement)) want.current = { at, quiet: true };
   };
+  const readsAs = (phrase: string, other: string) => `${named(entry.name)} ${phrase} ${named(other)}`;
   /** Saves, making the kind and the entry first if they are new. What was made is not made twice. */
   const save = async (h: How, w: Who) => {
     if (busy.current) return;
     busy.current = true;
     setSaving(true);
+    onSaving(true);
     setError(null);
     setOpen(null);
     let made: RelationshipType | undefined;
@@ -170,7 +177,6 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
         setWho({ id, name, type: type_id });
         onMade();
       }
-      if (!alive.current) return;
       let kind = h.kind;
       if (!kind.id) {
         kind = made = await saveRelationshipType(kind);
@@ -184,12 +190,16 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
       setDone({ line, kind: made });
       refocus("how");
       onAdded(line);
+      if (!alive.current) onSay(T.relationships.added(readsAs(line.phrase, line.other.name)));
     } catch (err) {
-      setError(made ? T.relationships.kindMade(made.name, errorMessage(err)) : errorMessage(err));
+      const why = made ? T.relationships.kindMade(made.name, errorMessage(err)) : errorMessage(err);
+      setError(why);
+      if (!alive.current) onSay(T.relationships.notAdded(readsAs(h.kind[h.inverse ? "inverse_label" : "forward_label"], w.name), why));
       refocus("who");
     } finally {
       busy.current = false;
       setSaving(false);
+      onSaving(false);
     }
   };
   const clear = () => {
@@ -197,8 +207,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
     setHowText("");
     setWho(null);
     setWhoText("");
-    setBack("");
-    setBothWays(false);
+    forgetBack();
     setError(null);
     setDone(null);
   };
@@ -218,8 +227,14 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
     }
     return true;
   };
+  /** The other way round belongs to one wording. */
+  const forgetBack = () => {
+    setBack("");
+    setBothWays(false);
+  };
   const chooseHow = (h: How, words: string) => {
     setHow(h);
+    forgetBack();
     setHowText(words);
     setError(null);
     setDone(null);
@@ -236,8 +251,8 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
     const words = h.kind.id ? reads(h.kind, h.inverse) : h.kind[h.inverse ? "inverse_label" : "forward_label"];
     return { key: h.kind.id ? idOf(h) : words, words, says: typeNames(beyond(h)), pick: () => chooseHow(h, words), ...more };
   };
-  /** The phrases for what is typed; `there`: the one kind that reads so but doesn't fit. */
-  const phrases = (): { list: Option[]; there?: RelationshipType } => {
+  /** The phrases for what is typed; `there`: a kind that reads so already but doesn't fit here. */
+  const phrases = (): { list: Option[]; there?: How } => {
     if (!known) return { list: [] };
     const last = recent();
     const rank = (h: How) => (last.indexOf(idOf(h)) + 1 || 99) * 1e6 - h.kind.used;
@@ -265,7 +280,10 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
     const words = howText.trim().replace(/\s+/g, " ");
     if (list.some((o) => bare(o.words) === bare(words))) return { list };
     const own: Option = { key: "own", words: T.relationships.makeKind(words), make: true, pick: () => chooseHow({ kind: { ...blankKind, forward_label: words, name: nameOf(words) }, inverse: false, own: true }, words) };
-    return { list: [...list, own], there: kinds.find((k) => !k.damaged && (bare(k.forward_label) === bare(words) || bare(k.inverse_label) === bare(words)) && !offered.some((h) => h.kind.id === k.id)) };
+    const alike = kinds.flatMap((kind): How[] => (kind.damaged ? [] : [{ kind, inverse: false }, { kind, inverse: true }])).filter(({ kind: k, inverse }) => bare(k[inverse ? "inverse_label" : "forward_label"]) === bare(words));
+    // It fits, only in other words for this entry: it is in the list.
+    if (alike.some((h) => offered.some((o) => idOf(o) === idOf(h)))) return { list };
+    return { list: [...list, own], there: alike[0] };
   };
   const people = (): Option[] =>
     !whoText.trim()
@@ -276,10 +294,14 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
           ...(allowed.length ? allowed : [entry.type_id]).map((type): Option => ({ key: `new ${type}`, words: T.relationships.newEntry(typeName(type), whoText.trim()), make: true, pick: () => chooseWho({ type, name: whoText.trim() }) })),
         ];
   const { list: options, there = undefined } = open === "how" && !how ? phrases() : { list: open === "who" && !who ? people() : [] };
+  // A second kind that reads like one that is there is only made on purpose.
+  const hit = moved ?? (there && options[0].key === "own" ? -1 : 0);
   const waiting = open === "how" ? !known : !fresh && !!whoText.trim();
   useEffect(() => {
-    if (!enter.current || waiting) return;
-    enter.current = false;
+    const pressed = enter.current;
+    if (!pressed || waiting) return;
+    enter.current = null;
+    if (pressed.at !== open || pressed.text !== (open === "how" ? howText : whoText)) return;
     if (options[0] && !options[0].make) options[0].pick();
   });
 
@@ -293,7 +315,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
   const show = (at: Box) => {
     if (saving || quiet.current || open === at) return;
     setOpen(at);
-    setHit(0);
+    setHit(null);
   };
   const input = (at: Box) => {
     const [value, chosen] = at === "how" ? [howText, how] : [whoText, who];
@@ -307,7 +329,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
         aria-autocomplete="list"
         aria-expanded={listed}
         aria-controls="rel-options"
-        aria-activedescendant={listed ? `rel-option-${hit}` : undefined}
+        aria-activedescendant={listed && options[hit] ? `rel-option-${hit}` : undefined}
         aria-describedby={error ? "rel-add-error" : undefined}
         autoComplete="off"
         spellCheck={false}
@@ -316,12 +338,13 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
         readOnly={saving}
         onFocus={() => show(at)}
         onClick={() => show(at)}
+        onBlur={() => (enter.current = null)}
         onChange={(e) => {
-          enter.current = false;
-          if (at === "how") (setHowText(e.target.value), setHow(null));
+          enter.current = null;
+          if (at === "how") (setHowText(e.target.value), setHow(null), forgetBack());
           else (setWhoText(e.target.value), setWho(null));
           setOpen(at);
-          setHit(0);
+          setHit(null);
           setError(null);
           setDone(null);
         }}
@@ -330,14 +353,14 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             if (open !== at) return show(at);
-            setHit((h) => (h + (e.key === "ArrowDown" ? 1 : options.length - 1)) % (options.length || 1));
+            setHit((hit + (e.key === "ArrowDown" ? 1 : options.length - 1)) % (options.length || 1));
           } else if (e.key === "Enter") {
             e.preventDefault();
             if (chosen) goOn(how, who);
             else if (open !== at) show(at);
-            else if (waiting) enter.current = true;
+            else if (waiting) enter.current = { at, text: value };
             else options[hit]?.pick();
-          } else if (e.key === "Tab" && !e.shiftKey && at === "how" && listed && value.trim() && !options[hit].make) {
+          } else if (e.key === "Tab" && !e.shiftKey && at === "how" && listed && value.trim() && options[hit] && !options[hit].make) {
             // A phrase that is found is taken on the way to who.
             e.preventDefault();
             options[hit].pick();
@@ -399,7 +422,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
           ))}
         </div>
         {open === "who" && allowed.length > 0 && <p>{T.relationships.onlyTypes(typeNames(allowed))}</p>}
-        {there && <p>{T.relationships.onlyBetween(howText.trim(), typeNames(there.allowed_source_types) || T.kinds.anyType, typeNames(there.allowed_target_types) || T.kinds.anyType)}</p>}
+        {there && <p role="status">{T.relationships.onlyBetween(howText.trim(), typeNames(beyond({ ...there, inverse: !there.inverse })) || T.kinds.anyType, typeNames(beyond(there)) || T.kinds.anyType)}</p>}
       </div>
       {how?.own && (
         <div className="other-way">
@@ -411,6 +434,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
             ) : (
               <Suggested
                 data-box="back"
+                tab
                 label={T.relationships.otherWayName}
                 suggestion={suggestion}
                 value={back}
@@ -437,7 +461,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
       <div role="status" className="added">
         {done && (
           <>
-            <span>{T.relationships.added(`${named(entry.name)} ${done.line.phrase} ${named(done.line.other.name)}`)}</span>
+            <span>{T.relationships.added(readsAs(done.line.phrase, done.line.other.name))}</span>
             <button type="button" className="ghost" onClick={() => onEdit(done.line.id)}>{T.relationships.datesDetails}</button>
             {done.kind && <button type="button" className="ghost" onClick={() => onKind(done.kind!.id, done.kind!.name)}>{T.relationships.moreKind}</button>}
           </>
@@ -450,9 +474,12 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
 /** Below the edge of the window it would be missed. */
 const reveal = (e: HTMLElement | null) => void e?.scrollIntoView?.({ block: "nearest" });
 
-type SuggestedProps = { label: string; suggestion: string; placeholder?: string; value: string; className?: string; "data-box"?: string; "data-needed"?: boolean; autoFocus?: boolean; onChange: (v: string) => void; onEnter?: () => void };
-/** A box with a greyed suggestion while it is empty: Tab or a click on its button takes it. */
-export function Suggested({ label, suggestion, placeholder, value, onChange, onEnter, ...rest }: SuggestedProps) {
+type SuggestedProps = {
+  /** Tab takes the suggestion too: only where the box must be filled in, as nobody then gets past it by mistake. */
+  tab?: boolean;
+  label: string; suggestion: string; placeholder?: string; value: string; className?: string; "data-box"?: string; "data-needed"?: boolean; autoFocus?: boolean; onChange: (v: string) => void; onEnter?: () => void };
+/** A box with a greyed suggestion while it is empty: the right arrow or its button takes it. */
+export function Suggested({ label, suggestion, placeholder, tab, value, onChange, onEnter, ...rest }: SuggestedProps) {
   const at = useRef<HTMLInputElement>(null);
   const offered = !value && !!suggestion;
   return (
@@ -466,14 +493,14 @@ export function Suggested({ label, suggestion, placeholder, value, onChange, onE
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Tab" && !e.shiftKey && offered) (e.preventDefault(), onChange(suggestion));
+          if (offered && (e.key === "ArrowRight" || (tab && e.key === "Tab" && !e.shiftKey))) (e.preventDefault(), onChange(suggestion));
           else if (e.key === "Enter" && onEnter) (e.preventDefault(), onEnter());
         }}
       />
       {offered && (
-        // Not a stop of its own: Tab in the box does the same.
-        <button type="button" tabIndex={-1} aria-label={T.relationships.take(suggestion)} title={T.relationships.take(suggestion)} onClick={() => (onChange(suggestion), at.current?.focus())}>
-          {T.relationships.tabKey}
+        // No stop of its own where Tab in the box does the same.
+        <button type="button" tabIndex={tab ? -1 : undefined} aria-label={T.relationships.take(suggestion)} title={T.relationships.take(suggestion)} onClick={() => (onChange(suggestion), at.current?.focus())}>
+          {tab ? T.relationships.tabKey : T.relationships.useIt}
         </button>
       )}
     </span>

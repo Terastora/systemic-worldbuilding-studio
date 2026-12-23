@@ -9,7 +9,7 @@ What it is for: adding a relationship should feel like finishing a sentence, and
 - **How?** finds phrases: each typed word must begin a word of either wording, of the kind's name or of its words by a field. With nothing typed: up to five used last or most, then the rest by who they are with. Ready-made kinds that fit what is typed follow (or a few, if nothing fits this entry), then *Make a new kind: “…”*.
 - **Who?** finds entries, with picture and type, and offers a new entry.
 - Either first. A person narrows the phrases to those that fit both types, a phrase narrows the people. The second choice saves. Enter chooses and goes on; afterwards the line is empty again, with the cursor in *how?*, and *Added: …* offers **Dates and details**.
-- **A new kind** asks one more thing, under the line: `Edda [how?] Maud of Vail`, with a greyed suggestion (Tab or a click takes it) and *the same both ways*. Two equal wordings mean the same. Name from the wording, any type, no rules. *Set more about this kind* follows in the *Added* line. If the relationship is refused after the kind was made, that is said, and trying again uses the kind that is there.
+- **A new kind** asks one more thing, under the line: `Edda [how?] Maud of Vail`, with a greyed suggestion (Tab, the right arrow or a click takes it; on a kind's page Tab only goes on) and *the same both ways*. Two equal wordings mean the same. Name from the wording, any type, no rules. *Set more about this kind* follows in the *Added* line. If the relationship is refused after the kind was made, that is said, and trying again uses the kind that is there.
 - Escape closes the list, then empties the line.
 - An entry dragged from the folders onto the section starts the line with that entry.
 
@@ -36,16 +36,16 @@ They are data in `readyKinds.ts`; nothing reaches a universe unless chosen. All 
 | | is married to | same | both exist while it lasts |
 | | is the sibling of | same | |
 | | is the ancestor of | is descended from | no circles |
-| | is the heir of | has as heir | |
+| | is the heir of | will be succeeded by | |
 | Power and allegiance | rules | is ruled by | the ruler exists while it lasts |
-| | is sworn to | has the oath of | no circles |
+| | is sworn to | commands the loyalty of | no circles |
 | | commands | is commanded by | no circles |
 | | is allied with | same | |
 | Conflict | is at war with | same | |
 | | is the rival of | same | |
 | | hunts | is hunted by | |
 | | betrayed | was betrayed by | |
-| Belonging | is a member of | has as a member | |
+| Belonging | is a member of | includes | |
 | | leads | is led by | |
 | | founded | was founded by | |
 | | owns | is owned by | |

@@ -6,7 +6,7 @@ const all = readyKinds.flatMap((g) => g.kinds);
 
 test.each([
   ["is the parent of", "is the child of"], ["child of", "is the parent of"], ["rules", "is ruled by"], ["hates", "is hated by"], ["steals", "is stolen by"], ["robs", "is robbed by"], ["carries", "is carried by"],
-  ["owes a favour to", "is owed a favour by"], ["is the friend of", "is the friend of"], ["liege of", "vassal of"], ["is a guardian of", "is the ward of"], ["is the squire of", "has as squire"], ["is a priest of", "has as a priest"],
+  ["owes a favour to", "is owed a favour by"], ["is the friend of", "is the friend of"], ["liege of", "vassal of"], ["is a guardian of", "is the ward of"], ["is the squire of", ""], ["knows the name of", ""],
   ["is in love with", "is in love with"], ["dreams about", ""], ["", ""], ["is", ""], ["kiss", ""],
 ])("the other way round of “%s” is “%s”", (words, other) => expect(otherWay(words)).toBe(other));
 

@@ -17,11 +17,11 @@ const groups: { name: string; kinds: Ready[] }[] = [
     { name: "Marriage", reads: ["is married to"], past: ["was married to"], rules: { source_must_exist: true, target_must_exist: true } },
     { name: "Sibling", reads: ["is the sibling of"] },
     { name: "Ancestor", reads: ["is the ancestor of", "is descended from"], rules: { acyclic: true } },
-    { name: "Heir", reads: ["is the heir of", "has as heir"], past: ["was the heir of", "had as heir"] },
+    { name: "Heir", reads: ["is the heir of", "will be succeeded by"], past: ["was the heir of", "was succeeded by"] },
   ] },
   { name: "Power and allegiance", kinds: [
     { name: "Rule", reads: ["rules", "is ruled by"], past: ["ruled", "was ruled by"], rules: { source_must_exist: true } },
-    { name: "Oath", reads: ["is sworn to", "has the oath of"], past: ["was sworn to", "had the oath of"], rules: { acyclic: true } },
+    { name: "Oath", reads: ["is sworn to", "commands the loyalty of"], past: ["was sworn to", "commanded the loyalty of"], rules: { acyclic: true } },
     { name: "Command", reads: ["commands", "is commanded by"], past: ["commanded", "was commanded by"], rules: { acyclic: true } },
     { name: "Alliance", reads: ["is allied with"], past: ["was allied with"] },
   ] },
@@ -32,7 +32,7 @@ const groups: { name: string; kinds: Ready[] }[] = [
     { name: "Betrayal", reads: ["betrayed", "was betrayed by"] },
   ] },
   { name: "Belonging", kinds: [
-    { name: "Membership", reads: ["is a member of", "has as a member"], past: ["was a member of", "had as a member"] },
+    { name: "Membership", reads: ["is a member of", "includes"], past: ["was a member of", "included"] },
     { name: "Leadership", reads: ["leads", "is led by"], past: ["led", "was led by"] },
     { name: "Founding", reads: ["founded", "was founded by"] },
     { name: "Ownership", reads: ["owns", "is owned by"], past: ["owned", "was owned by"] },

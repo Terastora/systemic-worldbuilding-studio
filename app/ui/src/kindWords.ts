@@ -43,7 +43,7 @@ export function otherWay(words: string): string {
   }
   if (/ with$/.test(text)) return text;
   const [verb, ...rest] = text.split(" ");
-  if (noun && lead.startsWith("is ")) return `has as ${/an? $/.exec(lead)?.[0] ?? ""}${noun}`;
+  if (noun) return "";
   if (!isVerb(verb) || verb === "is" || verb === "has") return "";
   if (!rest.length) return `is ${pastOfVerb(verb)[1]} by`;
   return /^(an?|the) \S+ to$/.test(rest.join(" ")) ? `is ${pastOfVerb(verb)[1]} ${rest.slice(0, -1).join(" ")} by` : "";
@@ -51,7 +51,7 @@ export function otherWay(words: string): string {
 
 /** The past form of a wording: “was the parent of”, “ruled”. */
 export function pastOf(words: string): string {
-  const [verb, ...rest] = words.trim().replace(/\s+/g, " ").split(" ");
+  const [verb, ...rest] = words.trim().replace(/\s+/g, " ").replace(/^will be /i, "is ").split(" ");
   const low = verb.toLowerCase();
   if (isVerb(low) || low === "is") return [pastOfVerb(low)[0], ...rest].join(" ");
   // “ruled by”, “liege of”: nothing is said to be in the present.
