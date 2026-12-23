@@ -363,7 +363,7 @@ impl Universe {
 
     /// The dates stored at a place, with their bounds; none if nothing is there.
     fn dates_at(&self, place: &DatePlace) -> Result<Map<String, Value>, CoreError> {
-        let (values, dates) = match place.relationship {
+        let [values, dates] = match place.relationship {
             true => self.relationship_dates(&place.timeline, &place.id)?,
             false => {
                 let sql = format!(
@@ -374,7 +374,7 @@ impl Universe {
                 let found = self.conn.query_row(&sql, of, |r| {
                     let (from, to) = ((r.get(2)?, r.get(3)?), (r.get(4)?, r.get(5)?));
                     let dates = whole(&r.get::<_, String>(1)?, from, to);
-                    Ok((object(&r.get::<_, String>(0)?), dates))
+                    Ok([object(&r.get::<_, String>(0)?), dates])
                 });
                 found.optional()?.unwrap_or_default()
             }

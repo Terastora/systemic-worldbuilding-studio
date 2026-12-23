@@ -1195,9 +1195,9 @@ impl Universe {
         &self,
         timeline: &str,
         id: &str,
-    ) -> Result<(Map<String, Value>, Map<String, Value>), CoreError> {
+    ) -> Result<[Map<String, Value>; 2], CoreError> {
         let row = self.shown_row(timeline, id)?;
-        let dates = row.map(|r| (object(&r.metadata), r.whole_dates()));
+        let dates = row.map(|r| [object(&r.metadata), r.whole_dates()]);
         Ok(dates.unwrap_or_default())
     }
 

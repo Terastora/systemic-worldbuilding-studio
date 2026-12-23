@@ -331,3 +331,57 @@ fn a_place_that_is_not_there_holds_no_old_date() {
     assert_eq!(count(&w.db()), before);
     assert!(Path::new(&w.u.info().path).exists());
 }
+
+/// An exact day, "circa" and a range, in every place a date is typed: the same words and the same time come back.
+#[test]
+fn every_kind_of_date_is_there_again_after_reopening() {
+    // A single day stands for its first moment.
+    for (text, lo, hi) in [
+        ("year 412 day 3", 412 * YEAR + 2 * DAY, 412 * YEAR + 2 * DAY),
+        ("circa 412", 407 * YEAR, 418 * YEAR - 1),
+        ("412-415", 412 * YEAR, 416 * YEAR - 1),
+    ] {
+        let w = world();
+        let dates = json!({"from": {"entered": text}});
+        w.save(json!({"dates_meta": dates.to_string(), "attributes": json!({"born": dates}).to_string()}));
+        let patch = RelationshipPatch {
+            from: Some(text.into()),
+            metadata: Some(json!({"crowned": dates}).to_string()),
+            ..Default::default()
+        };
+        w.u.update_relationship("canon", &w.ada, &w.tie, &patch)
+            .unwrap();
+        let World {
+            tmp, u, ada, tie, ..
+        } = w;
+        drop(u);
+
+        let u = Universe::open(&tmp.path().join("u")).unwrap();
+        let e = u.entry("canon", &ada).unwrap().unwrap();
+        let ties = u.relationships("canon", &ada).unwrap();
+        let r = ties.iter().find(|r| r.id == tie).unwrap();
+        let json = |s: &str| -> Value { serde_json::from_str(s).unwrap() };
+        assert_eq!(json(&e.dates_meta)["from"]["entered"], text);
+        assert_eq!(r.from, text);
+        for end in [
+            &json(&e.attributes)["born"]["from"],
+            &json(&r.metadata)["crowned"]["from"],
+        ] {
+            assert_eq!(
+                [&end["entered"], &end["lo"], &end["hi"]],
+                [&json!(text), &json!(lo), &json!(hi)]
+            );
+        }
+        let db = Connection::open(tmp.path().join("u/universe.sqlite")).unwrap();
+        for sql in [
+            "SELECT exists_from_lo, exists_from_hi FROM entity_version WHERE entity_id = ?1",
+            "SELECT valid_from_lo, valid_from_hi FROM relationship WHERE lineage_id = ?1",
+        ] {
+            let id = if sql.contains("entity") { &ada } else { &tie };
+            let bounds: (i64, i64) = db
+                .query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap();
+            assert_eq!(bounds, (lo, hi), "{text}: {sql}");
+        }
+    }
+}
