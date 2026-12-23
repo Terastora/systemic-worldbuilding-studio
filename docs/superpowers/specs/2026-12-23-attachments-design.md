@@ -93,5 +93,5 @@ Pictures inside article text; pictures on types or universes beyond the page pic
 
 ## Questions for the owner
 1. **Opening a PDF or Word file:** should a click save a copy to Downloads for you to open yourself, or should the app start your PDF or Word program? *Recommended: save a copy.* The app then never starts another program, and you can't by mistake edit the stored file.
-2. **Large pictures:** may the app shrink attached pictures to 2560 pixels, as it does for page pictures? It saves much space in every backup, but small lettering on a big map becomes hard to read. *Recommended: yes, shrink.* Your original is never touched, and full-size maps come with the Maps part.
+2. **Large pictures:** may the app shrink attached pictures to 2560 pixels, as it does for page pictures? It saves much space in every backup, but small lettering on a big map becomes hard to read. *Recommended: yes, shrink.* (Since then the size is 3840 pixels.) Your original is never touched, and full-size maps come with the Maps part.
 3. **Unused files:** do you want a Delete button in the list, for files you pick yourself? *Recommended: yes, after a question.* It can't be undone and the history could no longer bring that file back; only an older backup could. Nothing is ever deleted by itself.

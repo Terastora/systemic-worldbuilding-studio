@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cel = { version = "0.16.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 regex = "1"
