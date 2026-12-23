@@ -26,6 +26,7 @@ import { KEPT } from "./Attachments";
 import BodyEditor from "./BodyEditor";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
+import type { Pictures } from "./PlacedPicture";
 import { named, show } from "./shown";
 import { T } from "./texts";
 
@@ -341,10 +342,12 @@ export function EntryArticle({
   onTies,
   timeline,
   onOpen,
+  pictures,
   children,
 }: {
   /** What stands under the article. */
   children?: ReactNode;
+  pictures: Pictures;
   ed: Editor;
   timeline: string;
   onOpen: (e: { id: string; name: string }) => void;
@@ -467,6 +470,7 @@ export function EntryArticle({
           onBlur={() => void ed.flush()}
           onOpen={onOpen}
           onProblem={ed.setSaveError}
+          pictures={pictures}
         />
       ) : (
         !e.summary && <p className="muted">{T.entry.empty}</p>

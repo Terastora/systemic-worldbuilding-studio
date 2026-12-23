@@ -7,9 +7,12 @@ import { selectedRect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
-import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded } from "./markdown";
+import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded, pictureMarkdown } from "./markdown";
+import { Picture, withLook } from "./placed";
+import { PictureArea, type Pictures, ShownPicture } from "./PlacedPicture";
+import { FIRST } from "./placing";
 import { named } from "./shown";
 import { T } from "./texts";
 
@@ -27,7 +30,10 @@ type Props = {
   onOpen: (e: { id: string; name: string }) => void;
   /** Tells the author that what is on screen can't be saved. */
   onProblem: (message: string) => void;
+  pictures: Pictures;
 };
+/** The same document, with its pictures as the page shows them. */
+const shownExtensions = extensions.map((e) => (e === Picture ? ShownPicture : e));
 type Rect = { left: number; top: number; bottom: number };
 
 const GONE = T.body.gone;
@@ -100,7 +106,7 @@ function typedLink(editor: Editor): Omit<Finding, "rect"> | null {
   return m && { from: $from.start() + m.index, to: $from.pos, query: m[2], typed: m[1] as "[[" | "@" };
 }
 
-function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, onProblem, switcher, onUnreadable }: Props & { switcher: ReactNode; onUnreadable: () => void }) {
+function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, onProblem, pictures, switcher, onUnreadable }: Props & { switcher: ReactNode; onUnreadable: () => void }) {
   const loaded = useRef<{ from: Loaded; originals: readonly Editor["state"]["doc"][]; text: string } | null>(null);
   // Entries linked since the last save, which `links` doesn't list yet.
   const picked = useRef(new Map<string, LinkTarget>());
@@ -119,7 +125,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     setFinding((f) => (typing || f?.typed ? { ...typed, rect } : f));
   };
   const editor = useEditor({
-    extensions,
+    extensions: shownExtensions,
     editable: editing,
     injectCSS: false,
     editorProps: {
@@ -233,6 +239,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           {switcher}
         </div>
       )}
+      <PictureArea editor={editor} editing={editing} pictures={pictures}>
       <EditorContent
         editor={editor}
         className={editing ? "body-editor" : undefined}
@@ -246,6 +253,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           if (el) activate(el, true);
         }}
       />
+      </PictureArea>
       {finding && (
         <Finder key={finding.typed ?? "selection"} finding={finding} timeline={timeline} keys={keys} onPick={pick} onClose={closeFinder} />
       )}
@@ -555,7 +563,7 @@ function Finder({ finding, timeline, keys, onPick, onClose }: { finding: Finding
 const writingKeys = defaultKeymap.map((k) => (/^Alt-Arrow(Left|Right)$/.test(k.key ?? "") ? { ...k, key: undefined } : k));
 
 /** The Markdown itself, in CodeMirror, with the same `[[` and `@` lookup. */
-function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
+function SourceEditor({ value, editing, timeline, onChange, onBlur, pictures }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const text = useRef(value);
@@ -603,5 +611,26 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur }: Props) {
     text.current = value;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
   }, [value]);
+  /** Puts a picture's line before the paragraph the cursor is in. */
+  const put = (sha: string) => {
+    const v = view.current;
+    if (!v) return;
+    const { doc, selection } = v.state;
+    let line = doc.lineAt(selection.main.head);
+    while (line.number > 1 && line.text.trim() && doc.line(line.number - 1).text.trim()) line = doc.line(line.number - 1);
+    v.dispatch({ changes: { from: line.from, insert: `${pictureMarkdown({ sha, alt: "", title: withLook("", FIRST) })}\n\n` }, scrollIntoView: true });
+  };
+  useImperativeHandle(pictures.placing, () => ({
+    hold: () => {},
+    expect: (e) => {
+      const v = view.current;
+      if (!v || !editing || !host.current?.contains(e.target as globalThis.Node)) return undefined;
+      const at = "dataTransfer" in e ? v.posAtCoords({ x: (e as DragEvent).clientX, y: (e as DragEvent).clientY }) : null;
+      if (at !== null) v.dispatch({ selection: { anchor: at } });
+      return (_, sha) => sha && put(sha);
+    },
+    put,
+    menu: () => [],
+  }));
   return <div ref={host} className="body-source" />;
 }

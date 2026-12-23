@@ -2,6 +2,7 @@ import { getSchema } from "@tiptap/core";
 import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import { ChevronDown, ChevronRight, RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   type Entry,
   entryHistory,
@@ -19,6 +20,7 @@ import {
 import { keepFocus, useDialogFocus } from "./dialog";
 import { type Editor, parse } from "./EntryEditor";
 import { converter, extensions } from "./markdown";
+import { PastPicture } from "./PlacedPicture";
 import { named, show } from "./shown";
 import { T } from "./texts";
 
@@ -74,14 +76,17 @@ export function compareTexts(then: string, now: string): Part[] {
 
 function Block({ part, first }: { part: Part; first: boolean }) {
   const box = useRef<HTMLDivElement>(null);
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
   useEffect(() => {
     box.current?.replaceChildren(serializer.serializeNode(part.block));
+    setFrame(box.current?.querySelector<HTMLElement>("figure[data-asset]") ?? null);
     for (const tick of box.current?.querySelectorAll("input") ?? []) tick.ariaLabel = T.body.task(tick.closest("li")?.textContent ?? "");
   }, [part]);
   return (
     <div className={`past-block ${part.change}${first ? "" : " joined"}`}>
       {first && part.change !== "same" && <span className="past-sign">{part.change === "back" ? T.history.comesBack : T.history.goesAway}</span>}
       <div ref={box} className="doc" />
+      {frame && createPortal(<PastPicture sha={frame.dataset.asset!} />, frame)}
     </div>
   );
 }

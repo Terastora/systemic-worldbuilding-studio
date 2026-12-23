@@ -11,6 +11,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import MarkdownIt from "markdown-it";
 import { MarkdownParser, MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
+import { addressOf, Article, Picture, standingPictures } from "./placed";
 import { T } from "./texts";
 
 const ENTITY = "swu://entity/";
@@ -139,7 +140,9 @@ const PlainTables = Extension.create({
 });
 
 export const extensions = [
-  StarterKit.configure({ link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
+  Article,
+  Picture,
+  StarterKit.configure({ document: false, link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
   BulletList.extend(listStyle("-")),
   OrderedList.extend(listStyle(".")),
   TaskList.extend(listStyle("-")),
@@ -195,6 +198,7 @@ function taskLists(tokens: Token[]) {
 const md = new MarkdownIt({ html: true });
 md.normalizeLink = (url) => url;
 md.core.ruler.push("task_lists", (state) => taskLists(state.tokens));
+md.core.ruler.push("standing_pictures", standingPictures);
 
 const isTight = (tokens: Token[], i: number) => {
   while (tokens[++i]?.type.endsWith("_item_open"));
@@ -215,6 +219,7 @@ function parserFor(schema: Schema) {
     code_block: { block: "codeBlock", noCloseToken: true },
     fence: { block: "codeBlock", getAttrs: (t) => ({ language: t.info.trim() || null }), noCloseToken: true },
     hr: { node: "horizontalRule" },
+    picture: { node: "picture", getAttrs: (t) => t.meta },
     hardbreak: { node: "hardBreak" },
     table: { block: "table" },
     thead: { ignore: true },
@@ -243,6 +248,10 @@ const href = (url: string) => {
   const safe = url.replace(/&(?=#?\w+;)|[\\<>]/g, "\\$&");
   return /[\s()<>]/.test(url) || !url ? `<${safe}>` : safe;
 };
+
+/** A link's or picture's title, with the space before it. */
+const titled = (title: string) => (title ? ` "${title.replace(/[\\"]|&(?=#?\w+;)/g, "\\$&")}"` : "");
+export const pictureMarkdown = ({ sha, alt, title }: { sha: string; alt: string; title: string }) => `![${alt}](${addressOf(sha)}${titled(title)})`;
 
 const EMPHASIS = ["bold", "italic", "strike"];
 /** A letter or digit as a character reference, which Markdown treats as punctuation beside a marker. */
@@ -314,6 +323,10 @@ function serializerFor(strict: boolean, apart: boolean) {
         state.write("---");
         state.closeBlock(node);
       },
+      picture(state, node) {
+        state.write(pictureMarkdown(node.attrs as never));
+        state.closeBlock(node);
+      },
       table(state, node) {
         const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
         const width = Math.max(...node.children.map((r) => r.childCount));
@@ -340,7 +353,7 @@ function serializerFor(strict: boolean, apart: boolean) {
       link: {
         open: "[",
         close: (_s: MarkdownSerializerState, mark) =>
-          `](${href(mark.attrs.href)}${mark.attrs.title ? ` "${mark.attrs.title.replace(/[\\"]|&(?=#?\w+;)/g, "\\$&")}"` : ""})`,
+          `](${href(mark.attrs.href)}${titled(mark.attrs.title)})`,
         mixable: true,
       },
       code: {

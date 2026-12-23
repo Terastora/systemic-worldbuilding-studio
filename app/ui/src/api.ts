@@ -1,6 +1,7 @@
 // The only module that talks to the Tauri backend. Types come from Rust via ts-rs (src/bindings).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Attached } from "./bindings/Attached";
 import type { Attachment } from "./bindings/Attachment";
 import type { AttachmentEdit } from "./bindings/AttachmentEdit";
 import type { BackupInfo } from "./bindings/BackupInfo";
@@ -202,7 +203,7 @@ async function sendFile<T>(command: string, owner: string, file: File, tooLarge:
 export const setPicture = (owner: string, file: File) => sendFile<void>("set_picture", owner, file, T.pictures.tooLarge);
 
 // Pictures and files attached to entries (#24), the same in every timeline; see files.ts, which keeps the writes in order.
-export const attach = (id: string, file: File) => sendFile<Attachment[]>("attach", id, file, T.files.tooLarge);
+export const attach = (id: string, file: File) => sendFile<Attached>("attach", id, file, T.files.tooLarge);
 /** The entry's whole list. `known`: the files the change was made on; only of these is one that isn't in `list` removed. */
 export const setAttachments = (id: string, known: string[], list: AttachmentEdit[]) => write<Attachment[]>("set_attachments", { id, known, list });
 /** A stored picture's bytes; anything else is refused. */

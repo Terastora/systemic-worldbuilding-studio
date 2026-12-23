@@ -76,6 +76,7 @@ fn a_picture_in_a_text_is_in_use_until_the_history_forgets_it() {
     w.u.delete_unused_files(&[]).unwrap();
     assert!(w.u.picture_path(&sha).is_ok());
     // Nothing can bring back a deleted entry.
+    w.u.archive_entry(&w.salt).unwrap();
     w.u.delete_entry(&w.salt).unwrap();
     assert_eq!(w.unused(), ["quay.png"]);
 }
