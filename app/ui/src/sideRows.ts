@@ -39,7 +39,7 @@ export function taken(from: RelationshipsOf | undefined, lines: Related[], kinds
   const both = !isDirected(kinds, from.kind);
   return lines
     .filter((r) => !r.removed && r.kind === from.kind && (both || r.inverse === from.inverse))
-    .sort((a, b) => (a.from_lo ?? -Infinity) - (b.from_lo ?? -Infinity) || (a.to_lo ?? Infinity) - (b.to_lo ?? Infinity) || a.other.name.localeCompare(b.other.name));
+    .sort((a, b) => (a.from_lo ?? -Infinity) - (b.from_lo ?? -Infinity) || (a.to_lo ?? Infinity) - (b.to_lo ?? Infinity) || a.other.name.localeCompare(b.other.name, undefined, { numeric: true }));
 }
 
 export type Row = { part: SidesPart; cells: Related[][]; left: Related[] };

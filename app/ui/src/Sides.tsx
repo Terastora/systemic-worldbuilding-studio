@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Ellipsis, Pencil, Plus, Trash2, Undo2, Users } f
 import { type FocusEvent, Fragment, type MouseEvent as Click, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import AddRelationship from "./AddRelationship";
 import { type Category, errorMessage, type FieldDef, type Related, type RelationshipType, relationships } from "./api";
+import type { SidesPart } from "./bindings/SidesPart";
 import type { RelationshipsOf } from "./bindings/RelationshipsOf";
 import { type Editor, LinkedEntry, parse } from "./EntryEditor";
 import type { MenuItem } from "./pictures";
@@ -285,6 +286,8 @@ export function Sides({ f, value, lines, how, ed, ties, add }: Props) {
   /** The side's name again, seen where its column doesn't stand under it. */
   const ofSide = (i: number) => <small className="of-side" aria-hidden="true">{sideName(sides, i)}</small>;
   const left = rows.filter((r) => r.left.length);
+  /** What is told of someone who is on no side. */
+  const waits = (part: SidesPart, r: Related) => [parts.filter((p) => p.from).length > 1 && part.label, when(r.from, r.to)].filter(Boolean).join(", ");
   const row = ({ part, cells }: Row) => {
     const all = cells.flat();
     if (!sides.length || (!editing && !(part.from ? all.length : sides.some((s) => s.text[part.id]?.trim())))) return null;
@@ -372,7 +375,7 @@ export function Sides({ f, value, lines, how, ed, ties, add }: Props) {
             <ul>
               {left.flatMap(({ part, left }) =>
                 left.map((r) => (
-                  <Person key={r.id} r={r} how={how} told={[parts.filter((p) => p.from).length > 1 && part.label, when(r.from, r.to)].filter(Boolean).join(", ")}>
+                  <Person key={r.id} r={r} how={how} told={waits(part, r)}>
                     <span className="side-pick">
                       {sides.map((_, i) => (
                         <button key={i} type="button" aria-label={T.sides.put(named(r.other.name), sideName(sides, i))} onClick={() => place(r.id, i)}>
@@ -385,7 +388,7 @@ export function Sides({ f, value, lines, how, ed, ties, add }: Props) {
               )}
             </ul>
           ) : (
-            left.map(({ part, left }) => <People key={part.id} lines={left} label={part.label} how={how} told={parts.filter((p) => p.from).length > 1 ? () => part.label : undefined} />)
+            left.map(({ part, left }) => <People key={part.id} lines={left} label={part.label} how={how} told={(r) => waits(part, r)} />)
           )}
         </div>
       )}

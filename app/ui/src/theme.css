@@ -4696,7 +4696,7 @@ article .holder > .fact-box {
   font: 600 18px/1.2 var(--display);
   font-stretch: 75%;
 }
-.side-names > div {
+.sides.editing .side-names > div {
   display: flex;
   align-items: center;
   gap: 0.1rem;
@@ -4745,14 +4745,14 @@ article .holder > .fact-box {
 .unsided .linked small {
   font-size: 12.5px;
 }
-.years {
+.sides .years {
   margin: 0.1rem 0 0.15rem;
   font-size: 13px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-ul + .years {
-  margin-top: 0.5rem;
+.sides ul + .years {
+  margin-top: 0.55rem;
 }
 .sides .link,
 .tie-row .link {
@@ -4787,10 +4787,18 @@ ul + .years {
   field-sizing: content;
   resize: vertical;
   padding: 0.35rem 0.55rem;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--fg);
   font: 14.5px/1.4 var(--sans);
 }
 .sides p {
   margin: 0;
+}
+/* Names stand below each other, whether or not each has a picture. */
+.people ul:has(.seal) .linked:not(:has(.seal)) {
+  padding-left: calc(20px + 0.4rem);
 }
 .side-row + .unsided {
   margin-top: 0.9rem;
@@ -4798,7 +4806,7 @@ ul + .years {
 .unsided h4 {
   margin-top: 0;
 }
-.sides:not(.editing) .unsided {
+.sides:not(.editing) .unsided:not(:first-child) {
   padding-top: 0.6rem;
   border-top: 1px solid var(--border);
 }
@@ -4838,6 +4846,9 @@ ul + .years {
 .side-add .finder {
   width: 100%;
 }
+.side-add .finder small {
+  overflow-wrap: normal;
+}
 /* Three or four stand two by two until there is room for one row; then each cell says whose it is. */
 .side-cols.many:not(.side-names) .of-side {
   display: block;
@@ -4847,6 +4858,9 @@ ul + .years {
 }
 .side-cols.many {
   gap: 0.5rem 1.5rem;
+}
+.sides:not(.editing) .many > .side-cell:not(:has(.people, p)) {
+  display: none;
 }
 @container facts (min-width: 560px) {
   .side-cols.many {
@@ -4859,6 +4873,9 @@ ul + .years {
   }
   .side-cols.many:not(.side-names) .of-side {
     display: none;
+  }
+  .sides:not(.editing) .many > .side-cell:not(:has(.people, p)) {
+    display: block;
   }
   .side-add {
     max-width: 30rem;
@@ -4878,6 +4895,20 @@ ul + .years {
   }
   .sides:not(.editing) .side-names {
     display: none;
+  }
+}
+/* Boxes and buttons need more room than names to read. */
+@container facts (max-width: 420px) {
+  .sides.editing .side-cols,
+  .sides.editing .side-cols.many {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .sides.editing .side-cols::before {
+    display: none;
+  }
+  .sides.editing .side-cols:not(.side-names) .of-side {
+    display: block;
   }
 }
 /* What stands on each side, in the type's editor. */
@@ -4930,9 +4961,9 @@ ul + .years {
 .side-parts .check {
   font-size: 13.5px;
 }
-@container parts (min-width: 540px) {
+@container parts (min-width: 400px) {
   .side-parts li {
-    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 8.6rem auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
   }
   .side-parts li > input,
   .side-parts li > select {
@@ -5215,6 +5246,7 @@ ul + .years {
   }
   .fact-group h3::before,
   .fact-group h3::after,
+  .side-cols::before,
   .contents .go::before {
     forced-color-adjust: none;
     background: CanvasText;

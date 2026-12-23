@@ -778,7 +778,7 @@ export const T = {
     /** In the type's editor. */
     question: "What stands on each side?",
     how: "Each line is one row across all sides. Take it from relationships, or leave it to be written on the entry.",
-    tip: "The sides themselves are named on each entry, two to four of them. Only then does it matter who stood where.",
+    tip: "On each entry you name its sides, two to four of them, and say who stood where.",
     which: "Which relationships",
     rowHow: "Shows the entry's relationships of one kind, always as they are now. They are added and changed on the entry, as everywhere else.",
     lineName: (n: number) => `Name of line ${n}`,
