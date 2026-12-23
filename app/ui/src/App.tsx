@@ -146,7 +146,7 @@ export default function App() {
     <div className="start">
       {status}
       <div className="backdrop">
-        <Terrain owner="start" seed="Systemic" zoom={330} />
+        <Terrain header owner="start" seed="Systemic" zoom={330} />
       </div>
       <header className="start-header">
         <h1>{T.appName}</h1>

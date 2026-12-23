@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import css from "./theme.css?raw";
+import { readInk } from "./drawGraph";
 
 // The theme's own colours (#14). Text over maps and pictures needs real pixels, and is measured in the running app.
 type Rgb = number[];
@@ -35,6 +36,7 @@ const pairs: [string, string[], number][] = [
   ["strong", ["selected", "panel"], 4.5],
   ...["fg", "strong", "muted"].map((c): [string, string[], number] => [c, ["selected", "bg"], 4.5]), // a picked unused file
   ["muted", ["hover", "panel"], 4.5],
+  ...["bg", "panel"].map((under): [string, string[], number] => ["mark", [under], 3]), // an entry on a chart of ties
   ["accent-fg", ["accent"], 4.5],
   ["tag-fg", ["tag-bg"], 4.5],
   ["error", ["error-bg"], 4.5],
@@ -54,3 +56,18 @@ for (const [theme, color] of Object.entries(themes))
     });
     expect(low).toEqual([]);
   });
+
+test("the chart of ties follows Windows' high contrast", () => {
+  const forced = css.slice(css.indexOf("@media (forced-colors: active)"));
+  const bordered = forced.slice(0, forced.indexOf("border: 1px solid;"));
+  for (const panel of [".ties-key", ".ties-card", ".ties-list", ".ties-zoom"]) expect(bordered).toContain(panel);
+  window.matchMedia = ((query: string) => ({ matches: query === "(forced-colors: active)" })) as unknown as typeof window.matchMedia;
+  try {
+    const ink = readInk();
+    expect(ink.panel).not.toBe(ink.fg);
+    expect(ink.accent).not.toBe(ink.fg);
+    expect([ink.fg, ink.panel, ink.accent].every(Boolean)).toBe(true);
+  } finally {
+    Reflect.deleteProperty(window, "matchMedia");
+  }
+});

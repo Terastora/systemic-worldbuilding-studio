@@ -550,3 +550,33 @@ A release build with its own identifier and profile, dark, on the scratch copy o
 | 16 | Change the screen's scaling with the page open | Pictures keep the resolution they were drawn with until the page is opened again (KI-040) |
 
 Not run: dragging from Explorer and pasting from the clipboard by hand; Linux by hand; a screen reader; high contrast; leaving the question open for more than ten minutes.
+
+## 2026-12-23: chart of ties, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark, driven with real mouse and key events.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | "Show as a chart" on Maud of Vail | Pass: her five within two steps |
+| 2 | Double click each of the three around her; Alt+Left | Pass: each becomes the centre; back again |
+| 3 | Arrow keys along and out; the card; Enter on a tie of the card | Pass: how the two are tied, and the tie's own menu |
+| 4 | Right-click an entry, a tie, the empty chart, the tab | Pass: each its full list |
+| 5 | Four steps | Pass: nine entries, unsettled ties broken and marked "?" |
+| 6 | The same as a list | Pass: "Disputed" and "claimed by House Vail" are named |
+| 7 | "Edit this relationship…" and History from the chart, then back | Pass |
+| 8 | Drop a file on the chart; close the window from it | Pass: nothing happens; closed after half a second |
+| 9 | Make the window 480 × 900 and 700 × 420 with the chart open | The key stayed open and covered the centre. Corrected: it now folds and opens with the window's size (automated test; not yet tried in a build) |
+
+Not run: 500 entries in the built app; Linux by hand; a screen reader; high contrast; light.
+
+## 2026-12-23: sharper pictures, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on a scratch copy of The Crown of Orrenmark, started at a scale of 1 and again at 1.5 (the web view's own setting; Windows' display settings were not touched).
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Page, gallery, cards and large view at 1.5: pixels of each drawn canvas against what it covers | Pass: exact. The build before it had 1400 pixels for 1400 × 1.5 (simulated scale) |
+| 2 | Page pictures of 4000 × 2667, 1000 × 900, 480 × 360, 2400 × 300 and 2000 × 120 at 1 | Pass: the first covers; the small ones stand at the right and melt into the map, sharp. With the details open they are partly behind them (KI-023) |
+| 3 | Scroll through 37 pictures twice at 1.5 | Pass: longest frame 21 ms; at four places every picture in view is drawn, at most 10 kept; memory of the app and its web view 461 MB before, 690 MB after |
+
+The review's corrections (a size that changes while a picture is decoded; the chart's own background) came after this run and have automated tests only. Not run: Windows' scaling changed, or the window moved to another monitor, with the app open; Linux by hand; light.

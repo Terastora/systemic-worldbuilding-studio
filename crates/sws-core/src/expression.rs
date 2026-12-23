@@ -30,8 +30,8 @@ const BRACKETS: usize = 16;
 const DEPTH: usize = 32;
 const STEPS: u64 = 10_000;
 const TIME: Duration = Duration::from_millis(50 * UNOPTIMISED);
-/// Without it, a test on a busy machine runs out of time.
-pub(crate) const UNOPTIMISED: u64 = if cfg!(debug_assertions) { 10 } else { 1 };
+/// More without optimisation: a slow and busy machine must not mix it up with the limit on steps.
+pub(crate) const UNOPTIMISED: u64 = if cfg!(debug_assertions) { 40 } else { 1 };
 const LINKED: usize = 1_000;
 const TEXT: usize = 2_000;
 const RESULT: usize = 10_000;

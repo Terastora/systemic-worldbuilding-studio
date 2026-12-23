@@ -15,6 +15,8 @@ use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
 use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe, plain_count_ticks};
 
+pub(crate) mod graph;
+
 /// How a kind reads for one choice of a field, from each side.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default)]
@@ -376,6 +378,8 @@ struct Life {
     from: (i64, i64),
     to: (i64, i64),
     dates: String,
+    canon_status: String,
+    attributes: String,
 }
 
 /// Works out what doesn't fit in one timeline, and remembers what it asked.
@@ -401,20 +405,29 @@ impl<'a> Look<'a> {
     }
 
     /// Reads the kinds and entries of `rows`.
-    fn prepare(&mut self, rows: &[Row]) -> Result<(), CoreError> {
-        for row in rows {
+    fn prepare<'r>(
+        &mut self,
+        rows: impl IntoIterator<Item = &'r Row> + Clone,
+    ) -> Result<(), CoreError> {
+        for row in rows.clone() {
             if !self.rules.contains_key(&row.kind) {
                 let rules = self.u.rules(self.u.kind(&row.kind)?)?;
                 self.rules.insert(row.kind.clone(), rules);
             }
         }
-        let ids: BTreeSet<&String> = rows
-            .iter()
+        let ids = rows
+            .into_iter()
             .flat_map(|r| [Some(&r.source), Some(&r.target), r.perspective.as_ref()])
             .flatten()
+            .filter(|id| !self.lives.contains_key(*id))
             .collect();
+        self.read_lives(ids)
+    }
+
+    fn read_lives(&mut self, ids: BTreeSet<&String>) -> Result<(), CoreError> {
         let mut stmt = self.u.conn.prepare_cached(&format!(
-            "SELECT x.*, e.type_id, t.name AS type_name, e.archived_at IS NOT NULL AS archived
+            "SELECT x.entity_id, x.name, x.exists_from_lo, x.exists_from_hi, x.exists_to_lo, x.exists_to_hi,
+                    x.dates_meta, x.canon_status, x.attributes, e.type_id, t.name AS type_name, e.archived_at IS NOT NULL AS archived
              FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id",
             resolved(Fact::Entity, BY_IDS)
         ))?;
@@ -428,6 +441,8 @@ impl<'a> Look<'a> {
                 from: (r.get("exists_from_lo")?, r.get("exists_from_hi")?),
                 to: (r.get("exists_to_lo")?, r.get("exists_to_hi")?),
                 dates: r.get("dates_meta")?,
+                canon_status: r.get("canon_status")?,
+                attributes: r.get("attributes")?,
             };
             Ok((r.get("entity_id")?, life))
         })?;

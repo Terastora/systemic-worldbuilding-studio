@@ -39,6 +39,12 @@ const reigns = [1, 2, 3, 4].map((n) => ({
   from: `year ${n}`, to: `year ${n + 1}`, from_lo: n * 365, from_hi: n * 365, to_lo: (n + 1) * 365, to_hi: (n + 1) * 365, strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",
   claimed_by: null, own_version: true, removed: n === 4, problems: n === 2 ? [{ key: "dates", message: "Too long" }] : [],
 }));
+const tied = (id: string, name: string, step: number, via: string | null) => ({ id, name, type_id: "person", type_name: "People", step, via, archived: step === 1, canon_status: "canon", from: "", to: "", more: step });
+const ties = {
+  nodes: [tied("ilse", "Ilse Varn", 0, null), tied("salt", "Saltmarch", 1, "r1")],
+  edges: [{ id: "r1", kind: "reign", source: "salt", target: "ilse", phrase: "rules", inverse_phrase: "ruled by", from: "year 1", to: "", canon_status: "canon", fact: true, unsure: true, claimed_by: "Oren" }],
+  cut: false, cut_ties: false, hidden: 0,
+};
 let refused = false;
 /** A universe with a folder opens its sidebar by folder. */
 let withFolders = false;
@@ -69,7 +75,7 @@ beforeEach(() => {
       past_entry: { ...ilse, name: "Ilse", body_md: "Old." }, find_entries: [], preview_type_change: [{ description: "Rename motto", entries_affected: 1 }],
       search: { hits: [{ id: "salt", name: "Saltmarch", type_name: "People", canon_label: "Canon", alias: null, excerpt: "" }], more: false },
       delete_entry: { deleted: !refused, referrers: [{ id: "salt", name: "Saltmarch", via: "home" }] },
-      relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
+      neighbourhood: ties, relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
       update_entry: { entry: ilse, problems: [{ key: "motto", message: "motto is required" }] },
     }[cmd];
   });
@@ -159,6 +165,14 @@ const screens: Record<string, () => Promise<unknown>> = {
     await use(screen.getByRole("group", { name: "How is it related?" }).querySelector("button")!);
     fireEvent.change(screen.getByRole("combobox", { name: "Who?" }), { target: { value: "sa" } });
   },
+  "the chart of ties": async () => {
+    await openIlse();
+    await use(button("Show as a chart"));
+    fireEvent.keyDown(document.querySelector(".ties-at")!, { key: "ArrowUp" });
+    expect(screen.getByRole("complementary", { name: "Chosen" })).toBeTruthy();
+  },
+  "the ties as a list": async () => (await openIlse(), await use(button("Show as a chart")), await use(button("List"))),
+  "the menu on a chart of ties": async () => (await openIlse(), await use(button("Show as a chart")), fireEvent.contextMenu(document.querySelector(".ties-at")!)),
   "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
   "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),
   "the folders": async () => (await openFolder()),

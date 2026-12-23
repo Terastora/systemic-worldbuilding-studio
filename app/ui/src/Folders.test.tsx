@@ -253,7 +253,7 @@ test("right-click lists everything for an entry, a folder and empty space", asyn
   await start();
   await click(row(/^The Crown/));
   await menu(row("House Orren"));
-  expect(items()).toEqual(["Open", "Edit", "Archive (can be restored)", "Move to folder…", "Take out of its folder", "Show in the list by type", "Choose a picture…"]);
+  expect(items()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Move to folder…", "Take out of its folder", "Show in the list by type", "Choose a picture…"]);
   await key("Escape");
   await menu(row(/^The Crown/));
   expect(items()).toEqual(["New entry in this folder…", "New folder inside", "Rename", "Move to folder…", "Open everything inside", "Close all folders", "Delete folder, keep its entries"]);

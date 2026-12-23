@@ -337,7 +337,7 @@ test("a_lines_menu_lists_everything_and_works_while_reading", async () => {
   await open();
   const menu = await menuOn("Osric");
   expect(items(menu)).toEqual([
-    "Open Osric", "Edit Osric", "Archive Osric",
+    "Open Osric", "Edit Osric", "Ties of Osric", "Archive Osric",
     "Edit this relationship…", "Add another “ruled by”…", "Add a relationship…", "Remove this relationship",
     "Edit the kind “reign”", "Choose a picture…",
   ]);

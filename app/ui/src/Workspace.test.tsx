@@ -360,7 +360,7 @@ test("right_click_menus_offer_what_fits_each_place", async () => {
   await choose("Open");
   const card = await within(await screen.findByRole("article")).findByRole("button", { name: /Ilse Varn/ });
   fireEvent.contextMenu(card);
-  expect(menuNames()).toEqual(["Open", "Edit", "Archive (can be restored)", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Choose a picture…"]);
   await choose("Archive (can be restored)");
   expect(invoke).toHaveBeenCalledWith("archive_entry", { id: "ilse" });
   fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: "Characters" }));

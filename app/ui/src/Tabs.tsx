@@ -23,11 +23,11 @@ export function fit(boxes: Box[], i: number) {
  * widths are held until the pointer leaves, so that clicking the same spot again closes the next one.
  */
 export default function Tabs({ tabs, active, archived, onOpen, onClose }: {
-  tabs: { id: string; name: string }[];
+  tabs: { id: string; name: string; of?: string }[];
   active: string;
   /** Whether the tab's entry was archived when last shown. */
   archived: (id: string) => boolean;
-  onOpen: (tab: { id: string; name: string }) => void;
+  onOpen: (tab: { id: string; name: string; of?: string }) => void;
   /** False if the tab stays, to be asked about. */
   onClose: (id: string) => boolean;
 }) {
@@ -68,10 +68,11 @@ export default function Tabs({ tabs, active, archived, onOpen, onClose }: {
           <li
             key={t.id}
             data-tab={t.id}
-            data-picture={i ? (t.id.includes(":") ? t.id.replace(/^edit:/, "type:") : `entry:${t.id}`) : "universe"}
-            data-name={t.name}
+            data-picture={i ? (t.id.includes(":") ? t.id.replace(/^edit:/, "type:").replace(/^ties:/, "entry:") : `entry:${t.id}`) : "universe"}
+            // The tab of a chart of ties stands for its entry.
+            data-name={t.of ?? t.name}
             data-bare={!i || t.id.startsWith("kind:") ? "" : undefined}
-            data-archived={archived(t.id) ? "" : undefined}
+            data-archived={archived(t.id.replace(/^ties:/, "")) ? "" : undefined}
             className={`tab${active === t.id ? " active" : ""}`}
             style={held?.widths[t.id] ? { width: held.widths[t.id] } : undefined}
             // Without this the middle button starts scrolling with the pointer.
