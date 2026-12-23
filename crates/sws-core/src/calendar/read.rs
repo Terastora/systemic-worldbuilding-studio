@@ -32,6 +32,16 @@ pub struct Refusal {
     pub offers: Vec<String>,
 }
 
+impl Refusal {
+    /// For a date that is only a part of the text: its offers with what stands around it.
+    fn around(mut self, before: &str, after: &str) -> Refusal {
+        for offer in &mut self.offers {
+            *offer = format!("{before}{offer}{after}");
+        }
+        self
+    }
+}
+
 fn refuse<T>(message: impl Into<String>) -> Result<T, Refusal> {
     refuse_for(message, vec![])
 }
@@ -107,6 +117,10 @@ fn is_letter(c: char) -> bool {
     !(sign || c.is_ascii_digit() || c.is_whitespace() || is_dash(c) || c == '±')
 }
 
+pub(super) fn is_visible_letter(c: char) -> bool {
+    is_letter(c) && !matches!(c, '\u{200c}' | '\u{200d}')
+}
+
 fn tokens(text: &str) -> Vec<Token> {
     let mut found: Vec<Token> = Vec::new();
     let mut start = 0;
@@ -126,7 +140,10 @@ fn tokens(text: &str) -> Vec<Token> {
         start = at.end;
         let text = match kind {
             Kind::Dash => "-".into(),
-            _ => text[at.clone()].to_lowercase().replace('’', "'"),
+            // The joiners can't be seen, so that nobody knows whether they typed them.
+            _ => (text[at.clone()].to_lowercase())
+                .replace('’', "'")
+                .replace(['\u{200c}', '\u{200d}'], ""),
         };
         if let Some(last) = found.last_mut()
             && last.kind == Kind::Number
@@ -188,9 +205,14 @@ pub(super) fn has_own_word(name: &str) -> bool {
     tokens(name).iter().any(own)
 }
 
+/// Whether a name means the same without this word at its start.
+pub(super) fn is_small(word: &str) -> bool {
+    SMALL.contains(&word) || ["day", "year"].contains(&word)
+}
+
 /// The keys of what is left of a name without some of the numbers, signs and words of ours at its ends, which
-/// could belong to the date instead: "Moon 3", "Before Dawn".
-pub(super) fn within(name: &str) -> Vec<String> {
+/// could belong to the date instead: "Moon 3", "Before Dawn". With each, what was taken away.
+pub(super) fn within(name: &str) -> Vec<(String, Vec<String>)> {
     let tokens = tokens(name);
     let loose =
         |t: &Token, words: &[&str]| t.kind != Kind::Word || words.contains(&t.text.as_str());
@@ -202,7 +224,10 @@ pub(super) fn within(name: &str) -> Vec<String> {
     for from in 0..=before {
         for cut in 0..=after {
             if from + cut > 0 && from + cut < tokens.len() {
-                keys.push(joined(&tokens[from..tokens.len() - cut]));
+                let (start, rest) = tokens.split_at(from);
+                let (name, end) = rest.split_at(rest.len() - cut);
+                let without = start.iter().chain(end).map(|t| t.text.clone());
+                keys.push((joined(name), without.collect()));
             }
         }
     }
@@ -264,14 +289,19 @@ impl Parts {
         self.month.is_some() || self.month_number.is_some()
     }
 
-    /// The bare number of one side as a day in the month and year of another.
-    fn as_day_of(&self, other: &Parts) -> Parts {
+    /// Its number as a day, in the year of the other side and, if it has none, in the month.
+    fn as_day(&self, other: &Parts) -> Parts {
+        let month = match self.bare {
+            true => other,
+            false => self,
+        };
         Parts {
+            year: other.year,
+            era: other.era,
+            month: month.month,
+            month_number: month.month_number,
             day: self.year,
-            time: None,
-            bare: false,
-            guessed: false,
-            ..*other
+            ..Parts::default()
         }
     }
 }
@@ -314,6 +344,47 @@ impl Counted {
     fn read_text(&self, text: &str, offer: bool) -> Result<Reading, Refusal> {
         check_length(text)?;
         let pieces = self.pieces(text, offer)?;
+        let meant = self.understand(text, &pieces);
+        let Some(before) = self.before_the_era(text, &pieces) else {
+            return meant;
+        };
+        match (meant, self.understand(text, &before)) {
+            (Ok(era), Ok(before)) => refuse_for(
+                format!("“{}” can mean two things.", text.trim()),
+                self.readable([era.understood, before.understood]),
+            ),
+            (Err(_), Ok(before)) => Ok(before),
+            (meant, _) => meant,
+        }
+    }
+
+    /// "Before the Founding 412", where that is the name of the backwards era, as "before" and a year of the era
+    /// "The Founding".
+    fn before_the_era(&self, text: &str, pieces: &[Piece]) -> Option<Vec<Piece>> {
+        let [first, rest @ ..] = pieces else {
+            return None;
+        };
+        if first.item != Item::Named(Meaning::Era(None)) {
+            return None;
+        }
+        let key = key(&text[first.at.clone()]);
+        let name = key.strip_prefix("before ")?;
+        let name = name.strip_prefix("the ").unwrap_or(name);
+        let main = Meaning::Era(Some(0));
+        let known = |name: &str| self.known.by_key.get(name) == Some(&main);
+        if !known(name) && !known(&format!("the {name}")) {
+            return None;
+        }
+        let piece = |item| Piece {
+            item,
+            at: first.at.clone(),
+        };
+        let mut before = vec![piece(Item::Ours("before".into())), piece(Item::Named(main))];
+        before.extend_from_slice(rest);
+        Some(before)
+    }
+
+    fn understand(&self, text: &str, pieces: &[Piece]) -> Result<Reading, Refusal> {
         let Some(first) = pieces.first() else {
             return refuse(format!("This isn't a date yet. {}", self.like()));
         };
@@ -325,19 +396,20 @@ impl Counted {
         let rest = &pieces[1..];
         match first {
             "before" | "after" => {
-                let said = self.said(&self.parts(rest)?)?;
+                let said = self.parts(rest).and_then(|p| self.said(&p));
+                let said = said.map_err(|r| r.around(&format!("{first} "), ""))?;
                 let (word, lo, hi) = match first {
                     "before" => ("Before", i64::MIN, said.lo - 1),
                     _ => ("After", said.hi + 1, i64::MAX),
                 };
                 Ok(self.reading((lo, hi), format!("{word} {}", said.text), &[&said]))
             }
-            "circa" | "ca" | "c" | "about" => self.around(rest),
-            _ if pieces.iter().any(|p| p.item == Item::PlusMinus) => self.around(&pieces),
+            "circa" | "ca" | "c" | "about" => self.around(text, rest),
+            _ if pieces.iter().any(|p| p.item == Item::PlusMinus) => self.around(text, pieces),
             "between" | "from" => self.range(text, rest, first == "between"),
-            _ if pieces.iter().any(|p| is_to(&p.item)) => self.range(text, &pieces, false),
+            _ if pieces.iter().any(|p| is_to(&p.item)) => self.range(text, pieces, false),
             _ => {
-                let said = self.said(&self.parts(&pieces)?)?;
+                let said = self.said(&self.parts(pieces)?)?;
                 Ok(self.reading((said.lo, said.latest()), said.text.clone(), &[&said]))
             }
         }
@@ -420,14 +492,30 @@ impl Counted {
         let mut joining = Vec::new();
         for date in dates {
             let month = |p: &Piece| matches!(p.item, Item::Named(Meaning::Month(_)));
-            let number =
-                |p: &Piece| matches!(p.item, Item::Number(_) | Item::Named(Meaning::Era(_)));
-            if date.iter().filter(|p| month(p)).count() == 1 {
-                let joins = date.windows(3).filter(|w| {
-                    let beside = month(&w[0]) && number(&w[2]) || number(&w[0]) && month(&w[2]);
-                    w[1].item == Item::Dash && beside
-                });
-                joining.extend(joins.map(|w| w[1].at.start));
+            let number = |p: &Piece| matches!(p.item, Item::Number(_));
+            if date.iter().filter(|p| month(p)).count() != 1 {
+                continue;
+            }
+            for (i, w) in date.windows(3).enumerate() {
+                // What is said to be a year is a date of its own: "5 AF - Frostfall 12".
+                let said = i > 0
+                    && match &date[i - 1].item {
+                        Item::Named(Meaning::Era(_)) => true,
+                        item => is_ours(item, "year") || is_ours(item, "day"),
+                    };
+                let beside =
+                    month(&w[0]) && number(&w[2]) || number(&w[0]) && month(&w[2]) && !said;
+                if w[1].item == Item::Dash && beside {
+                    joining.push(w[1].at.start);
+                }
+            }
+            for w in date.windows(5) {
+                // "Frostfall-3-412"
+                let touching = w.windows(2).all(|two| two[0].at.end == two[1].at.start);
+                let dashes = w[1].item == Item::Dash && w[3].item == Item::Dash;
+                if touching && dashes && month(&w[0]) && number(&w[2]) && number(&w[4]) {
+                    joining.push(w[3].at.start);
+                }
             }
         }
         pieces.retain(|p| !joining.contains(&p.at.start));
@@ -551,67 +639,60 @@ impl Counted {
             return self.unclear();
         }
         let source = |side: &[Piece]| &text[side[0].at.start..side[side.len() - 1].at.end];
-        let mut a = self.parts(left)?;
-        let mut b = match left
-            .iter()
-            .find(|p| matches!(p.item, Item::Named(Meaning::Month(_))))
-        {
-            // "Frostfall 3 to 5, 412"
-            Some(month) if day_and_year(right) => {
-                self.parts(&[std::slice::from_ref(month), right].concat())?
-            }
-            _ => self.parts(right)?,
+        let is_month = |p: &&Piece| matches!(p.item, Item::Named(Meaning::Month(_)));
+        // "Frostfall 3 to 5, 412" is "Frostfall 3 to Frostfall 5, 412".
+        let whole = match left.iter().find(is_month) {
+            Some(month) if day_and_year(right) => [std::slice::from_ref(month), right].concat(),
+            _ => right.to_vec(),
         };
-        let small = |p: &Parts| {
-            let n = p.year.filter(|n| !n.minus).and_then(|n| n.value);
-            n.is_some_and(|n| self.could_be_day(n))
+        // An offer for one side would lose the other.
+        let side = |side| {
+            self.parts(side).map_err(|r| Refusal {
+                offers: vec![],
+                ..r
+            })
         };
-        let typed = (a, b);
-        for (one, other) in [(&mut a, typed.1), (&mut b, typed.0)] {
-            // "Frostfall 3 to Longnight 5, 412"
-            let whole = other.day.is_some() && other.has_month() && other.year.is_some();
-            if one.guessed && small(one) && whole {
-                (one.day, one.year, one.guessed) = (one.year, None, false);
-            }
-        }
-        let value = |n: Option<Number>| n.and_then(|n| n.value);
-        let fits = |a, b| {
-            let pair = self.pair(a, b);
-            pair.is_ok_and(|(first, last)| first.lo <= last.end())
-        };
-        if a.bare && !b.bare && (b.has_month() || b.day.is_some()) {
-            if small(&a) && b.has_month() && b.day.is_some() && value(a.year) <= value(b.day) {
-                // "3 to 5 Frostfall 412"
-                a = a.as_day_of(&b);
-            } else if small(&a) || b.year.is_none() || !fits(a, b) {
-                return self.day_or_year(source(left), a, b);
-            }
-        } else if b.bare && !a.bare && (a.has_month() || a.day.is_some()) {
-            let days: i64 = match self.rules.months.len() {
-                0 => self.longest(0),
-                months => (0..months).map(|m| self.longest(m)).sum(),
+        let (mut a, b) = (side(left)?, side(&whole)?);
+        let open = (self.day_or_year(&a, &b), self.day_or_year(&b, &a));
+        let shape = (shape(left), shape(&whole));
+        let last_number = whole.iter().rev().find_map(|p| match p.item {
+            Item::Number(n) => Some(n),
+            _ => None,
+        });
+        // One year for both sides stands at the end, and the days stand alike: "3 to 5 Frostfall 412",
+        // "Frostfall 3 to Longnight 5, 412".
+        let shared = b.year.is_some()
+            && last_number == b.year
+            && match (shape.0.as_str(), shape.1.as_str()) {
+                ("n", "nmn") => a.year.and_then(|n| n.value) <= b.day.and_then(|n| n.value),
+                ("mn", "mnn") => true,
+                _ => false,
             };
-            if !a.has_month() && value(b.year).is_some_and(|n| n <= days) {
-                // "year 5 day 3 to 7"
-                b = b.as_day_of(&a);
-            } else if small(&b) || a.year.is_none() || !fits(a, b) {
-                return self.day_or_year(source(right), a, b);
-            }
+        if open.0 && shared {
+            a = a.as_day(&b);
+        } else if open.0 || open.1 {
+            return self.refuse_open(a, b, open);
         }
         let (first, last) = self.pair(a, b)?;
         let (left, right) = (source(left), source(right));
-        let years = a.day.or(b.day).is_none() && !a.has_month() && !b.has_month();
+        let years = |p: &Parts| p.day.is_none() && !p.has_month();
+        // "412" at the end of "Frostfall 412".
+        let digits = left.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        let number = &left[digits..];
         if let Some(range) = self.offer(&first, &last) {
             let dash = !pieces
                 .iter()
                 .any(|p| is_ours(&p.item, "to") || is_ours(&p.item, "and"));
-            let backwards = b.era == Some(None);
-            if let Some(meant) = shortened(left, right, true)
-                && (years && dash && backwards)
+            let ends_in_year = a.year.is_some_and(|n| number.parse().ok() == n.value);
+            if dash
+                && b.era == Some(None)
+                && years(&b)
+                && ends_in_year
+                && let Some(meant) = shortened(number, right, true)
             {
                 return refuse_for(
                     format!("“{left}-{right}” can mean two things."),
-                    vec![format!("{left} to {meant}"), format!("{left} to {right}")],
+                    self.readable([format!("{left} to {meant}"), format!("{left} to {right}")]),
                 );
             }
             let understood = match range.contains(" to ") {
@@ -620,7 +701,7 @@ impl Counted {
             };
             return Ok(self.reading((first.lo, last.end()), understood, &[&first, &last]));
         }
-        let meant = shortened(left, right, false).filter(|_| years);
+        let meant = shortened(left, right, false).filter(|_| years(&a) && years(&b));
         let offers = match meant {
             Some(meant) => self.readable([format!("{left} to {meant}")]),
             None => self.offer(&last, &first).into_iter().collect(),
@@ -635,25 +716,46 @@ impl Counted {
         (first.lo <= last.end()).then_some(range)
     }
 
-    /// Refuses a number beside a date that can be a day of it or a year, and offers both.
-    fn day_or_year<T>(&self, number: &str, a: Parts, b: Parts) -> Result<T, Refusal> {
-        let (date, day) = match a.bare {
-            true => (b, a.as_day_of(&b)),
-            false => (a, b.as_day_of(&a)),
+    /// Whether nothing says if a side's number is a day or a year, and it can be either. A number alone can only be
+    /// a day beside something that has days.
+    fn day_or_year(&self, side: &Parts, other: &Parts) -> bool {
+        let Some(n) = side.year.filter(|n| !n.minus).and_then(|n| n.value) else {
+            return false;
         };
+        let months = 0..self.rules.months.len().max(1);
+        let year: i64 = months.map(|m| self.longest(m)).sum();
+        match side.bare {
+            true if other.has_month() => self.could_be_day(n),
+            true => other.day.is_some() && (1..=year).contains(&n),
+            false => side.guessed && self.could_be_day(n),
+        }
+    }
+
+    /// Refuses a range with such a number, and offers what it can mean. `open`: on which sides it stands.
+    fn refuse_open<T>(&self, a: Parts, b: Parts, open: (bool, bool)) -> Result<T, Refusal> {
+        let (side, other) = if open.1 { (b, a) } else { (a, b) };
+        if other.day.is_some() && other.year.is_none() {
+            return refuse("The year is missing.");
+        }
         let mut offers = vec![];
-        if date.day.is_some()
-            && let (Ok(day), Ok(date)) = (self.said(&day), self.said(&date))
-        {
-            let (first, last) = match day.lo < date.lo {
-                true => (&day, &date),
-                false => (&date, &day),
-            };
-            offers.extend(self.offer(first, last));
+        let one = open != (true, true);
+        if one && other.year.is_some() && (side.guessed || other.day.is_some()) {
+            let day = self.said(&side.as_day(&other));
+            if !other.has_month() && other.day.is_none() {
+                // "Frostfall 3-412"
+                offers.extend(day.ok().and_then(|day| self.full(&day.date)));
+            } else if let (Ok(day), Ok(date)) = (day, self.said(&other)) {
+                let (first, last) = match day.lo < date.lo {
+                    true => (&day, &date),
+                    false => (&date, &day),
+                };
+                offers.extend(self.offer(first, last));
+            }
         }
         if let Ok((first, last)) = self.pair(a, b) {
             offers.extend(self.offer(&first, &last));
         }
+        let number = side.year.and_then(|n| n.value).unwrap_or_default();
         refuse_for(
             format!("It isn't clear whether “{number}” is a day or a year."),
             offers,
@@ -664,7 +766,8 @@ impl Counted {
     fn pair(&self, mut a: Parts, mut b: Parts) -> Result<(Said, Said), Refusal> {
         let typed = (a, b);
         for (one, other) in [(&mut a, typed.1), (&mut b, typed.0)] {
-            if one.year.is_none() {
+            // Of a year alone nothing says that it is also that of the other side.
+            if one.year.is_none() && (other.has_month() || other.day.is_some()) {
                 if one.day.is_some() && !one.has_month() {
                     (one.month, one.month_number) = (other.month, other.month_number);
                 }
@@ -676,19 +779,23 @@ impl Counted {
         let within = |p: Parts, era| self.said(&Parts { era, ..p });
         if open(&a) && b.era.is_some() {
             // "107 to 117 NE", but in "412 to 2 NE" the first is in the main era.
-            let last = self.said(&b)?;
+            let Ok(last) = self.said(&b) else {
+                a.era = b.era;
+                return self.both(&a, &b);
+            };
             let fits = |s: &Result<Said, Refusal>| s.as_ref().is_ok_and(|s| s.lo <= last.end());
             let (same, main) = (within(a, b.era), self.said(&a));
-            let first = if fits(&same) || !fits(&main) {
-                same
-            } else {
-                main
-            };
-            return Ok((first?, last));
+            if fits(&same) || !fits(&main) {
+                a.era = b.era;
+            }
+            return self.both(&a, &b);
         }
         if open(&b) && a.era.is_some() {
             // "107 NE to 117", but in "5 BF to 412" the second is in the main era.
-            let first = self.said(&a)?;
+            let Ok(first) = self.said(&a) else {
+                b.era = a.era;
+                return self.both(&a, &b);
+            };
             let fits = |s: &Result<Said, Refusal>| s.as_ref().is_ok_and(|s| first.lo <= s.end());
             let (same, main) = (within(b, a.era), self.said(&b));
             // Not past the end of its era.
@@ -701,24 +808,44 @@ impl Counted {
                     offers.filter_map(|s| self.offer(&first, s)).collect(),
                 );
             }
-            let last = match well(&same) || !well(&main) && (fits(&same) || !fits(&main)) {
-                true => same,
-                false => main,
-            };
-            return Ok((first, last?));
+            if well(&same) || !well(&main) && (fits(&same) || !fits(&main)) {
+                b.era = a.era;
+            }
         }
-        Ok((self.said(&a)?, self.said(&b)?))
+        self.both(&a, &b)
+    }
+
+    /// Both dates; if one is refused, with offers for both.
+    fn both(&self, a: &Parts, b: &Parts) -> Result<(Said, Said), Refusal> {
+        let sides = (self.said(a), self.said(b));
+        let text = |side: &Result<Said, Refusal>| match side {
+            Ok(said) => Some(said.text.clone()),
+            Err(refusal) => refusal.offers.first().cloned(),
+        };
+        let texts = text(&sides.0).zip(text(&sides.1));
+        match sides {
+            (Ok(first), Ok(last)) => Ok((first, last)),
+            (Err(refusal), _) | (_, Err(refusal)) => {
+                let offer = texts.map(|(a, b)| format!("{a} to {b}"));
+                refuse_for(refusal.message, self.readable(offer))
+            }
+        }
     }
 
     /// "circa 412", "412 ± 10"
-    fn around(&self, pieces: &[Piece]) -> Result<Reading, Refusal> {
+    fn around(&self, text: &str, pieces: &[Piece]) -> Result<Reading, Refusal> {
         let sides: Vec<&[Piece]> = pieces.split(|p| p.item == Item::PlusMinus).collect();
         let (date, width) = match sides[..] {
             [date] => (date, None),
             [date, width] => (date, Some(width)),
             _ => return self.unclear(),
         };
-        let said = self.said(&self.parts(date)?)?;
+        let said = self.parts(date).and_then(|p| self.said(&p));
+        let said = said.map_err(|r| {
+            let sign = pieces.iter().find(|p| p.item == Item::PlusMinus);
+            let width = sign.map_or(String::new(), |p| format!(" {}", &text[p.at.start..]));
+            r.around("circa ", &width)
+        })?;
         let unit = match said.date.unit {
             Unit::Month if self.rules.months[said.date.month].outside => Unit::Day,
             unit => unit,
@@ -898,8 +1025,21 @@ impl Counted {
                     }
                 }
             }
-            ([(a, before, _), (b, ..)], Some(_), None, None) => {
+            ([(a, before, comma), (b, before_b, _)], Some(_), None, None) => {
                 let turned = year_first && *before && can_be_day(*b);
+                if turned && !before_b && !comma && a != b && can_be_day(*a) {
+                    // This calendar writes "3, Frostfall 12".
+                    let mut offers = vec![];
+                    for (day, year) in [(a, b), (b, a)] {
+                        (parts.day, parts.year) = (Some(*day), Some(*year));
+                        offers.extend(self.said(&parts).ok().and_then(|s| self.full(&s.date)));
+                    }
+                    let number = a.value.unwrap_or_default();
+                    return refuse_for(
+                        format!("It isn't clear whether “{number}” is a day or a year."),
+                        offers,
+                    );
+                }
                 let (day, year) = if turned { (b, a) } else { (a, b) };
                 (parts.day, parts.year) = (Some(*day), Some(*year));
             }
@@ -1160,6 +1300,17 @@ fn day_and_year(pieces: &[Piece]) -> bool {
     matches!(rest, [Item::Number(_), ..])
         && rest.get(1) != Some(&&Item::Colon)
         && !items.iter().any(named)
+}
+
+/// How the numbers and the month of a date stand, if there is nothing else but its era: "nmn".
+fn shape(pieces: &[Piece]) -> String {
+    let sign = |p: &Piece| match p.item {
+        Item::Number(_) => "n",
+        Item::Named(Meaning::Month(_)) => "m",
+        Item::Named(Meaning::Era(_)) | Item::Comma => "",
+        _ => "?",
+    };
+    pieces.iter().map(sign).collect()
 }
 
 /// "412-15" for 412 to 415: the second with the digits it left out. `down`: "412-10 BF" for 412 to 410.

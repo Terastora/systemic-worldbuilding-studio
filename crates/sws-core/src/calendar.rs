@@ -635,16 +635,21 @@ fn known(rules: &Rules) -> Result<Known, CoreError> {
             }
         }
     }
-    for name in names
-        .iter()
-        .map(|n| n.0)
-        .chain(formers.values().map(|f| f.0))
-    {
-        for key in read::within(name) {
-            if let Some((_, other)) = by_key.get(&key) {
-                return no(look_alike(name, other));
-            }
-            if let Some((other, _)) = formers.get(&key) {
+    fn former<'a>((name, months): &(&'a str, Vec<usize>)) -> (Meaning, &'a str) {
+        (Meaning::Month(months[0]), name)
+    }
+    let now = names.iter().map(|n| (n.1, n.0));
+    for (meaning, name) in now.chain(formers.values().map(former)) {
+        for (key, without) in read::within(name) {
+            let other = by_key.get(&key).copied();
+            let Some((of, other)) = other.or_else(|| formers.get(&key).map(former)) else {
+                continue;
+            };
+            let same = of == meaning && without.iter().all(|w| read::is_small(w));
+            // What is typed as "before the Founding 412" is asked about where it is read.
+            let backwards = (meaning, of) == (Meaning::Era(None), Meaning::Era(Some(0)))
+                && matches!(&without[..], [w, rest @ ..] if w == "before" && rest.iter().all(|w| read::is_small(w)));
+            if !(same || backwards) {
                 return no(look_alike(name, other));
             }
         }
@@ -671,7 +676,6 @@ fn look_alike(name: &str, other: &str) -> String {
 }
 
 fn check_name(name: &str, limit: usize, missing: &str) -> Result<(), CoreError> {
-    let turns = |c| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     if name.trim().is_empty() {
         return no(missing);
     }
@@ -682,8 +686,19 @@ fn check_name(name: &str, limit: usize, missing: &str) -> Result<(), CoreError> 
     if name.trim() != name {
         return no(format!("“{name}” can't begin or end with a space."));
     }
-    if name.contains(|c: char| c.is_control() || turns(c) || matches!(c, '\u{2028}' | '\u{2029}')) {
-        return no("A name can't have line breaks or invisible signs that turn the text around.");
+    let letters: Vec<char> = name.chars().collect();
+    let invisible = |i: usize| match letters[i] {
+        // Some scripts need them between two letters.
+        '\u{200c}' | '\u{200d}' => {
+            let letter = |i: usize| letters.get(i).is_some_and(|c| read::is_visible_letter(*c));
+            i == 0 || !letter(i - 1) || !letter(i + 1)
+        }
+        '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' => true,
+        '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}' => true,
+        c => c.is_control(),
+    };
+    if (0..letters.len()).any(invisible) {
+        return no("A name can't have line breaks or invisible signs.");
     }
     Ok(())
 }

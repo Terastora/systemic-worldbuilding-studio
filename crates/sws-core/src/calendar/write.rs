@@ -56,11 +56,11 @@ impl Counted {
         let era = era || of_a != of_b;
         let label = |date: &Date| {
             let mut label = self.label(date, era)?;
-            // Beside a day, "Frostfall 12" would be read as the 12th.
-            let beside_day = a.unit != b.unit || date.unit >= Unit::Day;
+            // Beside another date, "Frostfall 12" could be the 12th.
+            let beside_month = a.unit.max(b.unit) > Unit::Year;
             let number_alone = !self.day_shown(date) && label.era.is_empty();
             let small = label.number.parse().is_ok_and(|n| self.could_be_day(n));
-            if beside_day && number_alone && small && !self.rules.months.is_empty() {
+            if beside_month && number_alone && small && !self.rules.months.is_empty() {
                 label.number = label.as_year();
             }
             Some(label)
