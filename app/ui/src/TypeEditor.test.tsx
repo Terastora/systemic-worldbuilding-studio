@@ -239,8 +239,8 @@ test("a_refused_review_is_brought_into_view_and_focused", async () => {
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "" } });
   (screen.getByRole("button", { name: "Review and apply" }) as HTMLElement).focus();
   fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
-  await screen.findByRole("alert");
-  expect(scroll.mock.contexts).toContain(screen.getByRole("alert"));
+  // The scrolling is an effect: it can come a moment after the message itself.
+  await vi.waitFor(() => expect(scroll.mock.contexts).toContain(screen.getByRole("alert")));
   expect(document.activeElement).toBe(screen.getByLabelText("Label"));
 });
 
