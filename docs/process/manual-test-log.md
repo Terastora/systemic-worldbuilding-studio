@@ -550,3 +550,21 @@ A release build with its own identifier and profile, dark, on the scratch copy o
 | 16 | Change the screen's scaling with the page open | Pictures keep the resolution they were drawn with until the page is opened again (KI-040) |
 
 Not run: dragging from Explorer and pasting from the clipboard by hand; Linux by hand; a screen reader; high contrast; leaving the question open for more than ten minutes.
+
+## 2026-12-23: chart of ties, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark, driven with real mouse and key events.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | "Show as a chart" on Maud of Vail | Pass: her five within two steps |
+| 2 | Double click each of the three around her; Alt+Left | Pass: each becomes the centre; back again |
+| 3 | Arrow keys along and out; the card; Enter on a tie of the card | Pass: how the two are tied, and the tie's own menu |
+| 4 | Right-click an entry, a tie, the empty chart, the tab | Pass: each its full list |
+| 5 | Four steps | Pass: nine entries, unsettled ties broken and marked "?" |
+| 6 | The same as a list | Pass: "Disputed" and "claimed by House Vail" are named |
+| 7 | "Edit this relationship…" and History from the chart, then back | Pass |
+| 8 | Drop a file on the chart; close the window from it | Pass: nothing happens; closed after half a second |
+| 9 | Make the window 480 × 900 and 700 × 420 with the chart open | The key stayed open and covered the centre. Corrected: it now folds and opens with the window's size (automated test; not yet tried in a build) |
+
+Not run: 500 entries in the built app; Linux by hand; a screen reader; high contrast; light.

@@ -24,6 +24,10 @@ import type { FiledMatches } from "./bindings/FiledMatches";
 import type { Filing } from "./bindings/Filing";
 import type { Folder } from "./bindings/Folder";
 import type { Folders } from "./bindings/Folders";
+import type { Graph } from "./bindings/Graph";
+import type { GraphEdge } from "./bindings/GraphEdge";
+import type { GraphNode } from "./bindings/GraphNode";
+import type { GraphQuery } from "./bindings/GraphQuery";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
 import type { PastAttachment } from "./bindings/PastAttachment";
@@ -47,6 +51,7 @@ export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldE
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { Attachment, AttachmentEdit, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
+export type { Graph, GraphEdge, GraphNode, GraphQuery };
 
 /**
  * Writes are counted here, where they all pass: an offer to undo a folder change is only good while none has begun
@@ -170,6 +175,8 @@ export const updateRelationship = (timeline: string, entry: string, id: string, 
 export const removeRelationship = (timeline: string, id: string) => write<void>("remove_relationship", { timeline, id });
 /** Back to the parent timeline's version; also brings back one that was removed here. */
 export const inheritRelationship = (timeline: string, id: string) => write<void>("inherit_relationship", { timeline, id });
+/** The ties around an entry (#22), step by step. */
+export const neighbourhood = (timeline: string, query: GraphQuery) => invoke<Graph>("neighbourhood", { timeline, query });
 
 // Pictures (#24), by owner; see pictures.tsx.
 export const listPictures = () => invoke<Record<string, string>>("list_pictures");

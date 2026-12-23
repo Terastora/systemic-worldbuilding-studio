@@ -36,9 +36,11 @@ export type Target = {
   filed?: string;
   /** The part of the sidebar a right-click on empty space was in. */
   within?: string;
+  /** Stands on a chart of ties. */
+  ties?: boolean;
   /** A tab in the strip of open pages: the page's id. */
   tab?: string;
-  /** A relationship's line: its kind. */
+  /** A relationship's line, or what found an entry on a chart of ties: its kind. */
   kind?: { id: string; name: string };
   /** A relationship's line: which, how it reads, whether it can be changed, and whether this timeline has its own version. */
   line?: { id: string; phrase: string; own: boolean; fixed: boolean };
@@ -113,7 +115,7 @@ export function PageMenu({
       if (card) {
         const { picture, name, title, filed, kind, kindName, rel, phrase, tab } = card.dataset;
         const line = rel ? { id: rel, phrase: phrase!, own: "own" in card.dataset, fixed: "fixed" in card.dataset } : undefined;
-        openAt({ line, filed, tab, owner: picture!, name: name!, title, kind: kind ? { id: kind, name: kindName! } : undefined, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
+        openAt({ line, filed, tab, ties: "ties" in card.dataset, owner: picture!, name: name!, title, kind: kind ? { id: kind, name: kindName! } : undefined, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
       }
       else openAt({ ...pageRef.current, within: el.closest<HTMLElement>("[data-menu]")?.dataset.menu }, "page", x, y);
     };

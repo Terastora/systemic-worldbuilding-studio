@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use generator::{DIVERGES, Size, YEAR, entry_id, folder_id, generate, type_id};
 use rusqlite::{Connection, OpenFlags, named_params};
-use sws_core::{Fact, FieldFilter, SearchQuery, Universe, resolved};
+use sws_core::{Fact, FieldFilter, GraphQuery, SearchQuery, Universe, resolved};
 
 const DEFAULT_ENTRIES: u32 = 10_000;
 const RUNS: usize = 15;
@@ -173,6 +173,23 @@ fn opening(bench: &mut Bench, dir: &Path) {
     bench.time("examples of a kind", 50.0, RUNS, || {
         u.relationships_of_kind("alt", "knows", 3).unwrap().len()
     });
+    let query = GraphQuery {
+        centre: entry_id(0),
+        depth: 3,
+        kinds: None,
+        archived: false,
+        unsure: true,
+    };
+    bench.time(
+        "a chart of ties, 500 entries around one with a thousand",
+        200.0,
+        RUNS,
+        || {
+            let nodes = u.neighbourhood("alt", &query).unwrap().nodes.len();
+            assert_eq!(nodes, 500);
+            nodes
+        },
+    );
     bench.time("the kinds of relationship", 100.0, RUNS, || {
         u.relationship_types().unwrap().len()
     });
