@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { type ReactNodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, Captions, ImageMinus, Minus, MoveDown, MoveUp, Plus, StretchHorizontal } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type Attachment, assetData } from "./api";
 import { DRAWN, type FileActions } from "./Attachments";
 import { decoded } from "./drawing";
@@ -112,6 +112,7 @@ function PictureInText({ editor, node, selected, getPos, view }: ReactNodeViewPr
       for (const end of ["pointerup", "pointercancel"]) edge.removeEventListener(end, done);
       window.removeEventListener("keydown", done, true);
       setLive(null);
+      view.focus();
       if (m.type === "pointerup" && now !== start) does(() => setLook(view, at(), { width: now }))();
     };
     edge.addEventListener("pointermove", follow);
@@ -133,26 +134,29 @@ function PictureInText({ editor, node, selected, getPos, view }: ReactNodeViewPr
       data-picture={PLACED}
       data-name={name}
       data-bare
+      onMouseDown={(e: ReactMouseEvent) => {
+        if (!editing || (e.target as Element).closest("textarea, button")) return;
+        select(view, at());
+        view.focus();
+      }}
       onContextMenu={() => {
         asked = getPos;
         if (editing) select(view, at());
       }}
     >
       {editing ? (
-        <div className="hold" draggable onDragStart={drag} onDragEnd={() => (held.now = null)} onDoubleClick={() => ratio !== null && files.current?.view?.(sha, own)}>
-          <Plate sha={sha} ratio={ratio} />
+        <div className="frame">
+          <div className="hold" draggable onDragStart={drag} onDragEnd={() => (held.now = null)} onDoubleClick={() => ratio !== null && files.current?.view?.(sha, own)}>
+            <Plate sha={sha} ratio={ratio} />
+          </div>
+          {ratio !== null && look.side !== "left" && <span className="grip before" onPointerDown={pull(-1)} />}
+          {ratio !== null && look.side !== "right" && <span className="grip after" onPointerDown={pull(1)} />}
+          {live !== null && <output className="percent">{live}%</output>}
         </div>
       ) : (
         <Plate sha={sha} ratio={ratio}>
           <button type="button" className="look" aria-label={T.files.viewNamed(name)} onClick={() => files.current?.view?.(sha, own)} />
         </Plate>
-      )}
-      {editing && ratio !== null && (
-        <>
-          {look.side !== "left" && <span className="edge start" onPointerDown={pull(-1)} />}
-          {look.side !== "right" && <span className="edge end" onPointerDown={pull(1)} />}
-          {live !== null && <output className="percent">{live}%</output>}
-        </>
       )}
       {editing && selected && live === null && (
         <span className="popup picture-bar" role="toolbar" aria-label={T.placed.bar} onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => e.key === "Escape" && view.focus()}>
@@ -210,7 +214,11 @@ type Does = Parameters<typeof placingPlugin>[0];
 /** The picture as the page shows it; `markdown.ts` has the same without one. */
 export const ShownPicture = Picture.extend<object, Does>({
   addStorage: () => ({}),
-  addNodeView: () => ReactNodeViewRenderer(PictureInText),
+  // The picture sees to its own presses: ProseMirror would cancel them, and with them the drag that they begin.
+  addNodeView: () =>
+    ReactNodeViewRenderer(PictureInText, {
+      stopEvent: ({ event }) => (event.target as Element).matches("textarea") || !/^(copy|cut|paste|drop|dragenter|dragover)$/.test(event.type),
+    }),
   addProseMirrorPlugins() {
     return [placingPlugin(this.storage)];
   },

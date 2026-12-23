@@ -3490,7 +3490,7 @@ input.line:focus {
     width: 100%;
     margin: 1.2rem 0;
   }
-  .placed .edge {
+  .placed .grip {
     display: none;
   }
 }
@@ -3524,6 +3524,9 @@ input.line:focus {
   font: 13.5px/1.5 var(--display);
   color: var(--muted);
 }
+.placed .frame {
+  position: relative;
+}
 .placed .hold {
   cursor: grab;
 }
@@ -3535,7 +3538,11 @@ input.line:focus {
 .node-picture.ProseMirror-selectednode {
   outline: none;
 }
-.placed .edge {
+/* The outline says it is chosen; the browser would colour its words too. */
+.node-picture.ProseMirror-selectednode :not(textarea:focus)::selection {
+  background: transparent;
+}
+.placed .grip {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -3543,14 +3550,14 @@ input.line:focus {
   cursor: ew-resize;
   touch-action: none;
 }
-.placed .edge.start {
+.placed .grip.before {
   left: -9px;
 }
-.placed .edge.end {
+.placed .grip.after {
   right: -9px;
 }
 /* The grip on it. */
-.placed .edge::after {
+.placed .grip::after {
   content: "";
   position: absolute;
   top: calc(50% - 22px);
@@ -3562,7 +3569,7 @@ input.line:focus {
   box-shadow: 0 0 0 2px var(--bg);
   opacity: 0;
 }
-.placed:is(:hover, .chosen, .sizing) .edge::after {
+.placed:is(:hover, .chosen, .sizing) .grip::after {
   opacity: 1;
 }
 .placed .percent {

@@ -225,8 +225,8 @@ test("the_bar_changes_side_and_caption_each_a_step_of_undo", async () => {
 test("dragging_an_edge_shows_the_width_and_is_one_change", async () => {
   await start(`${pic(A)}\n\nOne`);
   Object.defineProperty(document.querySelector(".doc")!, "clientWidth", { value: 600 });
-  const edge = placed()[0].querySelector(".edge.start")!;
-  expect(placed()[0].querySelector(".edge.end")).toBeNull();
+  const edge = placed()[0].querySelector(".grip.before")!;
+  expect(placed()[0].querySelector(".grip.after")).toBeNull();
   const pull = (what: string, x: number) => act(() => void edge.dispatchEvent(Object.assign(new MouseEvent(what, { bubbles: true, clientX: x }), { pointerId: 1 })));
   pull("pointerdown", 360);
   pull("pointermove", 300);
