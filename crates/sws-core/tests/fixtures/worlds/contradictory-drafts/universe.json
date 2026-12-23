@@ -1,6 +1,6 @@
 {
 "format": "sws-universe",
-"format_version": 3,
+"format_version": 4,
 "universe": {"calendar_year_days":"365","created_at":"2026-12-22T00:00:00Z","id":"01900000-0007-7000-8000-000000000001","name":"Untitled (do not use yet)"},
 "canon_statuses": [
 {"key": "canon", "label": "Canon", "counts_as_fact": true, "builtin": true} ,
@@ -81,6 +81,8 @@
 {"fingerprint": "two-rulers:north", "rule_key": "overlapping-rule", "timeline_id": "canon", "severity": "warning", "subject_ids": ["01900000-0007-7000-8000-000000000011","01900000-0007-7000-8000-000000000012","01900000-0007-7000-8000-000000000015"], "status": "acknowledged", "note": "On purpose? Ask again in part two."}
 ],
 "assets": [
+],
+"attachments": [
 ],
 "pictures": [
 ]

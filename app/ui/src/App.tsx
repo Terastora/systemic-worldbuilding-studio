@@ -44,13 +44,14 @@ export default function App() {
 
   const [theme, toggleTheme] = useTheme();
   // A dropped file or web link would otherwise be opened in place of the app. Where text is written, a link is
-  // text and goes in; other text drags are left alone.
+  // text and goes in; other text drags are left alone. Files go only to a page that takes them (Attachments.tsx).
   useEffect(() => {
     const refuse = (e: DragEvent) => {
       const types = e.dataTransfer?.types;
       if (!types) return;
       const at = e.target instanceof Element ? e.target : (e.target as Node).parentElement;
       const writing = at?.closest("textarea, [contenteditable=true], input:not([type=checkbox], [type=radio], [type=file], [type=button], [type=submit])");
+      if (types.includes("Files") && at?.closest("[data-takes-files]")) return;
       if (!types.includes("Files") && !(types.includes("text/uri-list") && !writing)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -90,7 +91,7 @@ export default function App() {
   const run = (action: () => Promise<unknown>) => {
     setError(null);
     setNotice(null);
-    action()
+    return action()
       .then(refresh)
       .catch((err) => setError(errorMessage(err)));
   };

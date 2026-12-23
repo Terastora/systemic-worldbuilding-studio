@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage,
 };
-use sws_core::{CoreError, NoopSink, Picture, Session, Universe};
+use sws_core::{CoreError, NoopSink, Picture, Session, Universe, Upload};
 
 fn encode(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
     let mut out = Cursor::new(Vec::new());
@@ -154,6 +154,30 @@ fn large_pictures_are_stored_smaller_and_keep_transparency() {
         let kept = image::open(&file).unwrap();
         assert_eq!((kept.width(), kept.height()), size);
         assert_eq!(kept.color().has_alpha(), ext == "png");
+    }
+}
+
+/// Phones store a photo lying down, with a note that says how to turn it.
+#[test]
+fn a_photo_with_a_note_to_turn_it_has_the_size_it_is_shown_in() {
+    let (_tmp, u, _, salt) = universe();
+    let id = &salt["entry:".len()..];
+    let quarter = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+    for (width, shown) in [(40, (10, 40)), (4000, (640, 2560))] {
+        let mut photo = Cursor::new(Vec::new());
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut photo);
+        encoder.set_exif_metadata(quarter.to_vec()).unwrap();
+        RgbImage::new(width, width / 4)
+            .write_with_encoder(encoder)
+            .unwrap();
+        let photo = photo.into_inner();
+        let list = u.attach(id, &Upload::read("photo.jpg", &photo).unwrap());
+        let last = list.unwrap().pop().unwrap();
+        assert_eq!((last.width, last.height), shown);
+        if width == 40 {
+            let kept = std::fs::read(u.picture_path(&last.sha256).unwrap()).unwrap();
+            assert_eq!(kept, photo, "the author's own bytes");
+        }
     }
 }
 

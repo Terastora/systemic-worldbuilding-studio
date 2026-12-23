@@ -1,9 +1,10 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
-import { useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
+import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
+import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   archiveEntry,
   beforeClose,
+  cancelClose,
   type Category,
   changes,
   createEntry,
@@ -14,9 +15,12 @@ import {
   errorMessage,
   type Filing,
   filingNow,
+  finishClose,
   getEntry,
+  holdClose,
   listFolders,
   moveToFolder,
+  nothingOpen,
   listCategories,
   listArchived,
   listEntries,
@@ -26,20 +30,20 @@ import {
   restoreEntry,
   type TimelineInfo,
   type UniverseInfo,
-  type UnusedFiles,
   undoFiling,
-  unusedFiles,
 } from "./api";
+import Attachments, { FILE, type FileActions, useTaking } from "./Attachments";
 import Backups from "./Backups";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
 import EntryFiles from "./EntryFiles";
 import Export from "./Export";
+import { useFiles } from "./files";
 import FolderTree, { type FolderActions } from "./Folders";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
-import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
+import { type MenuItem, PageMenu, type Target } from "./pictures";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
 import Tabs, { UnappliedDialog } from "./Tabs";
@@ -49,6 +53,7 @@ import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import TypeEditor, { type Keep, newKeep } from "./TypeEditor";
 import { useMedia } from "./media";
+import UnusedFiles from "./UnusedFiles";
 import { useUndo } from "./undo";
 import { keepFocus } from "./dialog";
 import { named } from "./shown";
@@ -66,7 +71,7 @@ const KIND = "kind:";
 const isEditor = (page: string) => page.startsWith(EDIT) || page.startsWith(KIND);
 
 /** The open universe (direction C): sidebar by category, tabbed articles, details panel; types are edited in their own tab. */
-export default function Workspace({ universe, onClose }: { universe: UniverseInfo; onClose: () => void }) {
+export default function Workspace({ universe, onClose }: { universe: UniverseInfo; onClose: () => unknown }) {
   const [timelines, setTimelines] = useState<TimelineInfo[]>([]);
   const [timeline, setTimeline] = useState("canon");
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -220,7 +225,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     let live = true;
     // What the page being left still has to save comes first: this page may list it under Linked from.
     ed.flush()
-      .then(() => getEntry(timeline, active))
+      .then(() => files.load(timeline, active))
       .then((e) => live && setEntry(e))
       .catch(fail);
     return () => {
@@ -233,10 +238,18 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setTabs((t) => t.map(rename));
     setHistory((h) => h.map(rename));
   };
-  const ed = useEntryEditor(entry, timeline, (saved) => {
+  const text = useEntryEditor(entry, timeline, (saved) => {
     renamePages(saved.id, saved.name);
     setEntries({});
   });
+  const files = useFiles({
+    writing: stale,
+    away: (id, words) => shownNow.current !== `${timeline}|${id}` && say(words),
+    flush: text.flush,
+  });
+  /** The open entry's editor, which counts its pictures and files among what is saved. */
+  const ed = { ...text, status: files.status(active, text.status), saveError: text.saveError ?? files.of(active).problem };
+  const fileActions = useRef<FileActions>(null);
   useEffect(() => stale(), [active, timeline]);
   useEffect(() => {
     setFiled(null);
@@ -244,11 +257,27 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   }, [timeline]);
   useEffect(() => {
     if (ed.status === "saving") stale();
+    if (ed.status === "saved" && !ed.saveError) told.current = "";
   }, [ed.status]);
-  // Closing the window waits for the waiting save (see onCloseRequest).
-  beforeClose.save = ed.flush;
+  /** What closing was held up for once already; the next time it goes ahead. */
+  const told = useRef("");
+  const latest = useRef(ed);
+  latest.current = ed;
+  /** What isn't saved, if anything: the author is told of it once. */
+  const left = () => (latest.current.unsaved() || files.waiting() ? `${latest.current.unsaved()} ${files.problems()}` : "");
+  // Closing the window waits for the waiting save (see onCloseRequest). Files can take a while, in which more is
+  // typed: that is saved too. Three times at most, as a refused save would never end.
+  const saveAll = async () => {
+    if (files.busy()) say(T.files.closing);
+    for (let i = 0; i < 3; i++) {
+      await latest.current.flush();
+      await files.settled();
+      if (!left()) return;
+    }
+  };
+  beforeClose.save = saveAll;
   useEffect(() => () => {
-    beforeClose.save = async () => {};
+    Object.assign(beforeClose, nothingOpen);
   }, []);
   // A newly created entry opens in edit mode once it has loaded.
   const editOnLoad = useRef<string | null>(null);
@@ -266,14 +295,14 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   /** What was typed last is saved first, so it is in the history too. */
   const openHistory = () => {
     ed.setEditing(false);
-    void ed.flush().then(() => setShowHistory(true));
+    void ed.flush().then(() => files.save(active)).then(() => setShowHistory(true));
   };
   const reloadEntry = () => {
     stale();
     setEntries({});
     setRevision((r) => r + 1);
     // The answer can come when another page is open, also to a caller that still holds the old one.
-    getEntry(timeline, active)
+    files.load(timeline, active)
       .then((e) => shownNow.current === `${timeline}|${active}` && setEntry(e))
       .catch(fail);
   };
@@ -302,17 +331,28 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (!entry) return;
     const id = entry.id;
     const words = by > 0 ? T.workspace.undo : T.workspace.redo;
+    // Which change it would take back, and whether that file is in yet, nobody could tell.
+    if (files.coming(id).length) return say(T.files.stillStoring);
     try {
       await ed.flush();
-      if (ed.unsaved()) return setError(words.unsaved);
-      const now = await getEntry(timeline, id);
-      if (!now) return;
-      const done = await step(timeline, now, by, !now.own_version);
+      await files.save(id);
+      if (ed.unsaved() || files.pending(id)) return setError(words.unsaved);
+      const done = await files.alone(async () => {
+        const now = await getEntry(timeline, id);
+        const done = now && (await step(timeline, now, by, !now.own_version));
+        if (done && done !== "elsewhere") {
+          files.put(id, done.saved.entry.attachments ?? []);
+          files.gone(id, done.saved.files_gone);
+        }
+        return now ? done : undefined;
+      });
+      if (done === undefined) return;
       if (done === "elsewhere") return say(words.elsewhere);
       if (!done) return say(words.nothing);
       renamePages(id, done.saved.entry.name);
       const typing = shownNow.current === `${timeline}|${id}` && ed.unsaved();
-      say(typing ? words.kept : words.done(done.changes.join(", ")));
+      // What could not come back is told on the page: "Undone" beside it would be wrong.
+      if (typing || !done.saved.files_gone?.length) say(typing ? words.kept : words.done(done.changes.join(", ")));
       setEntries({});
       setRevision((r) => r + 1);
       if (shownNow.current !== `${timeline}|${id}`) return; // the author went on to another page
@@ -535,6 +575,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (page.current) page.current.scrollTop = 0;
     if (backdrop.current) backdrop.current.style.translate = "";
   }, [active]);
+  const holding = useTaking(page, ed.editing && entry?.id === active ? (list) => files.add(active, list) : null);
   const toPage = () => page.current?.focus({ preventScroll: true });
   // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
   useEffect(() => {
@@ -551,19 +592,69 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
   const [theme, toggleTheme] = useTheme();
-  const close = () => void ed.flush().finally(onClose);
-  const leave = () => {
+  /** What is being left, from the first click until it is done or called off; a close of the window goes before one of the universe. */
+  const goal = useRef<"universe" | "window" | null>(null);
+  const stay = () => {
+    if (goal.current === "window") void cancelClose();
+    goal.current = null;
+  };
+  /** Asks about type and kind changes that would go with the universe. False if there are none. */
+  const ask = useRef<() => boolean>(() => false);
+  ask.current = () => {
     const held = tabs.filter((t) => unapplied(t.id));
-    if (!held.length) return close();
+    if (!held.length) return false;
+    if (goal.current === "window") void holdClose();
     open(held[0]);
     setAsking({ ids: held.map((t) => t.id), leaving: true });
+    return true;
+  };
+  /** Saves, then closes, unless something was refused or not applied meanwhile. */
+  const goOn = async () => {
+    try {
+      const saved = saveAll();
+      // A plain save that hangs must not keep the window open; the core knows of files, which take longer.
+      if (goal.current !== "window" || files.busy()) await saved;
+      else if (await Promise.race([saved.then(() => false), new Promise((r) => setTimeout(() => r(true), 4000))])) return await finishClose();
+      const why = left();
+      // The page says what was refused; closing again goes ahead without it.
+      if (why && why !== told.current) {
+        told.current = why;
+        say(T.workspace.notAllSaved);
+        return stay();
+      }
+      if (ask.current()) return;
+      if (goal.current === "universe") await onClose();
+      // Also if the window was to be closed while the universe was.
+      if ((goal.current as string) === "window") return await finishClose();
+      goal.current = null;
+    } catch {
+      stay();
+    }
+  };
+  const leave = (to: "universe" | "window") => {
+    const under = goal.current;
+    if (under === to || under === "window") return;
+    goal.current = to;
+    if (to === "window" && (under || files.busy())) void holdClose();
+    if (!under && !ask.current()) void goOn();
+  };
+  beforeClose.close = () => leave("window");
+  // While the question is open the author may be away for long: only a page that hangs is closed by the core.
+  useEffect(() => {
+    if (!asking?.leaving) return;
+    const alive = setInterval(() => goal.current === "window" && void holdClose(), 60_000);
+    return () => clearInterval(alive);
+  }, [asking]);
+  const keepOn = () => {
+    setAsking(null);
+    if (asking!.leaving) stay();
   };
   const discard = () => {
     const { ids, leaving } = asking!;
     setAsking(null);
     if (!leaving) return drop(ids);
     ids.forEach((id) => keeps.current.delete(id));
-    close();
+    void goOn();
   };
   /** A page's thing, as the question names it. */
   const thingName = (id: string) =>
@@ -589,6 +680,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                     { id: "edit", label: T.workspace.editNamed(named(entry.name)), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
                     { label: T.workspace.archiveNamed(named(entry.name)), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
                   ]),
+            ...(entry.archived ? [] : [{ label: T.files.add, icon: <Paperclip {...icon} />, run: () => fileActions.current?.choose?.() }]),
             { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
           ] as Command[])
         : []),
@@ -611,7 +703,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       ...(pos < history.length - 1 ? ([{ id: "forward", label: T.workspace.forward, icon: <ArrowRight {...icon} />, run: () => go(1) }] as Command[]) : []),
       { id: "theme", label: theme === "dark" ? T.common.lightMode : T.common.darkMode, icon: <SunMoon {...icon} />, run: toggleTheme },
       { label: T.workspace.shortcuts, icon: <Keyboard {...icon} />, run: () => setDialog("shortcuts") },
-      { label: T.workspace.closeUniverse, icon: <LogOut {...icon} />, run: leave },
+      { label: T.workspace.closeUniverse, icon: <LogOut {...icon} />, run: () => leave("universe") },
     ];
   };
   press.current = (id) => (id === "palette" ? setDialog("palette") : commands().find((c) => c.id === id)?.run());
@@ -642,6 +734,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const shared = (change: Promise<unknown>) =>
       void change.then(() => (id === active ? reloadEntry() : (setEntries({}), setRevision((r) => r + 1)))).catch(fail);
     const own: MenuItem[] = [];
+    if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     const many = at.filed === undefined ? null : folderActions.current?.many(id);
     if (many) return many;
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
@@ -674,6 +767,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             open({ id, name: at.name });
           },
         });
+      if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => fileActions.current?.choose?.() });
       if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
       if (archived) own.push({ label: T.common.restore, icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id).then(() => wasArchived.current.set(id, false))) });
       else if (!(here && ed.editing)) own.push({ label: who ? T.relationships.archiveNamed(who) : T.workspace.archiveCan, icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id).then(() => wasArchived.current.set(id, true))) });
@@ -709,7 +803,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       ],
       [
         { label: theme === "dark" ? T.common.lightMode : T.common.darkMode, keys: shortcuts.theme, icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
-        { label: T.workspace.closeUniverse, icon: <LogOut size={15} aria-hidden="true" />, run: leave },
+        { label: T.workspace.closeUniverse, icon: <LogOut size={15} aria-hidden="true" />, run: () => leave("universe") },
       ],
     ];
   };
@@ -725,7 +819,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <p className="side-empty">{T.workspace.countHere(activeCategory.count)}</p>
           </>
         ) : (
-          entry && <EntryDetails ed={ed} onOpen={open} onShared={() => (stale(), setEntries({}))} />
+          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} />
         )}
       </div>
     </aside>
@@ -743,7 +837,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       <p aria-live="polite" className={notice && (notice.filed ?? began) === began ? "toast" : "sr-only"}>
         {notice && (notice.filed ?? began) === began && <span key={notice.at}>{notice.text}</span>}
         {notice?.undo && (notice.filed ?? began) === began && (
-          <button type="button" className="ghost" onClick={() => (toPage(), notice.filed === undefined ? void undo(1) : undoFolders())}>
+          <button type="button" className="ghost" onClick={() => (document.querySelector("[aria-modal]") || toPage(), notice.filed === undefined ? void undo(1) : undoFolders())}>
             <Undo2 size={14} aria-hidden="true" /> {T.workspace.undoIt}
           </button>
         )}
@@ -800,7 +894,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         )}
         <PageMenu items={menu} page={{ owner, bare: active.startsWith(KIND), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
-        <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={leave}>
+        <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={() => leave("universe")}>
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>
         </button>
       </header>
@@ -952,7 +1046,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         {error && <p role="alert" className="banner">{error}</p>}
         <div
           ref={page}
-          className="page"
+          className={`page${holding ? " taking" : ""}`}
           role="region"
           aria-label={named(history[pos].name)}
           tabIndex={-1}
@@ -961,7 +1055,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           }}
         >
           {active === OVERVIEW ? (
-            <Overview universe={universe} categories={categories} onOpen={openCategory} renaming={renaming} onRenaming={setRenaming} />
+            <Overview universe={universe} categories={categories} actions={fileActions} onOpen={openCategory} renaming={renaming} onRenaming={setRenaming} />
           ) : active.startsWith(EDIT) ? (
             <TypeEditor
               key={active}
@@ -1016,6 +1110,24 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onHistory={openHistory}
             >
               {ed.draft && (
+                <Attachments
+                  key={`files|${timeline}|${ed.draft.id}`}
+                  files={files}
+                  id={ed.draft.id}
+                  timeline={timeline}
+                  canon={(timelines.find((t) => t.id === timeline)?.parent_id ?? null) === null}
+                  editing={ed.editing}
+                  open={!ed.draft.archived}
+                  actions={fileActions}
+                  onEdit={() => ed.setEditing(true)}
+                  onSay={say}
+                  // The answer can come when another page is open: its Undo would take back something else.
+                  onRemoved={(words) => shownNow.current === `${timeline}|${entry.id}` && say(words, true)}
+                  onError={setError}
+                  onEmptied={toPage}
+                />
+              )}
+              {ed.draft && (
                 <Relationships
                   key={`rels|${timeline}|${ed.draft.id}`}
                   actions={lineActions}
@@ -1047,12 +1159,14 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       {showHistory && ed.draft && (
         <EntryHistory
           ed={ed}
-          now={ed.draft}
+          now={{ ...ed.draft, attachments: files.list(ed.draft.id) }}
           timeline={timeline}
           timelineName={timelines.length > 1 ? (timelines.find((t) => t.id === timeline)?.name ?? timeline) : null}
           onClose={() => setShowHistory(false)}
           onRestored={(saved) => {
             setShowHistory(false);
+            files.put(saved.entry.id, saved.entry.attachments ?? []);
+            files.gone(saved.entry.id, saved.files_gone);
             renamePages(saved.entry.id, saved.entry.name);
             ed.setProblems(saved.problems);
             // At once: typing on the old text would save it over the restored one.
@@ -1061,7 +1175,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           }}
         />
       )}
-      {asking && <UnappliedDialog names={asking.ids.map((id) => named(thingName(id)))} onKeep={() => setAsking(null)} onDiscard={discard} />}
+      {asking && <UnappliedDialog names={asking.ids.map((id) => named(thingName(id)))} onKeep={keepOn} onDiscard={discard} />}
       {deleting && entry && (
         <DeleteDialog
           entry={entry}
@@ -1079,12 +1193,14 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 function Overview({
   universe,
   categories,
+  actions,
   onOpen,
   renaming,
   onRenaming,
 }: {
   universe: UniverseInfo;
   categories: Category[] | null;
+  actions: RefObject<FileActions | null>;
   onOpen: (c: Category) => void;
   renaming: boolean;
   onRenaming: (on: boolean) => void;
@@ -1108,12 +1224,6 @@ function Overview({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // A new picture can leave an old file behind; they are the author's, so they are only counted.
-  const pictures = useAllPictures();
-  const [unused, setUnused] = useState<UnusedFiles | null>(null);
-  useEffect(() => {
-    unusedFiles().then((u) => setUnused(u ?? null)).catch(() => {});
-  }, [pictures]);
   const total = categories?.reduce((n, c) => n + c.count, 0) ?? 0;
   return (
     <article>
@@ -1169,11 +1279,11 @@ function Overview({
       <Backups path={universe.path} />
       <HistorySetting />
       <EntryFiles />
+      <UnusedFiles actions={actions} />
       <Export path={universe.path} />
       <p className="facts">
         {T.workspace.created(universe.created_at.slice(0, 10), universe.schema_version)}{" "}
         <span className="path">{universe.path}</span>
-        {!!unused?.count && T.workspace.unused(unused.count, unused.bytes)}
       </p>
     </article>
   );

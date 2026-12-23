@@ -1,5 +1,6 @@
 import { ImagePlus, Map as MapIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { clearPicture, errorMessage, listPictures, setPicture } from "./api";
 import { named } from "./shown";
 import { T } from "./texts";
@@ -11,7 +12,7 @@ const show = (next: Record<string, string>) => {
   chosen = next;
   listeners.forEach((changed) => changed());
 };
-const load = () => listPictures().then((all) => show(all ?? {}));
+export const loadPictures = () => listPictures().then((all) => show(all ?? {}));
 
 /** The picture's fingerprint, or undefined while the owner shows its drawn map. */
 export const usePicture = (owner: string): string | undefined =>
@@ -22,9 +23,6 @@ export const usePicture = (owner: string): string | undefined =>
     },
     () => chosen[owner],
   );
-
-/** Changes whenever any choice does. */
-export const useAllPictures = () => useSyncExternalStore((changed) => (listeners.add(changed), () => void listeners.delete(changed)), () => chosen);
 
 export type Target = {
   owner: string;
@@ -80,12 +78,12 @@ export function PageMenu({
     onError(null);
     setBusy(true);
     action()
-      .then(load)
+      .then(loadPictures)
       .catch((err) => onError(errorMessage(err)))
       .finally(() => setBusy(false));
   };
   useEffect(() => {
-    load().catch((err) => onError(errorMessage(err)));
+    loadPictures().catch((err) => onError(errorMessage(err)));
   }, [reload]);
   useEffect(() => () => show({}), []);
 
@@ -106,7 +104,8 @@ export function PageMenu({
     const onMenu = (e: MouseEvent) => {
       const el = e.target as Element;
       const card = el.closest<HTMLElement>("[data-picture]");
-      if (!card && (el.closest(TEXT) || !window.getSelection()?.isCollapsed)) return;
+      const text = el.closest(TEXT);
+      if (card ? text && card.contains(text) && !text.contains(card) : text || !window.getSelection()?.isCollapsed) return;
       e.preventDefault();
       // The keyboard's menu key gives no pointer position.
       const at = el.getBoundingClientRect();
@@ -145,6 +144,9 @@ export function PageMenu({
         ],
       ].filter((group) => group.length > 0)
     : [];
+  // Over a picture shown large, the menu must be inside that dialog to lie on top of it.
+  const over = menu && document.querySelector("[aria-modal][data-picture]");
+  const within = (list: ReactNode) => (over ? createPortal(list, over) : list);
   return (
     <>
       {!page.bare && <button
@@ -174,7 +176,7 @@ export function PageMenu({
         }}
       />
       {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
-      {menu && (
+      {menu && within(
         <div
           key={`${menu.owner} ${menu.x} ${menu.y}`}
           ref={box}
@@ -223,7 +225,7 @@ export function PageMenu({
               ))}
             </Fragment>
           ))}
-        </div>
+        </div>,
       )}
     </>
   );
