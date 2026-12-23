@@ -18,8 +18,8 @@ pub(crate) const MAX_FILE: usize = 40 * 1024 * 1024;
 /// The most pixels one side may have, and the most memory decoding may take.
 const MAX_SIDE: u32 = 16_000;
 const MAX_DECODED: u64 = 512 * 1024 * 1024;
-/// Larger pictures are stored shrunk to this: enough for a full-width page, and kind to the author's disk.
-pub(crate) const KEPT_SIDE: u32 = 2560;
+/// Larger pictures are stored shrunk to this: enough for a page as wide as a 4K screen, and kind to the author's disk.
+pub(crate) const KEPT_SIDE: u32 = 3840;
 
 /// A checked picture, ready to store. Making one can take a second, so it needs no universe (and no lock).
 pub struct Picture {
@@ -44,6 +44,42 @@ pub(crate) fn picture_ext(bytes: &[u8]) -> Option<&'static str> {
 
 fn refused(why: impl Into<String>) -> CoreError {
     CoreError::Refused(why.into())
+}
+
+/// The picture made to fit a square of the first side, or the second if that file is larger than `most`: only
+/// files up to `MAX_FILE` are read again. Gives the file, its extension, width and height.
+fn shrunk(
+    image: &DynamicImage,
+    [side, smaller]: [u32; 2],
+    most: usize,
+    turned: Orientation,
+    profile: Option<Vec<u8>>,
+) -> Result<(Vec<u8>, &'static str, u32, u32), CoreError> {
+    let mut small = image.resize(side, side, image::imageops::FilterType::Lanczos3);
+    // The photo's own "this way up" note is lost when it is written again, so turn it here.
+    small.apply_orientation(turned);
+    let mut out = Vec::new();
+    let pixels = small.to_rgba8();
+    let clear = pixels.pixels().any(|p| p[3] < 255);
+    let written = if clear {
+        let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
+        if let Some(p) = &profile {
+            let _ = encoder.set_icc_profile(p.clone());
+        }
+        pixels.write_with_encoder(encoder)
+    } else {
+        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92);
+        if let Some(p) = &profile {
+            let _ = encoder.set_icc_profile(p.clone());
+        }
+        small.to_rgb8().write_with_encoder(encoder)
+    };
+    written.map_err(|e| CoreError::Io(e.to_string()))?;
+    if out.len() > most && smaller < side {
+        return shrunk(image, [smaller, smaller], most, turned, profile);
+    }
+    let ext = if clear { "png" } else { "jpg" };
+    Ok((out, ext, small.width(), small.height()))
 }
 
 impl Picture {
@@ -75,7 +111,7 @@ impl Picture {
         if decoder.total_bytes() > MAX_DECODED {
             return Err(refused("The picture has too many pixels to open"));
         }
-        let mut image = DynamicImage::from_decoder(decoder).map_err(explain)?;
+        let image = DynamicImage::from_decoder(decoder).map_err(explain)?;
         // Kept as it is, a photo with this note is turned by whatever shows it.
         let on_its_side = ext == "jpg" && matches!(turned.to_exif(), 5..=8);
         let (mut kept, mut ext) = (bytes.to_vec(), ext);
@@ -84,29 +120,9 @@ impl Picture {
             (width, height) = (height, width);
         }
         if width.max(height) > KEPT_SIDE {
-            image = image.resize(KEPT_SIDE, KEPT_SIDE, image::imageops::FilterType::Triangle);
-            // The photo's own "this way up" note is lost when it is written again, so turn it here.
-            image.apply_orientation(turned);
-            (width, height) = (image.width(), image.height());
-            let mut out = Cursor::new(Vec::new());
-            let pixels = image.to_rgba8();
-            let written = if pixels.pixels().any(|p| p[3] < 255) {
-                ext = "png";
-                let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
-                if let Some(p) = profile {
-                    let _ = encoder.set_icc_profile(p);
-                }
-                pixels.write_with_encoder(encoder)
-            } else {
-                ext = "jpg";
-                let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88);
-                if let Some(p) = profile {
-                    let _ = encoder.set_icc_profile(p);
-                }
-                image.to_rgb8().write_with_encoder(encoder)
-            };
-            written.map_err(|e| CoreError::Io(e.to_string()))?;
-            kept = out.into_inner();
+            // Grain with transparency hardly packs. At 2560 even that fits.
+            let sides = [KEPT_SIDE, 2560];
+            (kept, ext, width, height) = shrunk(&image, sides, MAX_FILE, turned, profile)?;
         }
         Ok(Self::new(filename, kept, ext, width, height))
     }
@@ -363,5 +379,26 @@ impl Session {
                     .is_some_and(|n| n.starts_with(START))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shrunk_picture_too_large_to_be_read_again_is_shrunk_further() {
+        let mut n = 1u32;
+        let grain = image::RgbaImage::from_fn(100, 100, |_, _| {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgba(n.to_be_bytes())
+        });
+        for (most, side) in [(30_000, 80), (20_000, 50)] {
+            let none = Orientation::NoTransforms;
+            let (kept, ext, width, height) =
+                shrunk(&grain.clone().into(), [80, 50], most, none, None).unwrap();
+            assert_eq!((ext, width, height), ("png", side, side));
+            assert!(kept.len() <= most);
+        }
     }
 }

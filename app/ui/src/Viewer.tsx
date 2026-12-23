@@ -1,8 +1,9 @@
 import { ArrowLeft, ArrowRight, Download, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { assetData } from "./api";
 import { keepFocus, useDialogFocus } from "./dialog";
-import { decoded, watchPixels } from "./Print";
+import { decoded, drawnAt, place, watchPixels } from "./drawing";
 import { T } from "./texts";
 
 type Shown = { sha256: string; name: string; caption: string };
@@ -30,29 +31,28 @@ export default function Viewer({ pictures, start, mark, onCopy, said, onClose }:
     let turn = 0;
     let settle: ReturnType<typeof setTimeout>;
     const c = canvas.current!;
-    const draw = (w: number, h: number) => {
+    const draw = (w: number, h: number, ratio: number) => {
       const mine = ++turn;
       decoded(
-        now.sha256,
+        () => assetData(now.sha256),
         () => mine === turn,
-        (image) => {
+        async (image) => {
           // One pixel of the picture is never more than one of the screen.
-          const scale = Math.min(1, w / image.width, h / image.height);
-          return [Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale))];
-        },
-        (image) => {
-          c.width = image.width;
-          c.height = image.height;
-          c.style.width = `${image.width / (window.devicePixelRatio || 1)}px`;
-          c.getContext("2d")!.drawImage(image, 0, 0);
+          const [, , pw, ph] = place("whole", image, w, h)!;
+          const drawn = await drawnAt(image, [0, 0, pw, ph], pw, ph);
+          if (mine !== turn) return;
+          c.width = pw;
+          c.height = ph;
+          c.style.width = `${pw / ratio}px`;
+          c.getContext("2d")!.drawImage(drawn, 0, 0);
           setState("shown");
         },
         true,
       ).catch(() => mine === turn && setState("bad"));
     };
-    const unwatch = watchPixels(c.parentElement!, (w, h) => {
+    const unwatch = watchPixels(c.parentElement!, (...now) => {
       clearTimeout(settle);
-      settle = setTimeout(draw, turn ? 100 : 0, w, h);
+      settle = setTimeout(draw, turn ? 100 : 0, ...now);
     });
     return () => {
       turn = -1;
