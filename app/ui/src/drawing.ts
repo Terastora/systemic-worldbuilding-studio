@@ -15,12 +15,14 @@ const MELTS = 0.45;
 export function place(how: How, { width, height }: Size, w: number, h: number): Place | null {
   const fill = Math.max(w / width, h / height);
   const own = how === "header" && fill > 1;
-  if (own && height < h) return null;
-  const scale = how === "whole" ? Math.min(1, w / width, h / height) : Math.min(fill, own ? 1 : MOST_ENLARGED);
+  // Beside the map, it grows no more than it must to be as high as the header.
+  const high = Math.max(1, h / height);
+  if (own && high > MOST_ENLARGED) return null;
+  const scale = how === "whole" ? Math.min(1, w / width, h / height) : Math.min(fill, own ? high : MOST_ENLARGED);
   const [pw, ph] = [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
   // Cropped, more of the top is kept: that is where faces and skylines are.
   const top = ph > h && how !== "tile" ? 0.35 : 0.5;
-  return [own ? w - pw : Math.round((w - pw) / 2), Math.round((h - ph) * top), pw, ph];
+  return [own && pw < w ? w - pw : Math.round((w - pw) / 2), Math.round((h - ph) * top), pw, ph];
 }
 
 /** Tells an element's size in the screen's own pixels, and their number to one of the page, now and whenever either changes. */

@@ -1,9 +1,9 @@
-import { Pencil, Plus, Trash2, Unlink } from "lucide-react";
+import { Network, Pencil, Plus, Trash2, Unlink } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type Category, errorMessage, inheritRelationship, type Related, type RelationshipPatch, type RelationshipType, relationships, removeRelationship } from "./api";
 import { type Editor, parse } from "./EntryEditor";
 import { Adding, type Phrase, Sentence } from "./RelationshipEdit";
-import { named, show } from "./shown";
+import { named, show, when } from "./shown";
 import Terrain from "./Terrain";
 import { T } from "./texts";
 
@@ -25,6 +25,8 @@ type Props = {
   onChanged: (made?: boolean) => void;
   onRemoved: (words: string) => void;
   onNewKind: () => void;
+  /** Shows them as a chart. */
+  onTies: () => void;
   actions?: Ref<RelationshipActions>;
 };
 
@@ -58,8 +60,7 @@ function dates(r: Related, yearDays: number): { short: string; full: string } {
   const from = (oneYear && r.from) || years(r.from_lo, r.from_hi, r.from);
   const to = (oneYear && r.to) || years(r.to_lo, r.to_hi, r.to);
   const short = from && to ? T.common.span(from, to) : from ? T.relationships.since(from) : to ? T.common.until(to) : "";
-  const full = r.from && r.to ? T.relationships.span(r.from, r.to) : r.from ? T.relationships.since(r.from) : r.to ? T.common.until(r.to) : short;
-  return { short, full };
+  return { short, full: when(r.from, r.to) || short };
 }
 
 /** One scale for a block's bars. An open end gets room beyond the known dates, so that its bar shows however late it starts. */
@@ -93,7 +94,7 @@ function scaleOf(lines: Related[], yearDays: number) {
 }
 
 /** Under an entry's article: how it belongs together with others (#21). */
-export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onNewKind, actions }: Props) {
+export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onNewKind, onTies, actions }: Props) {
   const entry = ed.draft!;
   const { editing, statuses, yearDays } = ed;
   const [lines, setLines] = useState<Related[]>([]);
@@ -130,6 +131,8 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
         }
         // What is still being typed stands over what was stored.
         setLines((r ?? []).map((l) => ({ ...l, ...ed.typed(l.id) })));
+        // Opened from elsewhere before there were any lines: only now is there a box for the focus.
+        if (latest.current.open && !latest.current.lines.length) want.current = "[data-first]";
         setError(null);
       })
       .catch((err) => live && setError(errorMessage(err)));
@@ -375,13 +378,22 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     );
   };
 
+  const withPlain = plain.length > 0 || gone.length > 0 || (editing && !blocks.length);
+  /** In the first heading, whichever that is. */
+  const asChart = lines.some((l) => !l.removed) && (
+    <button type="button" className="ghost rel-chart" onClick={onTies}>
+      <Network size={14} aria-hidden="true" /> {T.ties.asChart}
+    </button>
+  );
+
   return (
     <section ref={section} className={`rels${editing ? " editing" : ""}`} aria-label={T.relationships.heading}>
       {error && <p role="alert" className="banner">{error}</p>}
-      {(plain.length > 0 || gone.length > 0 || (editing && !blocks.length)) && (
+      {withPlain && (
         <div className="rel-plain">
           <header>
             <h2>{T.relationships.heading}</h2>
+            {asChart}
           </header>
           {plain.map(([phrase, group]) => (
             <div key={phrase} className="rel-group">
@@ -408,7 +420,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
           ))}
         </div>
       )}
-      {blocks.map(([phrase, group]) => {
+      {blocks.map(([phrase, group], i) => {
         const scale = scaleOf(group, yearDays);
         const types = new Set(group.map((r) => r.other.type_name));
         const many = new Set(group.map((r) => r.other.id)).size;
@@ -417,6 +429,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
             <header>
               <h2>{phrase}</h2>
               <small>{types.size === 1 ? T.relationships.of(many, group[0].other.type_name) : T.common.count(many)}</small>
+              {i === 0 && !withPlain && asChart}
             </header>
             <div className="rel-table">
               <div className="axis" aria-hidden="true">

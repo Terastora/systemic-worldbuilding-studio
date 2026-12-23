@@ -1,0 +1,121 @@
+<!doctype html><meta charset="utf-8"><title>Chart of ties: mockup for #22</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1a24;--raised:#0f2431;--border:#1f3745;--border-strong:#2f4c5c;--edge:#5a7a8b;--fg:#dce8ec;--strong:#fff;--muted:#8fabb7;--accent:#ff8562;--accent-fg:#2a0c02;--link:#ffa287;--glass:rgba(7,19,27,.82);--ring:rgba(255,255,255,.1);--shadow:0 16px 36px rgba(0,0,0,.4);--selected:rgba(255,133,98,.18);
+--display:Bahnschrift,"Barlow Semi Condensed","Segoe UI",sans-serif;--serif:"Sitka Text",Georgia,serif;--sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;width:1280px;background:#04090d;color:var(--fg);font:14.5px/1.4 var(--sans)}
+h4{margin:0;padding:22px 20px 8px;font:600 19px var(--display);color:var(--muted)}
+.screen{position:relative;width:1280px;height:800px;overflow:hidden;background:var(--bg)}
+canvas{position:absolute;left:0;top:0}
+.abs{position:absolute}.glass{background:var(--glass);box-shadow:0 0 0 1px var(--ring),var(--shadow);border-radius:16px;backdrop-filter:blur(14px)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;background:var(--glass);box-shadow:0 0 0 1px var(--ring);font-family:var(--display);white-space:nowrap}
+.pill.primary{background:var(--accent);color:var(--accent-fg);font-weight:600}
+.brand{font:600 18px var(--display);color:var(--strong)}
+.side{left:0;top:58px;width:236px;height:742px;padding:6px 10px 0 18px;background:linear-gradient(90deg,var(--bg) 70%,rgba(11,26,36,.85));border-right:1px solid var(--border)}
+.side h5{font:13.5px var(--display);color:var(--muted);font-weight:400;margin:18px 0 6px 6px}.side div{padding:3px 8px;font-size:15px;display:flex;justify-content:space-between}.side div i{font-style:normal;font-size:12px;color:var(--muted)}
+.tabs{left:262px;top:58px;display:flex;gap:6px}.tabs span{padding:7px 10px}.tabs .on{color:var(--strong);font-weight:600;box-shadow:inset 0 -2px var(--accent)}
+.title{left:262px;top:106px;font:600 46px/1 var(--display);font-stretch:75%;color:var(--strong);text-shadow:0 2px 14px var(--bg)}
+.title small{display:block;font:14px var(--sans);color:var(--muted);margin-top:5px}
+.seg{display:inline-flex;height:34px;border:1px solid var(--border-strong);border-radius:999px;background:var(--glass);padding:2px}.seg b{font:13.5px/28px var(--display);font-weight:400;padding:0 12px;border-radius:999px}.seg b.on{background:var(--border-strong);color:var(--strong)}
+.bar{right:20px;top:112px;display:flex;gap:10px;align-items:center}
+.key{left:254px;bottom:16px;width:232px;padding:12px 14px}
+.key h5,.card h5{margin:0 0 6px;font:13.5px var(--display);color:var(--muted);font-weight:400}
+.k{display:flex;align-items:center;gap:8px;padding:2px 0}.k svg{flex:none}.k i{margin-left:auto;font-style:normal;color:var(--muted);font-size:12px}
+.box{width:14px;height:14px;border-radius:4px;border:1px solid var(--edge);display:inline-grid;place-items:center;font-size:11px;line-height:1;flex:none}.box.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.card{right:16px;bottom:16px;width:292px;padding:14px 16px}
+.card h3{margin:0;font:600 27px/1.1 var(--display);font-stretch:75%;color:var(--link)}
+.step{position:relative;padding:5px 0 5px 20px;border-left:2px solid var(--accent);margin-left:6px}.step:before{content:"";position:absolute;left:-6px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--accent)}.step small{display:block;color:var(--muted)}
+.menu{padding:7px;width:292px;border-radius:14px;background:var(--raised);box-shadow:0 0 0 1px var(--border-strong),var(--shadow)}
+.menu div{display:flex;padding:5px 12px;border-radius:9px;font-family:var(--display)}.menu div.on{background:var(--selected)}.menu kbd{margin-left:auto;font:12.5px var(--sans);color:var(--muted)}
+.menu hr{border:0;border-top:1px solid var(--border);margin:5px 0}.menu small{display:block;padding:3px 12px 5px;color:var(--muted)}
+.field{display:block;width:100%;background:var(--raised);border:1px solid var(--edge);border-radius:9px;padding:7px 10px;margin:4px 0 10px;color:var(--strong)}
+.list{left:262px;top:176px;width:730px;height:604px;padding:6px 24px;overflow:hidden}
+.list h3{font:15.5px var(--display);color:var(--muted);margin:12px 0 4px;border-bottom:1px solid var(--border);padding-bottom:4px}.list p{display:grid;grid-template-columns:180px 1fr auto;gap:12px;margin:0;padding:4px 8px;border-radius:10px}.list p b{font:600 19px var(--display);font-stretch:75%;color:var(--link)}.list p.on{background:var(--selected);outline:2px solid var(--link)}.list p span{color:var(--muted);font-size:13.5px}
+</style>
+<body>
+<script>
+// ---- the app's own drawn map (drawTerrain.ts, shortened) ----
+function terrain(ctx,seed,w,h,zoom){let s=0;for(const c of seed)s=(Math.imul(s,31)+c.charCodeAt(0))>>>0;
+const cr=(x,y)=>{let n=(Math.imul(x,374761393)+Math.imul(y,668265263)+s)|0;n=Math.imul(n^(n>>>13),1274126177);return((n^(n>>>16))>>>0)/4294967295};
+const e=t=>t*t*t*(t*(t*6-15)+10),no=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),a=e(x-i),b=e(y-j);return(cr(i,j)*(1-a)+cr(i+1,j)*a)*(1-b)+(cr(i,j+1)*(1-a)+cr(i+1,j+1)*a)*b};
+const at=(x,y)=>no(x,y)*.6+no(x*2.1+9,y*2.1)*.26+no(x*4.3,y*4.3+5)*.1+no(x*9,y*9)*.04;
+const f=new Float32Array((w+1)*(h+1));for(let y=0;y<=h;y++)for(let x=0;x<=w;x++)f[y*(w+1)+x]=at(x/zoom,y/zoom);
+const img=ctx.createImageData(w,h),P={land:[[38,72,78],[68,94,82]],sea:[[17,48,64],[10,26,36]]};
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*(w+1)+x,v=f[i],sl=Math.hypot(f[i+1]-v,f[i+w+1]-v)*30+1e-5,lv=Math.round(v*30),maj=lv%5==0,land=v>.47;
+const line=Math.max(0,1-Math.max(0,Math.abs(v*30-lv)/sl-(maj?.45:.1)))*(maj?1:.55)*(land?.5:.34),coast=Math.min(1,Math.max(0,1.6-Math.abs(v-.47)*30/sl)),far=Math.min(1,Math.abs(v-.47)*4),[a,b]=land?P.land:P.sea,ink=land?[214,205,170]:[92,150,168];
+for(let c=0;c<3;c++){const g=a[c]+(b[c]-a[c])*far,d=g+(ink[c]-g)*line;img.data[(y*w+x)*4+c]=d+([255,133,98][c]-d)*coast*.55}img.data[(y*w+x)*4+3]=255}
+ctx.putImageData(img,0,0)}
+// ---- data: the medieval test world ----
+const T={Edda:"person","Aldric II":"person","Osric the Younger":"person","Robin Vail":"person",Orrenmark:"holding","Ysolde Orren":"person","Aldric I":"person",Osric:"person","Maud of Vail":"person"};
+const E=[["Aldric I","parent","Osric"],["Maud of Vail","parent","Osric"],["Aldric I","parent","Ysolde Orren"],["Maud of Vail","parent","Ysolde Orren"],["Ysolde Orren","parent","Aldric II"],["Aldric II","parent","Edda"],["Edda","parent","Osric the Younger"],
+["Aldric I","married","Maud of Vail"],["Robin Vail","married","Edda",1],["Aldric I","holds","Orrenmark"],["Osric","holds","Orrenmark"],["Aldric II","holds","Orrenmark"],["Edda","holds","Orrenmark"],["Robin Vail","holds","Orrenmark",1]];
+const KIND={parent:{dash:[],w:2,arrow:1},married:{dash:[],w:2,double:1},holds:{dash:[2,5],w:3,arrow:1}};
+// ---- layout: rings are steps, slices follow who found whom ----
+function bfs(c,edges,depth){const step={[c]:0},via={},q=[c];while(q.length){const n=q.shift();if(step[n]>=depth)continue;
+const nb=edges.filter(x=>x[0]==n||x[2]==n).map(x=>[x[1],x[0]==n?x[2]:x[0]]).sort();for(const[,m]of nb)if(!(m in step)){step[m]=step[n]+1;via[m]=n;q.push(m)}}return{step,via}}
+function layout(c,g,R,cx,cy,sx){const kids={};for(const n in g.via)(kids[g.via[n]]??=[]).push(n);const leaves=n=>kids[n]?kids[n].reduce((a,k)=>a+leaves(k),0):1;const pos={[c]:[cx,cy]};
+(function place(n,a0,a1){let a=a0;for(const k of kids[n]||[]){const s=(a1-a0)*leaves(k)/leaves(n),m=a+s/2,s_=g.step[k];const off=R.band?((R.i[s_]=(R.i[s_]||0)+1)%R.band[s_])*R.gap:0;const r=R.r[s_]+off;pos[k]=[cx+Math.cos(m)*r*sx,cy+Math.sin(m)*r,m];place(k,a,a+s);a+=s}})(c,R.start??-Math.PI/2,(R.start??-Math.PI/2)+Math.PI*2);return pos}
+const F=(s,w=400)=>`${w} ${s}px Bahnschrift, "Segoe UI"`;
+function rings(x,cx,cy,rs,sx){rs.forEach((r,i)=>{x.beginPath();x.ellipse(cx,cy,r*sx,r,0,0,7);x.setLineDash([1,6]);x.lineCap="round";x.strokeStyle="rgba(220,232,236,.6)";x.lineWidth=1.6;x.stroke();x.setLineDash([]);
+const t=(i+1)+(i?" steps":" step"),px=cx+Math.cos(3.72)*r*sx,py=cy+Math.sin(3.72)*r;x.font=F(12.5);const w=x.measureText(t).width+14;x.fillStyle="#07131b";x.beginPath();x.roundRect(px-w/2,py-9,w,18,9);x.fill();x.fillStyle="#8fabb7";x.textAlign="center";x.textBaseline="middle";x.fillText(t,px,py)})}
+function route(x,a,b,k,o={}){const K=KIND[k],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy),bend=o.bend??.08,q=[mx-dy*bend,my+dx*bend];
+const path=()=>{x.beginPath();x.moveTo(...a.slice(0,2));x.quadraticCurveTo(...q,b[0],b[1])};const col=o.hot?"#ff8562":"#dce8ec";
+x.lineCap="round";x.setLineDash(o.unsure?[9,7]:K.dash);path();x.strokeStyle="rgba(7,19,27,.7)";x.lineWidth=K.w+(K.double?7:4);x.stroke();path();x.strokeStyle=col;x.lineWidth=(K.double?6:K.w)+(o.hot?.8:0);x.globalAlpha=o.unsure?.8:1;x.stroke();
+if(K.double){path();x.strokeStyle="#0f2431";x.lineWidth=2.4;x.stroke()}x.setLineDash([]);x.globalAlpha=1;
+const P=t=>[(1-t)**2*a[0]+2*(1-t)*t*q[0]+t*t*b[0],(1-t)**2*a[1]+2*(1-t)*t*q[1]+t*t*b[1]];
+if(K.arrow){const p=P(.62),p2=P(.66),an=Math.atan2(p2[1]-p[1],p2[0]-p[0]);x.save();x.translate(...p);x.rotate(an);x.beginPath();x.moveTo(8,0);x.lineTo(-5,-6);x.lineTo(-2,0);x.lineTo(-5,6);x.closePath();x.fillStyle=col;x.fill();x.restore()}
+if(o.unsure){const p=P(.38);x.beginPath();x.arc(...p,8,0,7);x.fillStyle="#07131b";x.fill();x.strokeStyle=col;x.lineWidth=1;x.stroke();x.fillStyle=col;x.font=F(12,600);x.textAlign="center";x.textBaseline="middle";x.fillText("?",p[0],p[1]+1)}
+if(o.label){const p=P(.5);x.font=F(13);const w=x.measureText(o.label).width+16;x.fillStyle="#07131b";x.beginPath();x.roundRect(p[0]-w/2,p[1]-11,w,22,11);x.fill();x.strokeStyle=col;x.lineWidth=1;x.stroke();x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.fillText(o.label,p[0],p[1]+1)}}
+function mark(x,p,type,r,o={}){x.save();x.translate(p[0],p[1]);if(o.sel){x.beginPath();x.arc(0,0,r+9,0,7);x.strokeStyle="#ff8562";x.lineWidth=2.5;x.stroke()}
+if(o.centre){for(const k of[r+7,r+13]){x.beginPath();x.arc(0,0,k,0,7);x.strokeStyle="#ff8562";x.lineWidth=k==r+7?2:1;x.stroke()}for(let i=0;i<8;i++){x.rotate(Math.PI/4);x.beginPath();x.moveTo(0,-r-13);x.lineTo(0,-r-(i%2?23:18));x.stroke()}}
+x.beginPath();if(type=="holding"){x.moveTo(-r,r*.8);x.lineTo(-r,-r*.9);x.lineTo(-r*.4,-r*.9);x.lineTo(-r*.4,-r*.4);x.lineTo(r*.4,-r*.4);x.lineTo(r*.4,-r*.9);x.lineTo(r,-r*.9);x.lineTo(r,r*.8);x.closePath()}else x.arc(0,0,r,0,7);
+x.fillStyle=o.centre?"#ff8562":"#f0e8cd";x.fill();x.lineWidth=2;x.strokeStyle="#07131b";x.stroke();x.restore()}
+let boxes=[];function name(x,p,t,sub,r){x.font=F(17,600);const w=x.measureText(t).width/2+4,b=[p[0]-w,p[1]+r+4,p[0]+w,p[1]+r+(sub?42:26)];if(boxes.some(o=>b[0]<o[2]&&o[0]<b[2]&&b[1]<o[3]&&o[1]<b[3]))return;boxes.push(b);x.textAlign="center";x.textBaseline="top";const y=p[1]+r+6;x.lineWidth=5;x.lineJoin="round";x.strokeStyle="rgba(7,19,27,.92)";x.strokeText(t,p[0],y);x.fillStyle="#fff";x.fillText(t,p[0],y);if(sub){x.font=F(12.5);x.strokeText(sub,p[0],y+19);x.fillStyle="#b9ced6";x.fillText(sub,p[0],y+19)}}
+// ---- app chrome ----
+function screen(title,html,draw){document.body.insertAdjacentHTML("beforeend",`<h4>${title}</h4><div class="screen"><canvas width="1280" height="800"></canvas>
+<div class="abs brand" style="left:24px;top:17px">The Orren Realm</div><span class="abs pill" style="left:196px;top:12px">←</span><span class="abs pill" style="left:242px;top:12px">→</span><span class="abs pill" style="left:475px;top:12px;width:330px;color:var(--muted)">⌕ Search everything <span style="margin-left:auto;font-size:12px">Ctrl+K</span></span><span class="abs pill" style="right:20px;top:12px">↺ Canon ⌄</span>
+<div class="abs side"><span class="pill" style="width:100%;color:var(--muted)">Filter</span><h5>Entries</h5><div>Holding<i>4</i></div><div>House<i>2</i></div><div>Law<i>1</i></div><div>Noble<i>8</i></div><div>Person<i>1</i></div><h5>Kinds of relationship</h5><div>holds</div><div>married to</div><div>parent of</div><div>vassal of</div><h5>Saved views</h5><div>Bloodlines</div><div>Who held what</div></div>
+<div class="abs tabs"><span>Overview</span><span>Edda ×</span><span class="on">Ties of Edda ×</span></div>${html}</div>`);
+const c=document.body.lastElementChild.querySelector("canvas"),x=c.getContext("2d");terrain(x,"edda",1280,800,230);
+const g=x.createLinearGradient(0,0,0,800);g.addColorStop(0,"rgba(11,26,36,.82)");g.addColorStop(.25,"rgba(11,26,36,.45)");g.addColorStop(1,"rgba(11,26,36,.55)");x.fillStyle=g;x.fillRect(0,0,1280,800);boxes=[];draw(x)}
+const bar=(d,view,list)=>`<div class="abs bar"><span class="seg"><b>Steps</b>${[1,2,3,4].map(i=>`<b class="${i==d?"on":""}">${i}</b>`).join("")}</span><span class="pill">${view} ⌄</span><span class="seg"><b class="${list?"":"on"}">Chart</b><b class="${list?"on":""}">List</b></span></div>`;
+const sample=(k,o="")=>`<svg width="34" height="10">${k=="married"?'<path d="M1 3H33M1 7H33" stroke="#dce8ec" stroke-width="1.6"/>':`<path d="M2 5H32" stroke="#dce8ec" stroke-linecap="round" stroke-width="${k=="holds"?3:2}" stroke-dasharray="${k=="holds"?"1 6":o}"/>`}</svg>`;
+const key=(holds=1)=>`<div class="abs glass key"><h5>Key: tick what to follow</h5><div class="k"><span class="box on">✓</span>${sample("parent")}parent of<i>7</i></div><div class="k"><span class="box on">✓</span>${sample("married")}married to<i>2</i></div><div class="k"><span class="box ${holds?"on":""}">${holds?"✓":""}</span>${sample("holds")}holds<i>${holds?5:""}</i></div><div class="k"><span class="box on">✓</span>${sample("x")}vassal of<i>0</i></div>
+<h5 style="margin-top:10px">Also show</h5><div class="k"><span class="box on">✓</span>${sample("parent","6 5")}unsure: disputed, claims</div><div class="k"><span class="box"></span>archived entries</div></div>`;
+const title=(sub)=>`<div class="abs title">Ties of Edda<small>${sub}</small></div>`;
+const LABEL={"Aldric II>Edda":"Aldric II, parent of Edda","Ysolde Orren>Aldric II":"parent of","Aldric I>Ysolde Orren":"parent of"};
+function chart(x,depth,o={}){const g=bfs("Edda",E,depth),R={r:[0,125,218,292],start:o.start??-2.9},cx=o.cx??820,cy=o.cy??478,pos=layout("Edda",g,R,cx,cy,1.5);
+rings(x,cx,cy,R.r.slice(1,depth+1),1.5);const path=[];let n=o.sel;while(n&&g.via[n]){path.push(n+"|"+g.via[n]);n=g.via[n]}
+const hot=([a,,b])=>path.includes(a+"|"+b)||path.includes(b+"|"+a);
+for(const e of[...E].sort((a,b)=>hot(a)-hot(b)))if(e[0]in pos&&e[2]in pos){const tree=g.via[e[0]]==e[2]||g.via[e[2]]==e[0];route(x,pos[e[0]],pos[e[2]],e[1],{unsure:e[3],hot:hot(e),bend:tree?.05:.16,label:hot(e)&&o.sel?{parent:"parent of",married:"married to",holds:"holds"}[e[1]]:""})}
+for(const n in pos){mark(x,pos[n],T[n],n=="Edda"?19:n==o.sel?14:12,{centre:n=="Edda",sel:n==o.sel});name(x,pos[n],n,{Edda:"1055 to 1101","Aldric I":"961 to 1019","Ysolde Orren":o.sel?"993 to 1050":""}[n],n=="Edda"?30:14)}return pos}
+// 1
+screen("1. The chart around Edda, three steps, with Aldric I selected",title("Noble. 9 entries within three steps, in Canon.")+bar(3,"Saved views")+key()+
+`<div class="abs glass card"><h5>Noble, 3 steps from Edda</h5><h3>Aldric I</h3><h5 style="margin:10px 0 6px">How they are tied</h5><div class="step">Edda<small>holds Orrenmark, year 1077 to 1101 day 3</small></div><div class="step">Orrenmark<small>was held by Aldric I, to year 1019 day 40</small></div><div class="step">Aldric I</div><div style="display:flex;gap:8px;margin-top:10px"><span class="pill primary">Make centre</span><span class="pill">Open</span></div></div>`,
+x=>chart(x,3,{sel:"Aldric I",cx:725}));
+// 2
+screen("2. Right-click on a name: every action, as elsewhere in the app",title("Noble. 9 entries within three steps, in Canon.")+bar(3,"Saved views")+key()+
+`<div class="abs menu" style="left:790px;top:214px"><small>Aldric II, noble</small><div class="on">Make Aldric II the centre<kbd>Enter</kbd></div><div>Open Aldric II</div><div>Edit Aldric II</div><div>History of Aldric II</div><div>Add a relationship…</div><div>Archive Aldric II</div><div>Change picture…</div><hr><div>Show only ties of “parent of”</div><div>Hide ties of “parent of”</div><div>Edit the kind “parent of”</div><hr><div>Fit the whole chart<kbd>0</kbd></div><div>Zoom in<kbd>+</kbd></div><div>Zoom out<kbd>−</kbd></div><div>Show as a list</div><div>Save this view…</div><hr><div>Back<kbd>Alt+←</kbd></div><div>All commands…<kbd>Ctrl+P</kbd></div></div>`,
+x=>chart(x,3,{cx:760}));
+// 3
+screen("3. Saving a view (filters, not a place) and choosing one",title("Noble. 7 entries within three steps along family ties.")+bar(3,"Bloodlines")+key(0)+
+`<div class="abs menu" style="right:96px;top:152px;width:270px"><small>Saved views, usable from any entry</small><div class="on">✓ Bloodlines<kbd>3 steps</kbd></div><div>Who held what<kbd>2 steps</kbd></div><div>Everything nearby<kbd>2 steps</kbd></div><hr><div>Save this view…</div><div>Save changes to “Bloodlines”</div><div>Rename “Bloodlines”…</div><div>Delete “Bloodlines”</div></div>
+<div class="abs glass card" style="width:320px"><h3 style="color:#fff">Save this view</h3><h5 style="margin-top:10px">Name</h5><span class="field">Bloodlines</span><div style="color:var(--muted)">Keeps: 3 steps; parent of, married to, vassal of; unsure ties shown; archived hidden. Not the entry you are looking at.</div><div style="display:flex;gap:8px;margin-top:12px"><span class="pill primary">Save</span><span class="pill">Cancel</span></div></div>`,
+x=>{const e=E.filter(v=>v[1]!="holds"),g=bfs("Edda",e,3),R={r:[0,108,200,280],start:0.75},pos=layout("Edda",g,R,740,478,1.3);rings(x,740,478,R.r.slice(1),1.3);
+for(const v of e)if(v[0]in pos&&v[2]in pos)route(x,pos[v[0]],pos[v[2]],v[1],{unsure:v[3],bend:.07});for(const n in pos){mark(x,pos[n],T[n],n=="Edda"?19:12,{centre:n=="Edda"});name(x,pos[n],n,"",n=="Edda"?30:13)}});
+// 4: invented data
+screen("4. A crowded chart: 500 names (invented, not from a test world)",`<div class="abs title">Ties of Saltreach<small>500 entries shown of more. Untick a kind or take fewer steps.</small></div>`+bar(3,"Everything nearby")+key().replace(/<i>\d*<\/i>/g,"")+
+`<div class="abs glass card"><h5>Holding, 1 step from Saltreach</h5><h3>Gullmouth</h3><div style="margin:6px 0">held by Saltreach since year 802</div><div style="color:var(--muted)">34 ties drawn, <span style="color:var(--link)">1,240 more</span></div><div style="display:flex;gap:8px;margin-top:10px"><span class="pill primary">Make centre</span><span class="pill">See all in list</span></div></div>`,
+x=>{let s=7;const rnd=()=>(s=(s*48271)%2147483647)/2147483647,e=[],ks=["parent","married","holds"];let id=0;const add=(p,n)=>{const out=[];for(let i=0;i<n&&id<499;i++){const m="n"+String(++id).padStart(3,"0");e.push([p,ks[rnd()*3|0],m]);out.push(m)}return out};
+const one=add("c",46);let two=[];one.forEach((n,i)=>two.push(...add(n,i==7?34:rnd()*7|0)));two.forEach(n=>add(n,rnd()*5|0));while(id<499)add(two[rnd()*two.length|0],3);
+const g=bfs("c",e,3),R={r:[0,88,170,262],band:[1,2,2,3],gap:17,i:{}},cx=750,cy=486,pos=layout("c",g,R,cx,cy,1.55);rings(x,cx,cy,[88+9,170+9,262+17],1.55);
+x.lineWidth=1;x.strokeStyle="rgba(220,232,236,.22)";for(const[a,,b]of e)if(a in pos&&b in pos){x.beginPath();x.moveTo(pos[a][0],pos[a][1]);x.lineTo(pos[b][0],pos[b][1]);x.stroke()}
+const sel=one[7];for(const[a,k,b]of e)if(a==sel)route(x,pos[a],pos[b],"parent",{bend:0});route(x,pos.c,pos[sel],"holds",{hot:1});
+for(const n in pos)if(n!="c")mark(x,pos[n],rnd()<.15?"holding":"person",g.step[n]==1?6:3.6);mark(x,pos.c,"holding",17,{centre:1});name(x,pos.c,"Saltreach","",28);
+name(x,pos[sel],"Gullmouth","+1,240",12);const names="Ashby Brine Corran Dunmere Esk Farrow Gant Hollin Ilse Jura Kell Lorn".split(" ");one.forEach((n,i)=>{if(i%4==1&&n!=sel)name(x,pos[n],names[(i/4|0)%12],"",5)});mark(x,pos[sel],"holding",11,{sel:1})});
+// 5
+screen("5. The same ties as a list: the keyboard and screen-reader view",title("Noble. 9 entries within three steps, in Canon.")+bar(3,"Saved views",1)+
+`<div class="abs glass list"><h3>1 step from Edda</h3><p class="on"><b>Aldric II</b>parent of Edda<span>noble</span></p><p><b>Orrenmark</b>held by Edda, year 1077 to year 1101 day 3<span>holding</span></p><p><b>Osric the Younger</b>child of Edda<span>noble</span></p><p><b>Robin Vail</b>married to Edda, year 1078 to between 1081 and 1084<span>disputed · noble</span></p>
+<h3>2 steps</h3><p><b>Ysolde Orren</b>parent of Aldric II<span>noble</span></p><p><b>Aldric I</b>held Orrenmark, to year 1019 day 40<span>noble</span></p><p><b>Osric</b>held Orrenmark, year 1019 day 40 to year 1042 day 200<span>noble</span></p>
+<h3>3 steps</h3><p><b>Maud of Vail</b>married to Aldric I, year 989 to year 1019 day 40<span>noble</span></p></div>
+<div class="abs glass card" style="width:244px"><h5>Keys, in chart or list</h5><div class="k">Along a ring<i>← →</i></div><div class="k">Out, in (chart)<i>↑ ↓</i></div><div class="k">Make centre<i>Enter</i></div><div class="k">All actions<i>Shift+F10</i></div><div class="k">Zoom, fit<i>+ − 0</i></div></div>`,()=>{});
+</script>

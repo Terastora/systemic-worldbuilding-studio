@@ -202,7 +202,7 @@ test("a_picture_that_can_be_read_after_all_no_longer_says_it_cannot", async () =
 
 const RATIOS = [1, 1.25, 1.5, 2];
 
-test.each(RATIOS)("a_header_at_scale_%s_never_enlarges_a_picture", (ratio) => {
+test.each(RATIOS)("a_header_at_scale_%s_enlarges_a_picture_no_more_than_it_must", (ratio) => {
   const [w, h] = [1280 * ratio, Math.round(330 * ratio)];
   for (const [width, height] of [[3840, 2560], [3840, 700], [2560, 3840]]) {
     const [x, y, pw, ph] = place("header", { width, height }, w, h)!;
@@ -210,9 +210,11 @@ test.each(RATIOS)("a_header_at_scale_%s_never_enlarges_a_picture", (ratio) => {
   }
   // Too narrow: its own size at the right edge.
   expect(place("header", { width: 900, height: 900 }, w, h)).toEqual([w - 900, Math.round((h - 900) * 0.35), 900, 900]);
-  // Too low, however wide: only the map.
+  // Too low: as high as the header, but no more than half as large again.
+  expect(place("header", { width: 480, height: h / 1.5 }, w, h)).toEqual([w - 720, 0, 720, h]);
+  expect(place("header", { width: 3840, height: h - 1 }, w, h)![3]).toBe(h);
+  expect(place("header", { width: 3840, height: h / 1.6 }, w, h)).toBeNull();
   expect(place("header", { width: 64, height: 64 }, w, h)).toBeNull();
-  expect(place("header", { width: 3840, height: h - 1 }, w, h)).toBeNull();
   expect(place("header", { width: 480, height: h }, w, h)).toEqual([w - 480, 0, 480, h]);
 });
 
@@ -254,7 +256,7 @@ test("a_picture_too_narrow_for_its_header_melts_into_the_map", async () => {
 });
 
 test("a_picture_too_low_for_its_header_leaves_the_map_as_it_is_without_one", async () => {
-  own = [3840, 199];
+  own = [3840, 133];
   const page = await shown(true, "i3");
   expect([at, maps]).toEqual([[], [[300, 200]]]);
   expect(page.querySelector(".scrim")).toBeNull();
