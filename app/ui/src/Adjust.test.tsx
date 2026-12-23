@@ -27,9 +27,17 @@ test("adjusting_starts_from_what_is_seen", () => {
     const now = place(how, image, w, h)!;
     place(how, image, w, h, framedAs(how, image, w, h))!.forEach((n, i) => expect(Math.abs(n - now[i])).toBeLessThanOrEqual(1));
   }
+  // Unasked, a narrow one stands clear of a panel beside the page; what the author placed stays, and a wide one too.
+  const small = { width: 300, height: 300 };
+  expect(place("header", small, 1000, 300, undefined, 311)).toEqual([389, 0, 300, 300]);
+  expect(place("header", { width: 800, height: 400 }, 1000, 300, undefined, 311)![0]).toBe(0);
+  expect(place("header", landscape, 1000, 300, undefined, 311)).toEqual(place("header", landscape, 1000, 300));
+  expect(place("header", small, 1000, 300, [1, 0, 0.3], 311)).toEqual([700, 0, 300, 300]);
+  expect(place("header", small, 1000, 300, framedAs("header", small, 1000, 300, 311))).toEqual([389, 0, 300, 300]);
   // One too low to be shown unasked comes in whole, as high as the frame.
   expect(place("header", { width: 200, height: 100 }, 1000, 300)).toBeNull();
   expect(place("header", { width: 200, height: 100 }, 1000, 300, framedAs("header", { width: 200, height: 100 }, 1000, 300))).toEqual([400, 0, 600, 300]);
+  expect(place("header", { width: 200, height: 100 }, 1000, 300, framedAs("header", { width: 200, height: 100 }, 1000, 300, 311))).toEqual([89, 0, 600, 300]);
 });
 
 test("pushing_moves_by_what_the_hand_moved_and_stops_at_the_edges", () => {
@@ -72,10 +80,14 @@ test("a_place_without_its_own_position_takes_the_shared_one_but_never_the_top_of
 
 let framings: Record<string, object>;
 let refuse: boolean;
+let picture: string;
+const onError = vi.fn();
 let drawn: number[][];
 beforeEach(() => {
   framings = {};
   refuse = false;
+  picture = "abc";
+  onError.mockClear();
   drawn = [];
   vi.stubGlobal("ResizeObserver", class {
     constructor(private told: (all: object[]) => void) {}
@@ -95,7 +107,7 @@ beforeEach(() => {
       if (refuse) throw { kind: "Refused", message: "Another picture was chosen meanwhile" };
       framings[a.owner] = a.framing;
     }
-    return { list_pictures: { "entry:ford": "abc", "background:type:war": "war", "type:war": "t" }, list_framings: { ...framings }, picture_data: new ArrayBuffer(1) }[cmd];
+    return { list_pictures: { "entry:ford": picture, "background:type:war": "war", "type:war": "t" }, list_framings: { ...framings }, picture_data: new ArrayBuffer(1) }[cmd];
   });
 });
 afterEach(() => {
@@ -104,11 +116,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const settle = (ms = 60) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
-const page = async (top = "entry:ford") => {
+const page = async (top = "entry:ford", more = {}) => {
   render(
-    <div>
+    <div className="wide">
       <div className="backdrop"><Terrain header owner={top} seed="ford" /></div>
-      <PageMenu page={{ owner: "entry:ford", name: "Two Fords" }} items={() => []} typesOf={() => [{ type_id: "war", name: "War" }]} top={{ owner: top, seed: "ford", zoom: 250 }} onError={() => {}} />
+      <PageMenu page={{ owner: "entry:ford", name: "Two Fords" }} items={() => []} typesOf={() => [{ type_id: "war", name: "War" }]} top={{ owner: top, seed: "ford", zoom: 250, ...more }} onError={onError} />
     </div>,
   );
   await settle();
@@ -120,7 +132,7 @@ const open = async (line: string) => {
 };
 const TOP = "Adjust position and size at the top of the page…";
 const CARDS = "Adjust position and size on cards and in lists…";
-const surface = () => screen.getByRole("group", { name: "The picture's position" });
+const surface = () => screen.getByRole("application", { name: "The picture's position" });
 const button = (name: string) => screen.getByRole("button", { name });
 const press = (key: string, more = {}) => fireEvent.keyDown(surface(), { key, ...more });
 const saved = () => invoke.mock.calls.filter((c) => c[0] === "set_framing").map((c) => c[1]);
@@ -129,7 +141,7 @@ test("the_picture_at_the_top_is_placed_on_the_page_itself_with_keys_and_saved", 
   await page();
   await open(TOP);
   expect(document.activeElement).toBe(surface());
-  expect(document.querySelector(".adjusting > .backdrop canvas + canvas, .adjusting > .backdrop canvas")).toBeTruthy();
+  expect(document.querySelector("[data-adjusting] > .backdrop canvas")).toBeTruthy();
   // As it stood: 600 wide at the right, no larger than itself.
   expect(drawn.at(-1)).toEqual([400, -175, 600, 800]);
   press("ArrowLeft");
@@ -141,7 +153,7 @@ test("the_picture_at_the_top_is_placed_on_the_page_itself_with_keys_and_saved", 
   await settle(400);
   expect(saved()).toEqual([{ owner: "entry:ford", sha256: "abc", framing: { header: [0.98, 0.43, 0.66] } }]);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.querySelector(".adjusting")).toBeNull();
+  expect(document.querySelector("[data-adjusting]")).toBeNull();
 });
 
 test("wheel_touchpad_pinch_and_drag_each_do_what_they_do_elsewhere", async () => {
@@ -235,4 +247,81 @@ test("after_choosing_a_picture_adjusting_it_is_offered", async () => {
   await settle();
   expect(screen.getByRole("dialog").className).toContain("adjust-top");
   expect(document.querySelector(".toast")).toBeNull();
+});
+
+test("the_offer_stays_while_it_is_used_and_gives_the_focus_to_the_picture_button", async () => {
+  await page();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button("Picture and background"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Change picture…" }));
+    const file = Object.assign(new File(["x"], "maud.png", { type: "image/png" }), { arrayBuffer: async () => new ArrayBuffer(1) });
+    fireEvent.change(screen.getByLabelText("Picture file"), { target: { files: [file] } });
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    act(() => button("Adjust position and size").focus());
+    await act(() => vi.advanceTimersByTimeAsync(25000));
+    expect(button("Adjust position and size")).toBeTruthy();
+    act(() => button("Picture and background").focus());
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(document.querySelector(".toast")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+  await open("Change picture…");
+  const file = Object.assign(new File(["x"], "maud.png", { type: "image/png" }), { arrayBuffer: async () => new ArrayBuffer(1) });
+  fireEvent.change(screen.getByLabelText("Picture file"), { target: { files: [file] } });
+  await settle();
+  act(() => button("Adjust position and size").focus());
+  fireEvent.click(button("Adjust position and size"));
+  await settle();
+  press("Escape");
+  expect(document.activeElement).toBe(button("Picture and background"));
+});
+
+test("a_position_never_goes_to_a_picture_chosen_meanwhile", async () => {
+  await page();
+  await open(TOP);
+  press("ArrowLeft");
+  // Another program changed it: the core refuses, and the window closes with the reason.
+  picture = "other";
+  refuse = true;
+  fireEvent.click(button("Save"));
+  await settle(400);
+  expect(saved().at(-1)).toMatchObject({ sha256: "abc" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(onError).toHaveBeenLastCalledWith("The picture was changed or removed meanwhile, so its position was not saved.");
+});
+
+test("a_click_beside_the_controls_keeps_the_keys_and_a_narrower_window_keeps_the_page_back", async () => {
+  await page();
+  await open(TOP);
+  const dialog = screen.getByRole("dialog");
+  act(() => dialog.focus());
+  expect(document.activeElement).toBe(dialog);
+  // React writes the class anew.
+  document.querySelector(".wide")!.className = "wide slim";
+  expect(document.querySelector("[data-adjusting] > .backdrop")).toBeTruthy();
+  fireEvent.keyDown(dialog, { key: "ArrowLeft" });
+  expect(drawn.at(-1)).toEqual([392, -175, 600, 800]);
+  await settle(600);
+  expect(screen.getByText("98 % from the left, 35 % from the top, size 60 %")).toBeTruthy();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await open(CARDS);
+  act(() => screen.getByRole("dialog").focus());
+  expect(document.activeElement).toBe(screen.getByRole("dialog"));
+});
+
+test("beside_a_panel_adjusting_starts_left_of_it", async () => {
+  await page("entry:ford", { beside: 311 });
+  await open(TOP);
+  expect(drawn.at(-1)).toEqual([89, -175, 600, 800]);
+  press("ArrowRight");
+  expect(drawn.at(-1)).toEqual([97, -175, 600, 800]);
+});
+
+test("the_last_pages_picture_can_not_be_adjusted_while_the_next_page_loads", async () => {
+  await page("entry:ford", { stale: true });
+  fireEvent.click(button("Picture and background"));
+  expect(screen.queryByRole("menuitem", { name: TOP })).toBeNull();
 });

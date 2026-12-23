@@ -77,6 +77,8 @@ const KIND = "kind:";
 /** The chart of an entry's ties. */
 const TIES = "ties:";
 const isTies = (page: string) => page.startsWith(TIES);
+/** What the details panel covers at the right, with some air, in pixels: its 306 less the space at its left, and 24. */
+const BESIDE = 311;
 /** Editors take the whole width: no details panel, a lower map. */
 const isEditor = (page: string) => page.startsWith(EDIT) || page.startsWith(KIND);
 
@@ -684,16 +686,19 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const isEntry = owner.startsWith("entry:");
   const pictureActions = useRef<(() => MenuItem[]) | null>(null);
+  const paneled = active !== OVERVIEW && !isEditor(active) && !isTies(active);
   // Whose picture the top of the page shows, the first that has one. An entry never shows its type's picture there, only its background.
   const behind = [backgroundOf(owner), ...(isEntry ? typesAbove(entry?.type_id).map((t) => backgroundOf(TYPE + t.type_id)) : []), owner];
   const top = {
     owner: useFirst(behind) ?? behind[0],
     seed: active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, ""),
     zoom: active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250,
+    beside: paneled && showDetails && !narrow ? BESIDE : 0,
   };
   /** Until the entry and its types are here the last page's stays, or a map would flash up before the type's background. */
   const shownTop = useRef(top);
-  if (!isEntry || entry === null || (entry?.id === active && categories)) shownTop.current = top;
+  const here = !isEntry || entry === null || (entry?.id === active && !!categories);
+  if (here) shownTop.current = top;
   const [theme, toggleTheme] = useTheme();
   /** What is being left, from the first click until it is done or called off; a close of the window goes before one of the universe. */
   const goal = useRef<"universe" | "window" | null>(null);
@@ -963,7 +968,6 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
-  const paneled = active !== OVERVIEW && !isEditor(active) && !isTies(active);
   const details = paneled && showDetails && (
     <aside className={`details${narrow ? " below" : ""}`} aria-label={T.common.details}>
       <div className="sheet">
@@ -1047,7 +1051,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
           </button>
         )}
-        <PageMenu items={menu} typesOf={typesOf} top={shownTop.current} actions={pictureActions} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
+        <PageMenu items={menu} typesOf={typesOf} top={{ ...shownTop.current, stale: !here }} actions={pictureActions} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
         <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={() => leave("universe")}>
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>

@@ -4,8 +4,8 @@ import { fill } from "./drawing";
 import { useFramed, usePicture } from "./pictures";
 import { useTheme } from "./theme";
 
-/** Fills its parent with the owner's picture, or a drawn map if it has none. `header`: the top of a page; `round`: a seal in a list. Decoration only, so assistive technology skips it. */
-export default function Terrain({ owner, seed, zoom = 250, header, round }: { owner: string; seed: string; zoom?: number; header?: boolean; round?: boolean }) {
+/** Fills its parent with the owner's picture, or a drawn map if it has none. `header`: the top of a page; `beside`: see `place`; `round`: a seal in a list. Decoration only, so assistive technology skips it. */
+export default function Terrain({ owner, seed, zoom = 250, header, beside, round }: { owner: string; seed: string; zoom?: number; header?: boolean; beside?: number; round?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [theme] = useTheme();
   const sha = usePicture(owner);
@@ -19,10 +19,11 @@ export default function Terrain({ owner, seed, zoom = 250, header, round }: { ow
         theme,
         how: header ? "header" : round ? "round" : "card",
         set,
+        beside,
         picture: sha ? { sha, read: () => pictureData(owner) } : undefined,
         told: (shows) => setShaded(shows === "picture"),
       }),
-    [owner, sha, set, seed, zoom, theme, header, round],
+    [owner, sha, set, seed, zoom, theme, header, beside, round],
   );
   return (
     <>

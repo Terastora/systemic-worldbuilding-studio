@@ -8,7 +8,7 @@ import { framedIn } from "./pictures";
 import { T } from "./texts";
 import { useTheme } from "./theme";
 
-type Map = { seed: string; zoom: number };
+type Map = { seed: string; zoom: number; /** What a panel covers at the right, in pixels of the page; see `place`. */ beside?: number };
 /** A frame in the screen's own pixels, and their number to one of the page. */
 type Pixels = { w: number; h: number; ratio: number };
 type Move = (change: (now: Framed, image: ImageBitmap, w: number, h: number, ratio: number) => Framed) => void;
@@ -42,6 +42,7 @@ function useImage(owner: string): ImageBitmap | "bad" | null {
 function Live({ image, how, framed, map, onSize }: { image: ImageBitmap | "bad" | null; how: How; framed?: Framed; map: Map; onSize?: (p: Pixels) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [theme] = useTheme();
+  const beside = map.beside ?? 0;
   const [size, setSize] = useState<Pixels | null>(null);
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") return; // The test browser has no layout to draw for.
@@ -54,12 +55,12 @@ function Live({ image, how, framed, map, onSize }: { image: ImageBitmap | "bad" 
   const ground = useMemo(() => size && drawnMap(map.seed, map.zoom, theme, size.w, size.h, size.ratio), [size?.w, size?.h, size?.ratio, map.seed, map.zoom, theme]);
   useLayoutEffect(() => {
     if (!size || !ground) return;
-    const { w, h } = size;
+    const { w, h, ratio } = size;
     const canvas = ref.current!;
     if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
     const pen = canvas.getContext("2d")!;
     pen.drawImage(ground, 0, 0, w, h);
-    const at = image && image !== "bad" && place(how, image, w, h, framed);
+    const at = image && image !== "bad" && place(how, image, w, h, framed, beside * ratio);
     if (!at) return;
     const over = blank(w, h);
     const on = over.getContext("2d")!;
@@ -67,7 +68,7 @@ function Live({ image, how, framed, map, onSize }: { image: ImageBitmap | "bad" 
     on.drawImage(image as ImageBitmap, ...at);
     if (framed || how === "header") melt(on, at, w, h);
     pen.drawImage(over, 0, 0);
-  }, [size, ground, image, how, framed]);
+  }, [size, ground, image, how, framed, beside]);
   return <canvas ref={ref} className="terrain" aria-hidden="true" />;
 }
 
@@ -149,16 +150,23 @@ function keyed(e: KeyboardEvent, move: Move): boolean {
 }
 
 /** How far a picture is placed, and the lines and buttons for it that both ways of adjusting share. */
-function Controls({ how, image, framed, px, less = 1, move, onReset, saving, problem, onCancel, onSave }: {
-  how: How; image: ImageBitmap | "bad" | null; framed?: Framed; px: Pixels | null; /** How much smaller it is really shown than here. */ less?: number; move: Move; onReset: () => void; saving: boolean; problem: string | null; onCancel: () => void; onSave: () => void;
+function Controls({ how, image, framed, px, beside = 0, less = 1, move, onReset, saving, problem, onCancel, onSave }: {
+  how: How; image: ImageBitmap | "bad" | null; framed?: Framed; px: Pixels | null; beside?: number; /** How much smaller it is really shown than here. */ less?: number; move: Move; onReset: () => void; saving: boolean; problem: string | null; onCancel: () => void; onSave: () => void;
 }) {
   const ready = image && image !== "bad" && px ? { image, ...px } : null;
-  const now = ready && (framed ?? framedAs(how, ready.image, ready.w, ready.h));
+  const now = ready && (framed ?? framedAs(how, ready.image, ready.w, ready.h, beside * ready.ratio));
   const least = ready ? smallest(ready.image, ready.w, ready.h) : 0.25;
   const size = now?.[2] ?? 1;
-  const shown = ready && place(how, ready.image, ready.w, ready.h, framed);
+  const shown = ready && place(how, ready.image, ready.w, ready.h, framed, beside * ready.ratio);
   const times = ready && shown ? (shown[2] / ready.image.width) * less : 0;
   const line = image === "bad" ? T.files.cannotShow : !ready ? T.adjust.loading : !shown ? T.adjust.tooLow : times > MOST_ENLARGED ? T.adjust.soft(times) : T.adjust.sharp;
+  // Told once the hand rests: every step on the way would be read out.
+  const stands = now ? T.adjust.stands(now) : "";
+  const [said, setSaid] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSaid(stands), 500);
+    return () => clearTimeout(timer);
+  }, [stands]);
   const by = (factor: number) => () => move((f, i, w, h) => resized(f, i, w, h, f[2] * factor));
   return (
     <>
@@ -185,6 +193,7 @@ function Controls({ how, image, framed, px, less = 1, move, onReset, saving, pro
         <output>{T.adjust.percent(size)}</output>
       </div>
       <p className="adjust-line" role="status">{line}</p>
+      <p className="sr-only" aria-live="polite">{said}</p>
       {problem && <p className="error" role="alert">{problem}</p>}
       <div className="adjust-buttons">
         <button type="button" className="ghost" title={T.adjust.fillHow} onClick={() => move((f, i, w, h) => resized(f, i, w, h, 1))}>
@@ -227,15 +236,16 @@ export function AdjustTop({ owner, framing, map, name, saving, problem, onCancel
   const surface = useRef<HTMLDivElement>(null);
   const backdrop = document.querySelector<HTMLElement>(".backdrop");
   const image = useImage(owner);
-  const move: Move = (change) => image && image !== "bad" && px && setFramed((f) => change(f ?? framedAs("header", image, px.w, px.h), image, px.w, px.h, px.ratio));
+  const move: Move = (change) => image && image !== "bad" && px && setFramed((f) => change(f ?? framedAs("header", image, px.w, px.h, (map.beside ?? 0) * px.ratio), image, px.w, px.h, px.ratio));
   useDialogFocus(surface);
   useGestures(surface, move);
   useEffect(() => {
     const page = backdrop?.parentElement;
-    page?.classList.add("adjusting");
+    // Not a class: React writes those anew when the window gets narrower.
+    page?.toggleAttribute("data-adjusting", true);
     // The start page scrolls with its picture.
     backdrop?.scrollIntoView?.();
-    return () => page?.classList.remove("adjusting");
+    return () => page?.removeAttribute("data-adjusting");
   }, []);
   useLayoutEffect(() => {
     const bar = document.querySelector(".topbar, .start-header")?.getBoundingClientRect();
@@ -247,6 +257,7 @@ export function AdjustTop({ owner, framing, map, name, saving, problem, onCancel
       {createPortal(
         <div
           className="adjust-top dialog-backdrop"
+          tabIndex={-1} // A click beside the controls leaves the focus here, and with it the keys.
           role="dialog"
           aria-modal="true"
           aria-label={T.adjust.topOf(name)}
@@ -255,12 +266,12 @@ export function AdjustTop({ owner, framing, map, name, saving, problem, onCancel
             else if (!keyed(e, move)) keepFocus(e);
           }}
         >
-          <div ref={surface} className="adjust-surface" style={{ height: top.height }} tabIndex={0} role="group" aria-label={T.adjust.surface} aria-describedby="adjust-how">
+          <div ref={surface} className="adjust-surface" style={{ height: top.height }} tabIndex={0} role="application" aria-label={T.adjust.surface} aria-describedby="adjust-how">
             {top.bar > 0 && <span className="adjust-bar-mark" style={{ height: top.bar }}><small>{T.adjust.behindBar}</small></span>}
           </div>
           <div className="adjust-panel">
             <p id="adjust-how"><b>{T.adjust.topOf(name)}</b> {T.adjust.how} {T.adjust.dimmed}</p>
-            <Controls how="header" {...{ image, framed, px, move, saving, problem, onCancel }} onReset={() => setFramed(undefined)} onSave={() => onSave({ ...framing, header: framed && exact(framed) })} />
+            <Controls how="header" beside={map.beside} {...{ image, framed, px, move, saving, problem, onCancel }} onReset={() => setFramed(undefined)} onSave={() => onSave({ ...framing, header: framed && exact(framed) })} />
           </div>
         </div>,
         document.body,
@@ -310,7 +321,7 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
         else if (!keyed(e, move)) keepFocus(e);
       }}
     >
-      <div className="dialog adjust-cards" role="dialog" aria-modal="true" aria-label={T.adjust.cardsOf(name)}>
+      <div className="dialog adjust-cards" tabIndex={-1} role="dialog" aria-modal="true" aria-label={T.adjust.cardsOf(name)}>
         <h2>{T.adjust.cardsOf(name)}</h2>
         <div className="adjust-both">
           <div className="adjust-large">
@@ -319,7 +330,7 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
               className={`adjust-surface framed${frame === "round" ? " round" : ""}`}
               style={{ width: wide, aspectRatio: `${across} / ${down}` }}
               tabIndex={0}
-              role="group"
+              role="application"
               aria-label={T.adjust.surface}
               aria-describedby="adjust-how"
             >
