@@ -620,3 +620,19 @@ Not run: the same on Linux by hand; light; a screen reader.
 | 4 | Facts while editing, back to Article | Pass: the fields are in the middle; the typed text is there |
 | 5 | 480 pixels wide, **Contents**, "Reign" | Pass: the list opens under its button and closes after the jump |
 | 6 | An article of 97,000 words and 300 headings, scrolled through 60,000 pixels | Pass: median 7 ms a frame, longest 15 ms; only the chapter being read is open |
+
+## 2026-12-23: easier relationships (issue #21), Windows 11 Pro 10.0.26300
+
+A release build of `c9a9aad` with its own identifier and a scratch universe, dark mode, driven with real key presses through the web view's debugging port.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Edit an entry, type a wording that doesn't exist ("owes a favour to"), Enter, a name, Enter | Pass: only the other way round is asked, with "is owed a favour by" as a suggestion |
+| 2 | Tab, Enter | Pass: kind and relationship are saved, "Added: Edda owes a favour to Robin Vail"; the line is ready for the next |
+| 3 | Start with who instead of how | Pass: then the phrases that fit are offered, the last used first |
+| 4 | Choose a name and press Done at once | Pass: the relationship is there afterwards |
+| 5 | Tab through "Once it has ended" of an existing kind | Pass: both past forms stay empty |
+| 6 | Strength "Strong" | Pass: shown beside the relationship |
+| 7 | New kind of relationship; a kind's page; the line in a window 480 px wide | Pass (looked at) |
+
+Not run by hand: dragging an entry from the folders onto the relationships (tried only in a separate browser with made-up data), changing a kind that is in use, the light theme, Linux, a screen reader.
