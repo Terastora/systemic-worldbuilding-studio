@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { addRelationship, type Category, createEntry, type Entry, errorMessage, findEntries, getEntry, getType, type LinkTarget, type Related, type RelationshipType, saveRelationshipType } from "./api";
 import { nameOf, otherWay } from "./kindWords";
 import { bare, blankKind, readyFor } from "./readyKinds";
@@ -15,7 +15,19 @@ type Who = { id?: string; type?: string; name: string };
 type Box = "how" | "who";
 type Option = { key: string; words: string; says?: string; head?: string; seal?: string; make?: boolean; pick: () => void };
 
+/** Where the kind is settled for good: only who is asked, one after the other. */
+type Only = {
+  /** What it is added to, for a screen reader. */
+  label: string;
+  /** The types a new entry can have, where the kind allows any. */
+  types: string[];
+  /** One that is there already and is meant instead of a second. */
+  there: (other: string) => Related | undefined;
+  onClose: () => void;
+};
+
 type Props = {
+  only?: Only;
   timeline: string;
   entry: Entry;
   types: Category[];
@@ -64,7 +76,7 @@ async function familyOf(type: string) {
 }
 
 /** A relationship being added: a sentence with two blanks, how and who, in either order. */
-export default function AddRelationship({ timeline, entry, types, kinds, preset, dropped, wanted, example, reads, flush, onAdded, onMade, onEdit, onKind, onSaving, onSay }: Props) {
+export default function AddRelationship({ only, timeline, entry, types, kinds, preset, dropped, wanted, example, reads, flush, onAdded, onMade, onEdit, onKind, onSaving, onSay }: Props) {
   const [how, setHow] = useState<How | null>(() => {
     const kind = preset && kinds.find((k) => k.id === preset.kind);
     return kind ? { kind, inverse: preset.inverse } : null;
@@ -87,6 +99,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
   const [done, setDone] = useState<{ line: Related; kind?: RelationshipType } | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  const listId = useId();
   /** Where Enter was pressed, and on what, before the matches for it had come. */
   const enter = useRef<{ at: Box; text: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -183,12 +196,13 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
         setHow({ kind, inverse: h.inverse });
         onMade();
       }
-      const line = await addRelationship(timeline, entry.id, kind.id, h.inverse, other);
+      const line = only?.there(other) ?? (await addRelationship(timeline, entry.id, kind.id, h.inverse, other));
       const id = idOf({ kind, inverse: h.inverse });
       localStorage.setItem(RECENT, [id, ...recent().filter((r) => r && r !== id)].slice(0, 12).join("|"));
-      clear();
+      if (only) (setWho(null), setWhoText(""));
+      else clear();
       setDone({ line, kind: made });
-      refocus("how");
+      refocus(only ? "who" : "how");
       onAdded(line);
       if (!alive.current) onSay(T.relationships.added(readsAs(line.phrase, line.other.name)));
     } catch (err) {
@@ -291,7 +305,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
       : [
           ...(fresh ? found.list : []).map((t): Option => ({ key: t.id, words: named(t.name), says: t.type_name, seal: t.id, pick: () => chooseWho({ id: t.id, name: named(t.name) }) })),
           // With no list of allowed types, a new one is of the page's own type.
-          ...(allowed.length ? allowed : [entry.type_id]).map((type): Option => ({ key: `new ${type}`, words: T.relationships.newEntry(typeName(type), whoText.trim()), make: true, pick: () => chooseWho({ type, name: whoText.trim() }) })),
+          ...(allowed.length ? allowed : (only?.types ?? [entry.type_id])).map((type): Option => ({ key: `new ${type}`, words: T.relationships.newEntry(typeName(type), whoText.trim()), make: true, pick: () => chooseWho({ type, name: whoText.trim() }) })),
         ];
   const { list: options, there = undefined } = open === "how" && !how ? phrases() : { list: open === "who" && !who ? people() : [] };
   // A second kind that reads like one that is there is only made on purpose.
@@ -328,9 +342,9 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
         aria-label={at === "how" ? T.relationships.howRelated : T.relationships.who}
         aria-autocomplete="list"
         aria-expanded={listed}
-        aria-controls="rel-options"
-        aria-activedescendant={listed && options[hit] ? `rel-option-${hit}` : undefined}
-        aria-describedby={error ? "rel-add-error" : undefined}
+        aria-controls={listId}
+        aria-activedescendant={listed && options[hit] ? `${listId}-${hit}` : undefined}
+        aria-describedby={error ? `${listId}-error` : undefined}
         autoComplete="off"
         spellCheck={false}
         placeholder={at === "how" ? T.relationships.how : T.relationships.whom}
@@ -376,31 +390,41 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
     <div
       ref={box}
       role="group"
-      aria-label={T.relationships.add}
+      aria-label={only?.label ?? T.relationships.add}
       aria-busy={saving}
       className={`sentence adding${how || who || howText || whoText ? " begun" : ""}`}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(null)}
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        setOpen(null);
+        // Left empty it has nothing to say any more.
+        if (only && !whoText.trim() && !busy.current && document.hasFocus()) only.onClose();
+      }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || saving || !(open || howText || whoText)) return;
         e.stopPropagation();
         if (open && options.length) return setOpen(null);
+        if (only) return only.onClose();
         clear();
         want.current = { at: "how", quiet: true };
       }}
     >
       <div className="line">
-        <span>{named(entry.name)}</span>
-        {input("how")}
+        {!only && (
+          <>
+            <span>{named(entry.name)}</span>
+            {input("how")}
+          </>
+        )}
         {input("who")}
       </div>
       {example && !howText && !whoText && !open && <p className="hint">{T.relationships.example(named(entry.name))}</p>}
       <div className={`finder matches${open === "how" ? " phrases" : ""}`} hidden={!options.length}>
-        <div id="rel-options" role="listbox" aria-label={open === "who" ? T.body.matches : T.relationships.howRelated}>
+        <div id={listId} role="listbox" aria-label={open === "who" ? T.body.matches : T.relationships.howRelated}>
           {options.map((o, i) => (
             <Fragment key={o.key}>
               {o.head && o.head !== options[i - 1]?.head && <div role="presentation" className="head">{o.head}</div>}
               <div
-                id={`rel-option-${i}`}
+                id={`${listId}-${i}`}
                 role="option"
                 aria-selected={i === hit}
                 className={o.make ? "make" : undefined}
@@ -449,7 +473,7 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
           </label>
         </div>
       )}
-      {error && <p id="rel-add-error" ref={reveal} role="alert" className="banner">{error}</p>}
+      {error && <p id={`${listId}-error`} ref={reveal} role="alert" className="banner">{error}</p>}
       {how && (how.own || (who && !saving)) && (
         <footer>
           <span className="spacer" />
@@ -458,11 +482,11 @@ export default function AddRelationship({ timeline, entry, types, kinds, preset,
           </button>
         </footer>
       )}
-      <div role="status" className="added">
+      <div role="status" className={only ? "sr-only" : "added"}>
         {done && (
           <>
             <span>{T.relationships.added(readsAs(done.line.phrase, done.line.other.name))}</span>
-            <button type="button" className="ghost" onClick={() => onEdit(done.line.id)}>{T.relationships.datesDetails}</button>
+            {!only && <button type="button" className="ghost" onClick={() => onEdit(done.line.id)}>{T.relationships.datesDetails}</button>}
             {done.kind && <button type="button" className="ghost" onClick={() => onKind(done.kind!.id, done.kind!.name)}>{T.relationships.moreKind}</button>}
           </>
         )}

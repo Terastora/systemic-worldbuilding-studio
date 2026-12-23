@@ -54,8 +54,8 @@ function OwnPicture({ id, name, sha, kept, files }: { id: string; name: string; 
   return <Plate sha={sha} name={name} caption="" ratio={shapeOf(ratio ?? 16 / 9)} seed={id} set={set} files={files} mark={files ? { "data-picture": `entry:${id}`, "data-name": name } : {}} />;
 }
 
-/** `problem`: one of its rows has something to put right. */
-export type Group = { name: string; rows: ReactNode[]; problem?: boolean };
+/** `problem`: one of its rows has something to put right; `block`: what stands there instead of rows, never folded. */
+export type Group = { name: string; rows: ReactNode[]; problem?: boolean; block?: ReactNode };
 type Props = {
   entry: { id: string; name: string; type_name: string };
   list: Attachment[];
@@ -128,10 +128,10 @@ export default function FactBox({ entry, list, files, groups, caption, head, all
         {groups.length > 0 && (
           <div className="fact-groups">
             {groups.map((g, i) => {
-              const folds = many && i > 0;
+              const folds = many && i > 0 && !g.block;
               const isOpen = !folds || (open[g.name] ?? !!g.problem);
               return (
-                <div key={g.name} className="fact-group" {...(g.name ? { role: "group", "aria-label": g.name, "data-part": "" } : {})}>
+                <div key={g.block ? " block" : g.name} className={`fact-group${g.block ? " whole" : ""}`} {...(g.name ? { role: "group", "aria-label": g.name, "data-part": "" } : {})}>
                   {g.name && (
                     <h3>
                       {folds ? (
@@ -143,7 +143,7 @@ export default function FactBox({ entry, list, files, groups, caption, head, all
                       )}
                     </h3>
                   )}
-                  {isOpen && <dl className={`infobox${editing ? " editing" : ""}`}>{g.rows}</dl>}
+                  {g.block ?? (isOpen && <dl className={`infobox${editing ? " editing" : ""}`}>{g.rows}</dl>)}
                 </div>
               );
             })}

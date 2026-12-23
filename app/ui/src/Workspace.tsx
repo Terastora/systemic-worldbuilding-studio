@@ -46,6 +46,7 @@ import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryBox, EntryDetails, jumpTo, RESULT, useEntryEditor } from "./EntryEditor";
+import { SIDE, type SidesMenu, type Tied } from "./Sides";
 import { type EntryView, Facts, useEntryView, ViewSwitch } from "./EntryViews";
 import { backgroundOf, type MenuItem, PageMenu, type Target, useFirst, usePicture } from "./pictures";
 import { SAVED_VIEW, useSavedViews } from "./SavedViews";
@@ -133,6 +134,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setNotice({ text, at: Date.now(), undo: true, filed: at });
   };
   const lineActions = useRef<RelationshipActions>(null);
+  const sidesMenu = useRef<SidesMenu>(null);
   useEffect(() => {
     if (!notice) return;
     // Longer with a button to reach.
@@ -879,6 +881,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
     if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(SIDE) && entry) return [entry.archived ? [] : (sidesMenu.current?.side(Number(at.owner.slice(SIDE.length))) ?? []), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     if (at.owner === PLACED) return placing.current?.menu() ?? [];
     if (at.owner.startsWith(LINE)) return [...(contents.current?.menu(at.owner.slice(LINE.length)) ?? []), ...menu({ owner, name: at.name }, false)];
@@ -938,6 +941,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     }
     const kind = at.kind;
     const line = at.line;
+    const ofSide = line && !entry?.archived ? (sidesMenu.current?.line(line.id) ?? []) : [];
     const ofLine: MenuItem[] = [];
     if (line && !entry?.archived) {
       const does = (run: (a: RelationshipActions) => void) => () => lineActions.current && run(lineActions.current);
@@ -964,7 +968,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       return [ofTie, [...ofItsKind, ...ofKind], chart.chart(), [...moves, allCommands]];
     }
     if (isCard && chart && at.ties) return [own, kind ? [...chart.kind(kind.id, kind.name), ...ofKind] : [], chart.chart(), [...moves, allCommands]];
-    if (isCard) return [own, filing, ofLine, ofKind];
+    if (isCard) return [own, filing, ofSide, ofLine, ofKind];
     if (chart && tiesOf)
       own.push(
         { label: T.workspace.openNamed(named(tiesOf.name)), icon: <BookOpen size={15} aria-hidden="true" />, run: () => open(tiesOf) },
@@ -993,6 +997,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   /** Whether the fact box stands beside or over the text. In the facts view it is the page itself. */
   const boxed = paneled && showDetails && !!entry && entryView === "article";
   const ownPicture = usePicture(`entry:${active}`);
+  const tied = (made?: boolean) => {
+    stale();
+    if (made) setEntries({});
+    setRevision((r) => r + 1);
+  };
+  const ties: Tied = { kinds, types: categories ?? [], revision, canon: (timelines.find((t) => t.id === timeline)?.parent_id ?? null) === null, lines: lineActions, sides: sidesMenu, onChanged: tied, onKind: openKind, onSay: say };
   const details = paneled && showDetails && (
     <aside className={`details${narrow ? " below" : ""}`} aria-label={T.common.details}>
       <div className="sheet">
@@ -1268,6 +1278,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               typeId={active.slice(EDIT.length)}
               timeline={timeline}
               types={categories ?? []}
+              kinds={kinds}
               menu={fieldActions}
               onEditType={editType}
               onChanged={(t) => typeChanged(t.id, t.name)}
@@ -1337,7 +1348,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               crumbs={<Crumbs universe={universe.name} types={categories} entry={entry} name={ed.draft?.name ?? entry.name} onUniverse={() => open(overview)} onType={openCategory} />}
               views={<ViewSwitch view={entryView} onView={leaveTextFor} />}
               contents={contents}
-              facts={entryView === "facts" ? <Facts ed={ed} list={files.list(entry.id)} files={fileActions} onOpen={open} onEditType={editType} /> : undefined}
+              facts={entryView === "facts" ? <Facts ed={ed} list={files.list(entry.id)} files={fileActions} onOpen={open} onEditType={editType} ties={ties} /> : undefined}
               box={boxed && narrow && <div className="holder" ref={holdBox} />}
               onTies={() => openTies(entry)}
               pictures={{
@@ -1383,11 +1394,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   kinds={kinds}
                   types={categories ?? []}
                   onOpen={open}
-                  onChanged={(made) => {
-                    stale();
-                    if (made) setEntries({});
-                    setRevision((r) => r + 1);
-                  }}
+                  onChanged={tied}
                   // The answer can come when another page is open: its Undo would take back something else.
                   onRemoved={(text) => shownNow.current === `${timeline}|${entry.id}` && say(text, true)}
                   onKind={openKind}
@@ -1403,10 +1410,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 
       {!narrow && <div className="holder" ref={hold} />}
       {createPortal(details, holder)}
-      {boxed && createPortal(<EntryBox ed={ed} list={files.list(entry.id)} files={fileActions} head={!narrow} onOpen={open} onEditType={editType} />, boxHolder)}
+      {boxed && createPortal(<EntryBox ed={ed} list={files.list(entry.id)} files={fileActions} head={!narrow} onOpen={open} onEditType={editType} ties={ties} />, boxHolder)}
       {showHistory && ed.draft && (
         <EntryHistory
           ed={ed}
+          kinds={kinds}
           now={{ ...ed.draft, attachments: files.list(ed.draft.id) }}
           timeline={timeline}
           timelineName={timelines.length > 1 ? (timelines.find((t) => t.id === timeline)?.name ?? timeline) : null}

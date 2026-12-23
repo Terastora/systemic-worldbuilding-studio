@@ -16,6 +16,7 @@ import {
   type FieldError,
   type LinkTarget,
   getType,
+  type Related,
   type RelationshipPatch,
   updateRelationship,
   listCanonStatuses,
@@ -32,6 +33,8 @@ import { type ContentsActions, useContents } from "./Contents";
 import BodyEditor, { SmallText } from "./BodyEditor";
 import { Reads } from "./Calculation";
 import { keepFocus, useDialogFocus } from "./dialog";
+import { hasSides, taken } from "./sideRows";
+import { type Lines, RelationshipRow, Sides, type Tied, useLines } from "./Sides";
 import FactBox, { type Group, grouped } from "./FactBox";
 import { entityHref, escapeLabel } from "./markdown";
 import type { FileActions } from "./Attachments";
@@ -713,7 +716,7 @@ export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDe
 }
 
 /** A linked entry by its name, with its own picture if it has one. Without `onOpen` only to look at. */
-function LinkedEntry({ to, onOpen }: { to: Linked; onOpen?: OnOpen }) {
+export function LinkedEntry({ to, onOpen, mark, children }: { to: Linked; onOpen?: OnOpen; /** What more its right-click menu needs to know. */ mark?: object; children?: ReactNode }) {
   const owner = `entry:${to.id}`;
   const inside = (
     <>
@@ -730,12 +733,13 @@ function LinkedEntry({ to, onOpen }: { to: Linked; onOpen?: OnOpen }) {
             <small>{T.entry.archivedLink}</small>
           </>
         )}
+        {children}
       </span>
     </>
   );
   const look = `linked${to.archived ? " old" : ""}`;
   return onOpen ? (
-    <button type="button" className={`link ${look}`} data-picture={owner} data-name={to.name} data-archived={to.archived ? "" : undefined} onClick={() => onOpen(to)}>
+    <button type="button" className={`link ${look}`} data-picture={owner} data-name={to.name} data-archived={to.archived ? "" : undefined} {...mark} onClick={() => onOpen(to)}>
       {inside}
     </button>
   ) : (
@@ -864,20 +868,29 @@ export const jumpTo = (id: string) => {
 };
 
 /** An entry's dates and fields under their headings, to read or to fill in. */
-function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Group[] {
+function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, ties: Tied, { lines, error, add }: Lines): Group[] {
   const attrs = parse(e.attributes);
   const dates = parse(e.dates_meta) as Dates;
   const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
   const results = new Map(e.calculated.map((c) => [c.key, c]));
   // Read, a page shows what is there: a result, or why there can't be one.
-  const isThere = (f: FieldDef) => (f.kind === "calculated" ? !!(results.get(f.key)?.shown || results.get(f.key)?.how) : attrs[f.key] != null);
+  const isThere = (f: FieldDef) =>
+    f.kind === "calculated" ? !!(results.get(f.key)?.shown || results.get(f.key)?.how) : f.kind === "relationships" ? !!error || taken(f.from, lines ?? [], ties.kinds).length > 0 : attrs[f.key] != null;
+  const people = {
+    kinds: ties.kinds,
+    canon: ties.canon,
+    onOpen,
+    editing: ed.editing && !e.archived,
+    note: (r: Related) => [r.claimed_by && T.relationships.claimedBy(named(r.claimed_by.name)), r.canon_status !== e.canon_status && (ed.statuses.find((s) => s.key === r.canon_status)?.label ?? r.canon_status)].filter(Boolean) as string[],
+  };
+  const tied = (f: FieldDef) => (error ? <span className="field-problem">{error}</span> : <RelationshipRow f={f} lines={lines ?? []} how={people} ed={ed} ties={ties} add={add} />);
   const calculated = (f: FieldDef) => <CalculatedValue c={results.get(f.key)} label={f.label} ed={ed} onEditType={onEditType} />;
   const wide = (f: FieldDef | undefined) => (f?.kind === "rich_text" ? "wide" : undefined);
   const read = (k: string, label: string, f?: FieldDef) => (
     <div key={k} className={wide(f)} {...ofResult(f)}>
       <dt>{label}</dt>
       <dd>
-        {f?.kind === "calculated" ? calculated(f) : <FieldValue f={f} value={attrs[k]} ed={ed} links={e.links} onOpen={onOpen} />}
+        {f?.kind === "calculated" ? calculated(f) : f?.kind === "relationships" ? tied(f) : <FieldValue f={f} value={attrs[k]} ed={ed} links={e.links} onOpen={onOpen} />}
         {problem(k) && <span className="field-problem">{problem(k)}</span>}
       </dd>
     </div>
@@ -890,7 +903,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Gr
       <div key={f.key} className={wide(f)} {...ofResult(f)}>
         <dt>
           {/* A date has two boxes, each with a label of its own, and several lines are no box a label can point at. A calculated field has none. */}
-          {f.kind === "calculated" ? (
+          {f.kind === "calculated" || f.kind === "relationships" ? (
             f.label
           ) : (
             <label id={`${id}-label`} htmlFor={f.kind === "date" || f.kind === "rich_text" ? undefined : id}>
@@ -902,6 +915,8 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Gr
         <dd>
           {f.kind === "calculated" ? (
             calculated(f)
+          ) : f.kind === "relationships" ? (
+            tied(f)
           ) : f.kind === "rich_text" ? (
             <SmallText
               attrs={{ id, "aria-labelledby": `${id}-label`, "aria-multiline": "true", ...(f.required && { "aria-required": "true" }), ...(bad && { "aria-invalid": "true", "aria-describedby": `${id}-problem` }) }}
@@ -931,7 +946,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Gr
       </div>
     );
   };
-  const groups: Group[] = grouped(ed.fields.filter((f) => ed.editing || isThere(f))).map((g) => ({ name: g.name, problem: g.fields.some((f) => problem(f.key)), rows: g.fields.map((f) => (ed.editing ? write(f) : read(f.key, f.label, f))) }));
+  const groups: Group[] = grouped(ed.fields.filter((f) => f.kind !== "sides" && (ed.editing || isThere(f)))).map((g) => ({ name: g.name, problem: g.fields.some((f) => problem(f.key)), rows: g.fields.map((f) => (ed.editing ? write(f) : read(f.key, f.label, f))) }));
   // What is kept under a key the type no longer has stands with what has no heading.
   const known = new Set(ed.fields.map((f) => f.key));
   const extra = ed.editing ? [] : Object.keys(attrs).filter((k) => !known.has(k)).map((k) => read(k, k));
@@ -940,12 +955,25 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType): Gr
   const first = [end("from"), end("to"), ed.editing && problem("dates") && <p key="dates" className="field-problem">{problem("dates")}</p>].filter(Boolean);
   if (first.length && !groups.length) groups.push({ name: "", rows: [] });
   if (first.length) groups[0].rows.unshift(...first);
+  for (const f of ed.fields.filter((f) => f.kind === "sides")) {
+    if (!ed.editing && !error && !hasSides(f, attrs[f.key], lines ?? [], ties.kinds)) continue;
+    const block = (
+      <>
+        {/* Until they are known nobody is said to stand nowhere. */}
+        {(lines || error) && <Sides f={f} value={attrs[f.key]} lines={lines ?? []} how={people} ed={ed} ties={ties} add={add} />}
+        {error && <p role="alert" className="field-problem">{error}</p>}
+        {problem(f.key) && <p className="field-problem">{problem(f.key)}</p>}
+      </>
+    );
+    groups.push({ name: f.label, rows: [], block });
+  }
   return groups;
 }
 
 /** The fact box of the entry that is open: in the panel with its `head`, or at the page's width (`all`: unfolded). */
-export function EntryBox({ ed, list, files, onOpen, onEditType, ...how }: { ed: Editor; list: Attachment[]; files: RefObject<FileActions | null>; onOpen: OnOpen; onEditType: EditType; head?: boolean; all?: boolean; none?: ReactNode }) {
+export function EntryBox({ ed, list, files, onOpen, onEditType, ties, ...how }: { ed: Editor; list: Attachment[]; files: RefObject<FileActions | null>; onOpen: OnOpen; onEditType: EditType; ties: Tied; head?: boolean; all?: boolean; none?: ReactNode }) {
   const e = ed.draft;
+  const lines = useLines(ed.fields, ed.timeline, e?.id, ties.revision, ed.saves);
   if (!e) return null;
   return (
     <FactBox
@@ -953,7 +981,7 @@ export function EntryBox({ ed, list, files, onOpen, onEditType, ...how }: { ed: 
       entry={e}
       list={list}
       files={files}
-      groups={factsOf(ed, e, onOpen, onEditType)}
+      groups={factsOf(ed, e, onOpen, onEditType, ties, lines)}
       editing={ed.editing}
       caption={(instead, pictures) =>
         ed.editing && (pictures || e.box_caption) ? (

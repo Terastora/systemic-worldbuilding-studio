@@ -23,10 +23,13 @@ import type { Calculation } from "./bindings/Calculation";
 import type { WordsByField } from "./bindings/WordsByField";
 import { CalculationSettings, useTried } from "./Calculation";
 import { FieldValue, linkedIn } from "./EntryEditor";
-import FactBox, { grouped } from "./FactBox";
+import { RelationshipRow, Sides, useLines } from "./Sides";
+import { KindSettings, missing, newPart, SidesSettings } from "./SidesSettings";
+import FactBox, { type Group, grouped } from "./FactBox";
 import type { MenuItem } from "./pictures";
 import { chosenOf } from "./recipes";
 import { named } from "./shown";
+import { hasSides, taken } from "./sideRows";
 import { T } from "./texts";
 
 /** Same shape the core accepts for keys: lowercase letters, digits and _, starting with a letter. */
@@ -93,12 +96,14 @@ type Props = {
   typeId: string;
   timeline: string;
   types: Category[];
+  kinds?: RelationshipType[];
   onChanged: (info: TypeInfo) => void;
   onDeleted: () => void;
 };
 
+const none: RelationshipType[] = [];
 /** Direction C: field list, the selected field's settings, and a live infobox preview. */
-export default function TypeEditor({ typeId, timeline, types, onChanged, onDeleted, keep: kept, menu, onEditType }: Props) {
+export default function TypeEditor({ typeId, timeline, types, kinds = none, onChanged, onDeleted, keep: kept, menu, onEditType }: Props) {
   const [keep] = useState(() => kept ?? newKeep());
   const [info, setInfo] = useState<TypeInfo | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -153,6 +158,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
     };
   }, [at, timeline, version]);
 
+  const { lines: related } = useLines([...(info?.inherited.map((i) => i.field) ?? []), ...draft], timeline, sample?.entry.id, version ?? 0);
+
   useEffect(() => {
     if (!info) return;
     keep.fields = isSame(draft, info) ? undefined : lines;
@@ -164,6 +171,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const saved = new Map(info.fields.map((f) => [f.id, f]));
   const dirty = !isSame(draft, info);
   const empty = unkept(lines);
+  const remarks = new Map([...[...empty].map((id): [string, string] => [id, T.type.headingEmpty]), ...draft.filter((f) => missing(f, kinds)).map((f): [string, string] => [f.id, T.sides.missing])]);
+  const family = [info.id, ...(info.parent_type_id ? [info.parent_type_id] : []), ...info.inherited.map((i) => i.from_type_id)];
   const heading = lines.find((l): l is HeadingLine => l.id === selected && isHeading(l));
   const takenKeys = (except?: string) =>
     new Set([...info.inherited.map((i) => i.field.key), ...draft.filter((f) => f.id !== except).map((f) => f.key)]);
@@ -312,6 +321,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const previewed = (f: FieldDef) => {
     const value = sample?.values[saved.get(f.id)?.key ?? f.key];
     const nothing = <span className="calc-missing">{T.common.none}</span>;
+    if (f.kind === "relationships") return taken(f.from, related ?? [], kinds).length ? <RelationshipRow f={f} lines={related!} how={{ kinds, canon: true }} /> : nothing;
     if (f.kind !== "calculated")
       return value == null || value === "" || (Array.isArray(value) && !value.length) ? nothing : <FieldValue f={f} value={value} ed={{ timeline, linked: (id) => linkedIn(sample!.entry, id) }} links={sample!.entry.links} />;
     const now = tried?.examples.find((e) => e.id === sample?.entry.id)?.calculated.find((c) => c.key === f.key);
@@ -319,7 +329,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
     return c?.shown || (c?.needs.length ? <span className="calc-missing">{T.calc.needs(c.needs)}</span> : nothing);
   };
   const locked = (name: string) => info.inherited.filter((i) => (i.field.group ?? "") === name);
-  const preview = grouped([...info.inherited.map((i) => i.field), ...draft]).map((g) => ({
+  const everything = [...info.inherited.map((i) => i.field), ...draft];
+  const rowsShown: Group[] = grouped(everything.filter((f) => f.kind !== "sides")).map((g) => ({
     name: g.name,
     rows: g.fields.map((f) => (
       <div key={f.id} className={[f.kind === "rich_text" && "wide", f.id === selected && f.kind === "calculated" && "calc-now"].filter(Boolean).join(" ") || undefined}>
@@ -328,6 +339,16 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
       </div>
     )),
   }));
+  const preview = [
+    ...rowsShown,
+    ...everything
+      .filter((f) => f.kind === "sides")
+      .map((f): Group => {
+        const value = sample?.values[saved.get(f.id)?.key ?? f.key];
+        const block = hasSides(f, value, related ?? [], kinds) ? <Sides f={f} value={value} lines={related ?? []} how={{ kinds, canon: true }} /> : <p className="muted">{T.sides.tip}</p>;
+        return { name: f.label, rows: [], block };
+      }),
+  ];
 
   return (
     <div className="type-editor">
@@ -381,7 +402,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
             ))}
             <li className="side-heading">{T.type.own}</li>
             {lines.length === 0 && <li className="side-empty">{T.type.noFields}</li>}
-            <FieldRows menu fields={lines} empty={empty} selected={selected} onSelect={setSelected} onChange={setLines} />
+            <FieldRows menu fields={lines} remarks={remarks} selected={selected} onSelect={setSelected} onChange={setLines} />
           </ul>
           <button type="button" ref={addRef} className="ghost add" onClick={() => add()}>
             <Plus size={14} aria-hidden="true" /> {T.type.addField}
@@ -415,8 +436,13 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
             onKey={(key) => rekey(selected!, key)}
             keyUsed={!!field && draft.some((f) => JSON.stringify(f.calculation ?? "").includes(field.key))}
             onRemove={() => remove(selected!)}
-            calculation={
-              field?.kind === "calculated" && (
+            sidesTaken={everything.some((f) => f.kind === "sides" && f.id !== field?.id)}
+            own={field && (
+              field.kind === "relationships" ? (
+                <KindSettings field={field} kinds={kinds} family={family} onChange={update} />
+              ) : field.kind === "sides" ? (
+                <SidesSettings key={field.id} field={field} kinds={kinds} family={family} onChange={update} />
+              ) : field.kind === "calculated" && (
                 <CalculationSettings
                   key={field.id}
                   field={field}
@@ -428,7 +454,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
                   onPick={setPicked}
                 />
               )
-            }
+            )}
           />}
         </div>
 
@@ -488,8 +514,8 @@ const moved = <L,>(fields: L[], i: number, by: number) => {
 
 const CalcMark = () => <Calculator size={13} className="calc-mark" role="img" aria-label={T.calc.mark} />;
 
-/** The lines of a field list, each with its buttons to move it. `menu`: a right-click gives its own list; `empty`: headings that won't be kept. */
-export function FieldRows<L extends Line>({ fields, empty, selected, menu, onSelect, onChange }: { fields: L[]; empty?: Set<string>; selected: string | null; menu?: boolean; onSelect: (id: string) => void; onChange: (fields: L[]) => void }) {
+/** The lines of a field list, each with its buttons to move it. `menu`: a right-click gives its own list; `remarks`: what is wrong with one, by its id. */
+export function FieldRows<L extends Line>({ fields, remarks, selected, menu, onSelect, onChange }: { fields: L[]; remarks?: Map<string, string>; selected: string | null; menu?: boolean; onSelect: (id: string) => void; onChange: (fields: L[]) => void }) {
   const move = (i: number, by: number) => onChange(moved(fields, i, by));
   return (
     <>
@@ -500,7 +526,7 @@ export function FieldRows<L extends Line>({ fields, empty, selected, menu, onSel
           <button type="button" aria-current={selected === f.id || undefined} className={`tree-item${selected === f.id ? " selected" : ""}`} onClick={() => onSelect(f.id)}>
             <span className="grow">
               {label}
-              {empty?.has(f.id) && <small>{T.type.headingEmpty}</small>}
+              {remarks?.has(f.id) && <small>{remarks.get(f.id)}</small>}
             </span>
             {!isHeading(f) && f.kind === "calculated" && <> <CalcMark /></>}
           </button>
@@ -534,7 +560,10 @@ function KeyBox({ value, onChange, onLeave }: { value: string; onChange: (key: s
   );
 }
 
-/** One field's settings, of a type or, with `relationship`, of a kind of relationship (no links, no index). */
+/** What a kind of relationship can't have as a field of its own. */
+const OF_ENTRIES = ["calculated", "reference", "reference_list", "relationships", "sides"];
+
+/** One field's settings, of a type or, with `relationship`, of a kind of relationship (nothing in OF_ENTRIES, no index). */
 export function FieldSettings({
   field,
   saved,
@@ -542,7 +571,8 @@ export function FieldSettings({
   types = [],
   relationship,
   handKeys,
-  calculation,
+  own,
+  sidesTaken,
   onChange: update,
   onKey,
   keyUsed,
@@ -555,8 +585,10 @@ export function FieldSettings({
   relationship?: boolean;
   /** New fields whose key was typed by hand: their key no longer follows the label. */
   handKeys: Set<string>;
-  /** How it is worked out, if it is. */
-  calculation?: ReactNode;
+  /** What only this sort of field has: how it is worked out, or what it takes from relationships. */
+  own?: ReactNode;
+  /** The type has its one field of sides already. */
+  sidesTaken?: boolean;
   onChange: (patch: Partial<FieldDef>) => void;
   /** Takes a typed key once its box is left. Without it every letter counts at once. */
   onKey?: (key: string) => void;
@@ -598,9 +630,15 @@ export function FieldSettings({
       </div>
       <label>
         {T.type.kind}
-        <select value={field.kind} onChange={(e) => update({ kind: e.target.value as FieldKind })}>
+        <select value={field.kind} onChange={(e) => {
+          const kind = e.target.value as FieldKind;
+          // A field of sides is mostly called just that, and has a line to begin with.
+          if (kind !== "sides") return update({ kind });
+          const named = saved || field.label !== T.type.newField ? {} : { label: T.sides.sides, ...(!handKeys.has(field.id) && !keyUsed && { key: unique(keyFrom(T.sides.sides), taken) }) };
+          update({ kind, ...named, parts: field.parts?.length ? field.parts : [newPart()] });
+        }}>
           {Object.entries(T.type.kinds)
-            .filter(([k]) => k === field.kind || !(relationship && (k === "calculated" || k.startsWith("reference"))))
+            .filter(([k]) => k === field.kind || !(relationship ? OF_ENTRIES.includes(k) : k === "sides" && sidesTaken))
             .map(([k, l]) => (
               <option key={k} value={k}>
                 {l}
@@ -608,7 +646,7 @@ export function FieldSettings({
             ))}
         </select>
       </label>
-      {calculation}
+      {own}
       {limits && (
         <div className="pair">
           {limits.map(
@@ -670,7 +708,7 @@ export function FieldSettings({
           </button>
         </fieldset>
       )}
-      {field.kind !== "calculated" && (
+      {!["calculated", "relationships", "sides"].includes(field.kind) && (
         <div className="checks">
           <label className="check">
             <input type="checkbox" checked={field.required} onChange={(e) => update({ required: e.target.checked })} /> {T.type.required}
