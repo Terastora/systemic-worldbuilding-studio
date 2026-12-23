@@ -55,7 +55,7 @@ Independent intervals cannot say that a reign ended *at* the ruler's death. As a
 | `canon_status` | FK to the `canon_status` table. Built-in statuses: draft, proposed, canon, disputed, non_canon, superseded. Statuses are data: they can be relabelled and users can add new ones. `counts_as_fact` decides which statuses as-of views and validation treat as facts (default: canon only). |
 | `timeline_id` | Which timeline the version row belongs to |
 | `perspective_id` | NULL = objective fact; else the in-world source entity claiming it (rumours, propaganda, histories) |
-| `source_ref` | Provenance: manual, `import://<batch>`, `scenario://<id>/…`, citation |
+| `source_ref` | Where it comes from, in the author's words: the source of a relationship; on an entry its sources, one to a line. Provenance written by the app (`import://<batch>`, `scenario://<id>/…`) needs a column of its own |
 | `entity.archived_at` | Lifecycle "archived". Separate from canon status so that archiving keeps the prior status |
 | `entity.superseded_by` | What replaces a superseded entity |
 

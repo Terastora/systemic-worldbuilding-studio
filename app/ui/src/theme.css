@@ -2093,7 +2093,7 @@ button.primary.danger {
   overflow-wrap: anywhere;
 }
 .past-values td {
-  white-space: pre-line;
+  white-space: pre-wrap;
 }
 .past-values th {
   font: 600 13px var(--display);

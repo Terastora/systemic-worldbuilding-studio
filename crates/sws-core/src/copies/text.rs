@@ -110,6 +110,25 @@ pub(super) struct Writer<'a> {
     until: Instant,
 }
 
+/// Text that is Markdown already, but where a line begins: there `- `, `# `, `> `, `1. ` or `---` would make it a
+/// list, a heading, a quotation or a rule.
+fn line_start(text: &str) -> String {
+    let ends = |rest: &str| rest.chars().next().is_none_or(char::is_whitespace);
+    let marks = text.trim_start_matches('#');
+    let after = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = text.len() - after.len();
+    if text.starts_with('>')
+        || (text.starts_with(['-', '+']) && (ends(&text[1..]) || text.starts_with("--")))
+        || (text.starts_with('#') && ends(marks))
+    {
+        format!("\\{text}")
+    } else if digits > 0 && after.starts_with(['.', ')']) && ends(&after[1..]) {
+        format!("{}\\{after}", &text[..digits])
+    } else {
+        text.into()
+    }
+}
+
 /// Plain text on one line, as Markdown.
 fn one_line(text: &str) -> String {
     escape(&text.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -186,7 +205,9 @@ impl<'a> Writer<'a> {
         out += &self.calculated(page, old);
         out += &format!("---\n\n# {}\n", self.name(&page.name));
         if !page.summary.trim().is_empty() {
-            out += &format!("\n{}\n", escape(page.summary.trim()));
+            let summary = escape(page.summary.trim());
+            let lines: Vec<_> = summary.lines().map(line_start).collect();
+            out += &format!("\n{}\n", lines.join("\n"));
         }
         if !page.body.trim().is_empty() {
             // The pictures themselves are not among these files.
@@ -205,7 +226,7 @@ impl<'a> Writer<'a> {
         if !page.sources.trim().is_empty() {
             out += "\n## Sources\n\n";
             for source in page.sources.lines().filter(|s| !s.trim().is_empty()) {
-                out += &format!("- {}\n", one_line(source));
+                out += &format!("- {}\n", line_start(&one_line(source)));
             }
         }
         if !related.is_empty() {

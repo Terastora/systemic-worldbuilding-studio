@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sws_core::{Entry, EntryPatch, SearchQuery, Universe, copy_entries, export, import};
@@ -96,8 +97,11 @@ fn the_history_names_them_and_undo_puts_them_back() {
     assert_eq!(w.both("canon"), pair(SOURCES, NOTES));
 }
 
-/// Everything below a folder, as text.
+/// Everything below a folder, or in one file, as text.
 fn all_text(dir: &Path) -> String {
+    if dir.is_file() {
+        return fs::read_to_string(dir).unwrap();
+    }
     let mut out = String::new();
     for file in fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()) {
         match file.is_dir() {
@@ -145,4 +149,62 @@ fn an_export_moves_both_and_the_search_finds_neither() {
     let u = Universe::open(Path::new(&info.path)).unwrap();
     let e = u.entry("canon", &w.id).unwrap().unwrap();
     assert_eq!((e.sources, e.author_notes), pair(SOURCES, NOTES));
+}
+
+/// A source can begin with what Markdown reads as a list, a heading, a quotation or a rule.
+#[test]
+fn a_source_reads_in_the_copies_as_it_was_typed() {
+    let w = world();
+    let sources = [
+        "- dash",
+        "+ plus",
+        "* star",
+        "# head",
+        "###### deep",
+        "---",
+        "***",
+        "> q",
+        ">q",
+        "-",
+        "#",
+        "1984. George Orwell",
+        "1) first",
+        "1.",
+        "=== x",
+        "2001: a film",
+        "-5 degrees",
+        "#1 hit",
+        "```",
+        "~~~ x",
+        "[x]: y",
+        "[ ] open",
+        "<b>",
+        "a - b",
+        "3.5 miles",
+    ];
+    w.save("canon", json!({"sources": sources.join("\n")}));
+    copy_entries(w.dir.path()).unwrap();
+    let text = all_text(&w.dir.path().join("Entries").join("Aldric.md"));
+    let list = text.split_once("## Sources\n\n").unwrap().1;
+    let list = list.split_once("\n\n").unwrap().0;
+    let mut read = vec![];
+    for event in Parser::new(list) {
+        match event {
+            Event::Start(Tag::Item) => read.push(String::new()),
+            Event::Text(t) => read.last_mut().unwrap().push_str(&t),
+            Event::Start(Tag::List(None)) | Event::End(TagEnd::Item | TagEnd::List(_)) => {}
+            other => panic!("{other:?} in {list}"),
+        }
+    }
+    assert_eq!(read, sources, "{list}");
+    // Nothing is escaped that needn't be.
+    for plain in [
+        "- 2001: a film",
+        "- -5 degrees",
+        "- #1 hit",
+        "- 3.5 miles",
+        "- a - b",
+    ] {
+        assert!(list.lines().any(|l| l == plain), "{plain}: {list}");
+    }
 }

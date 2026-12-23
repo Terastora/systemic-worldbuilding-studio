@@ -79,6 +79,11 @@ const refuses = vi.spyOn(MarkdownSerializer.prototype, "serialize").mockImplemen
   });
   act(() => void editor.commands.insertContentAt(0, "<p>Lost?</p>"));
   refuses.mockRestore();
+  // A save of something else doesn't have it either.
+  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Regent" } });
+  fireEvent.blur(screen.getByRole("textbox", { name: "Summary" }));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  expect(maud.summary).toBe("Regent");
   await click(button("Facts"));
   expect(button("Article").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getAllByText(/can't be written/).length).toBeGreaterThan(0);

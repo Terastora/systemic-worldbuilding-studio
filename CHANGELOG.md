@@ -74,6 +74,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 - D5 changed by owner: hybrid visual + Markdown editor (ADR-0015, supersedes ADR-0009's editor choice). Owner answers recorded: single user, Windows primary, no early import of existing settings, private/unlicensed.
 
 ### Fixed
+- Words that couldn't be saved stay on the page with the reason until they are stored: saving something else on the entry no longer hides that, they are tried again with the next change, and they no longer hold back what was typed with them.
+- In the readable copies in `Entries/`, a summary or source that begins with a sign such as `-`, `#` or `1984.` reads as typed. A long word in a relationship's name breaks instead of running into the years.
 - A type's date fields can be filled in, with a From and a To box, and read as dates; dates kept as plain text until now are not lost, and searching by a date field finds them. An entry without a name shows as "(no name)" instead of an empty line.
 
 ### Added

@@ -752,3 +752,17 @@ A release build of `f857f7c` and a scratch universe, dark mode, 1400×900, with 
 | 5 | Right-click own dates and relationship lines, on the date and on the name | Pass: the full menu each time |
 
 Changed after this run, not run again by hand: "Begins:" and "Ends:" stand first, the kind is named only where the sentence doesn't say it, and From and "Born" on one day are one line. Not tried: more than 12 lines, unreadable dates, another timeline, keyboard only, a narrow window, the light theme, Linux, a screen reader.
+
+## 2026-12-24: sources and author's notes, Windows 11 Pro 10.0.26300
+
+A release build of `c151029`, otherwise as for the chronology.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Right-click the page, "Add sources…" | Pass: the full menu; editing opens with the focus in the box |
+| 2 | Write two sources, one to a line; write notes and go to the overview at once | Pass: both are there on coming back |
+| 3 | Right-click a source, and the notes | Pass: editing and copying first, then the page's menu |
+| 4 | Ctrl+Z, then Ctrl+Y | Pass: takes back the notes ("Undone: Author's notes") and brings them back |
+| 5 | Look into `Entries/` | Pass: `Osric.md` has the sources; the notes are in no file |
+
+Not tried: export, another timeline, an archived entry, a narrow window, the light theme, Linux, a screen reader.
