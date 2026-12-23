@@ -42,7 +42,7 @@ import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./Entr
 import { type MenuItem, PageMenu, type Target, useAllPictures } from "./pictures";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
-import Tabs from "./Tabs";
+import Tabs, { UnappliedDialog } from "./Tabs";
 import Terrain from "./Terrain";
 import UniverseName from "./UniverseName";
 import { useTheme } from "./theme";
@@ -344,10 +344,26 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     open({ id: TYPE + c.type_id, name: c.name });
   };
   const overview = { id: OVERVIEW, name: T.workspace.overview };
+  /** Tabs with changes not applied, asked about before they are dropped; `leaving`: with the universe. */
+  const [asking, setAsking] = useState<{ ids: string[]; leaving?: boolean } | null>(null);
+  const unapplied = (id: string) => {
+    const keep = keeps.current.get(id);
+    return !!(keep?.fields || keep?.kind);
+  };
+  /** Closes what has nothing to lose; the rest stay, the first of them opened, and are asked about. */
   const closeTabs = (ids: string[]) => {
+    const held = ids.filter(unapplied);
+    const first = tabs.find((t) => t.id === held[0]);
+    drop(ids.filter((id) => !held.includes(id)), first);
+    if (first) setAsking({ ids: held });
+    return !first;
+  };
+  /** `then`: the page to open, whether or not the open one goes. */
+  const drop = (ids: string[], then?: Tab) => {
     const stays = (t: Tab) => !ids.includes(t.id);
     for (const id of ids) keeps.current.delete(id);
     setTabs((t) => t.filter(stays));
+    if (then) return open(then);
     if (!ids.includes(active)) return;
     // As browsers do: the nearest one to the right that stays, else to the left.
     const row = [overview, ...tabs];
@@ -535,7 +551,23 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
   const [theme, toggleTheme] = useTheme();
-  const leave = () => void ed.flush().finally(onClose);
+  const close = () => void ed.flush().finally(onClose);
+  const leave = () => {
+    const held = tabs.filter((t) => unapplied(t.id));
+    if (!held.length) return close();
+    open(held[0]);
+    setAsking({ ids: held.map((t) => t.id), leaving: true });
+  };
+  const discard = () => {
+    const { ids, leaving } = asking!;
+    setAsking(null);
+    if (!leaving) return drop(ids);
+    ids.forEach((id) => keeps.current.delete(id));
+    close();
+  };
+  /** A page's thing, as the question names it. */
+  const thingName = (id: string) =>
+    categories?.find((c) => EDIT + c.type_id === id)?.name ?? kinds.find((k) => KIND + k.id === id)?.name ?? (id === KIND ? T.kinds.newKind : (tabs.find((t) => t.id === id)?.name ?? ""));
 
   const typeHere = active.startsWith(TYPE) ? active.slice(TYPE.length) : active.startsWith(EDIT) ? active.slice(EDIT.length) : entry?.type_id;
   const icon = { size: 15, "aria-hidden": true } as const;
@@ -1029,6 +1061,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           }}
         />
       )}
+      {asking && <UnappliedDialog names={asking.ids.map((id) => named(thingName(id)))} onKeep={() => setAsking(null)} onDiscard={discard} />}
       {deleting && entry && (
         <DeleteDialog
           entry={entry}
@@ -1057,6 +1090,13 @@ function Overview({
   onRenaming: (on: boolean) => void;
 }) {
   const pencil = useRef<HTMLButtonElement>(null);
+  /** The focus goes back to the pencil once it is there again. */
+  const back = useRef(false);
+  useEffect(() => {
+    if (renaming || !back.current) return;
+    back.current = false;
+    pencil.current?.focus();
+  }, [renaming]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // In the sidebar F2 is for folders.
@@ -1084,9 +1124,8 @@ function Overview({
             path={universe.path}
             name={universe.name}
             onDone={(left) => {
+              back.current = !left;
               onRenaming(false);
-              // Once the button is back.
-              if (!left) setTimeout(() => pencil.current?.focus());
             }}
           />
         ) : (

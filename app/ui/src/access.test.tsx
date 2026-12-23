@@ -164,6 +164,14 @@ const screens: Record<string, () => Promise<unknown>> = {
     fireEvent.contextMenu(document.querySelector(".universe-card")!);
     await use(screen.getByRole("menuitem", { name: "Rename…" }));
   },
+  "the question about unapplied changes": async () => {
+    await universe();
+    fireEvent.click(screen.getByRole("button", { name: "New kind of relationship" }));
+    await settle();
+    fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
+    await use(button("Close universe"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  },
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),
   "a tab's menu": async () => (await openIlse(), fireEvent.contextMenu(within(openPages()).getByRole("button", { name: "Ilse Varn" }))),
 };

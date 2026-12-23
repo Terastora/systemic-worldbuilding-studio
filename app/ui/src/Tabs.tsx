@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { keepFocus, useDialogFocus } from "./dialog";
 import { named } from "./shown";
 import { T } from "./texts";
 
@@ -27,11 +28,14 @@ export default function Tabs({ tabs, active, archived, onOpen, onClose }: {
   /** Whether the tab's entry was archived when last shown. */
   archived: (id: string) => boolean;
   onOpen: (tab: { id: string; name: string }) => void;
-  onClose: (id: string) => void;
+  /** False if the tab stays, to be asked about. */
+  onClose: (id: string) => boolean;
 }) {
   const [held, setHeld] = useState<{ widths: Record<string, number>; room: number } | null>(null);
   const strip = useRef<HTMLUListElement>(null);
   const close = (id: string, byMouse: boolean) => {
+    // The row is measured as it still is; it is drawn anew only after this.
+    if (!onClose(id)) return setHeld(null);
     if (byMouse) {
       const list = strip.current!;
       const from = list.getBoundingClientRect().left - list.scrollLeft;
@@ -48,7 +52,6 @@ export default function Tabs({ tabs, active, archived, onOpen, onClose }: {
         room: to && list.scrollLeft > 0 ? Math.max(0, list.scrollLeft + window.innerWidth - to.end) : 0,
       }));
     }
-    onClose(id);
   };
   // The open page's tab stays in sight, however many there are and however narrow the window gets.
   useEffect(() => {
@@ -89,5 +92,36 @@ export default function Tabs({ tabs, active, archived, onOpen, onClose }: {
         {!!held?.room && <li aria-hidden="true" className="tab-room" style={{ width: held.room }} />}
       </ul>
     </nav>
+  );
+}
+
+/** Asked before changes that weren't applied are dropped. It takes every click, so none reaches what is under it. */
+export function UnappliedDialog({ names, onKeep, onDiscard }: { names: string[]; onKeep: () => void; onDiscard: () => void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useDialogFocus(first);
+  const title = T.tabs.unapplied(names);
+  return (
+    <div
+      className="dialog-backdrop"
+      // A click beside the question must not take the focus out of it.
+      onMouseDown={(e) => e.target === e.currentTarget && e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onKeep();
+        keepFocus(e);
+      }}
+    >
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        <div className="row">
+          <button type="button" ref={first} className="ghost" onClick={onKeep}>
+            {T.tabs.keep}
+          </button>
+          {/* The second click of a double click is no answer. */}
+          <button type="button" className="primary danger" onClick={(e) => e.detail > 1 || onDiscard()}>
+            {T.type.discard}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

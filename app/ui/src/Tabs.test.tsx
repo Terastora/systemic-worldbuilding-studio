@@ -16,6 +16,7 @@ const entry = (id: string, name: string, archived = false): Entry => ({
 });
 const all = [entry("a", "Ada"), entry("b", "Bo"), entry("c", "Cyrus the very long named"), entry("d", "Dee", true)];
 
+const type = (id: string) => ({ id, key: id, name: "People", parent_type_id: null, schema_version: 1, fields: [], inherited: [], entry_count: 0, child_count: 0 });
 beforeEach(() => {
   localStorage.clear();
   invoke.mockReset();
@@ -27,6 +28,7 @@ beforeEach(() => {
         list_entries: all.map(({ id, name }) => ({ id, name, summary: "", aliases: [] })),
         get_entry: all.find((e) => e.id === args?.id) ?? null,
         update_entry: { entry: all[0], problems: [] },
+        get_type: type("person"),
       }[cmd],
     ),
   );
@@ -197,4 +199,102 @@ test("closing_tabs_one_after_another_keeps_what_was_just_written", async () => {
   fireEvent.click(strip().getByRole("button", { name: "Close Bo" }), { detail: 1 });
   await settle();
   expect(invoke).toHaveBeenCalledWith("update_entry", expect.objectContaining({ id: "a", patch: expect.objectContaining({ summary: "Half a thought" }) }));
+});
+
+const dialog = () => screen.queryByRole("dialog");
+const button = (name: string) => screen.getByRole("button", { name });
+/** Ada, the type's editor (with a new field, unless `unchanged`) and a new kind with a name, then Ada again. */
+async function editors(unchanged = false, onClose = () => {}) {
+  render(<Workspace universe={vael} onClose={onClose} />);
+  fireEvent.click(await within(sidebar()).findByRole("button", { name: /^People/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "4 People" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit type" }));
+  await settle();
+  if (!unchanged) fireEvent.click(button("Add field"));
+  await settle();
+  fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
+  await settle();
+  if (!unchanged) fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
+  fireEvent.click(within(sidebar()).getByRole("button", { name: "Ada" }));
+  await settle();
+}
+
+test("editors_opened_and_not_changed_close_at_once", async () => {
+  await editors(true);
+  await click("Close Edit People");
+  await click("Close New kind of relationship");
+  expect(dialog()).toBeNull();
+  expect(names()).toEqual(["Overview", "People", "Ada"]);
+});
+
+for (const [how, close] of Object.entries<() => Promise<unknown>>({
+  "the ×": () => click("Close Edit People"),
+  "the middle button": async () => void fireEvent(strip().getByRole("button", { name: "Edit People" }), new MouseEvent("auxclick", { bubbles: true, button: 1 })),
+  "its menu": async () => (menu("Edit People"), pick(/^Close$/)),
+  Ctrl_W: async () => {
+    await click("Edit People");
+    fireEvent.keyDown(window, { key: "w", ctrlKey: true });
+  },
+}))
+  test(`an unapplied change is asked about on closing with ${how}`, async () => {
+    await editors();
+    await close();
+    await settle();
+    expect(screen.getByRole("dialog").textContent).toContain("People has changes that aren't applied.");
+    expect(current()).toBe("Edit People");
+    expect(document.activeElement).toBe(button("Keep editing"));
+    fireEvent.click(button("Keep editing"));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(names()).toContain("Edit People");
+    expect(screen.getByRole("button", { name: "Discard changes", hidden: false }).getAttribute("aria-disabled")).toBe("false");
+  });
+
+test("discarding_closes_the_tab_and_the_change_is_gone", async () => {
+  await editors();
+  await click("Close Edit People");
+  const discard = within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" });
+  // The second click of a double click is no answer.
+  fireEvent.click(discard, { detail: 2 });
+  expect(dialog()).toBeTruthy();
+  fireEvent.click(discard, { detail: 1 });
+  await settle();
+  expect(dialog()).toBeNull();
+  expect(names()).not.toContain("Edit People");
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await settle();
+  expect(button("Discard changes").getAttribute("aria-disabled")).toBe("true");
+});
+
+test("close_all_closes_the_rest_and_asks_once_about_those_with_changes", async () => {
+  await editors();
+  menu("Ada");
+  await pick(/^Close all/);
+  expect(names()).toEqual(["Overview", "Edit People", "New kind of relationship"]);
+  expect(current()).toBe("Edit People");
+  expect(screen.getByRole("dialog").textContent).toContain("People, New kind of relationship have changes that aren't applied.");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
+  await settle();
+  expect(names()).toEqual(["Overview"]);
+});
+
+test("a_kept_tab_holds_no_widths", async () => {
+  await editors();
+  layout();
+  await click("Close Edit People");
+  expect(openPages().querySelector("ul")!.classList.contains("held")).toBe(false);
+});
+
+test("closing_the_universe_asks_too", async () => {
+  const onClose = vi.fn();
+  await editors(false, onClose);
+  fireEvent.click(button("Close universe"));
+  await settle();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog").textContent).toContain("have changes that aren't applied.");
+  fireEvent.click(button("Keep editing"));
+  fireEvent.click(button("Close universe"));
+  await settle();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
 });

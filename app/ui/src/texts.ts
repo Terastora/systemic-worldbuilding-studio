@@ -224,6 +224,8 @@ export const T = {
     folderKept: "The folder on the disk keeps its name.",
   },
   tabs: {
+    keep: "Keep editing",
+    unapplied: (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} changes that aren't applied.`,
     close: "Close",
     others: "Close others",
     right: "Close those to the right",
