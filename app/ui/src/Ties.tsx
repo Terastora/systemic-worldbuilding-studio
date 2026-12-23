@@ -2,9 +2,9 @@ import { Archive, BookOpen, ChevronDown, CircleHelp, Crosshair, EyeOff, Filter, 
 import { type MouseEvent as Press, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType, setPicture } from "./api";
 import { drawGraph, HIGH_CONTRAST, type Ink, LINES, readInk, SHAPES } from "./drawGraph";
-import { square } from "./drawing";
-import { chain, finders, fit, hit, layout, routes, toScreen, type View } from "./graphLayout";
-import { loadPictures, type MenuItem, usePicture, usePictures } from "./pictures";
+import { useChartPictures } from "./chartPictures";
+import { chain, finders, fit, hit, layout, picturesShow, routes, toScreen, type View } from "./graphLayout";
+import { loadPictures, type MenuItem, usePicture } from "./pictures";
 import { SAVED_VIEW } from "./SavedViews";
 import { named, when } from "./shown";
 import { useTheme } from "./theme";
@@ -38,18 +38,18 @@ type Props = {
   /** Each entry that is read, for the menus of the tabs. */
   onRead: (id: string, archived: boolean) => void;
   onEditTie: (tie: string, on: { id: string; name: string }) => void;
+  /** Told above the page, where it stays. */
+  onError: (text: string | null) => void;
 };
 type Chosen = { node: string } | { edge: string } | null;
 /** Within it, Windows takes a second press for a double click unless the author chose otherwise. */
 const DOUBLE_CLICK = 500;
 const icon = { size: 15, "aria-hidden": true } as const;
-/** The largest a picture gets on the chart, in pixels of the page: the centre's, zoomed in. */
-const PICTURE = 80;
 /** Set aside for the names of the outermost entries. */
 const MARGIN = { left: 70, right: 70, top: 34, bottom: 44 };
 
 /** Who and what is tied to an entry, and how (#22): a chart, or the same as a list. */
-export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, saved, save, actions, onOpen, onCentre, onRead, onEditTie }: Props) {
+export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, saved, save, actions, onOpen, onCentre, onRead, onEditTie, onError }: Props) {
   const [answer, setAnswer] = useState<{ at: string; steps: number; graph: Graph } | null>(null);
   const [problem, setProblem] = useState<{ at: string; text: string; gone: boolean } | null>(null);
   const [choice, setChoice] = useState<{ at: string; what: Chosen; held?: boolean }>({ at: "", what: null });
@@ -257,7 +257,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
           <div className="row">
             {node.step > 0 && <button type="button" className="primary" onClick={() => (chart.current?.focus(), onCentre(node))}>{T.ties.makeCentre}</button>}
             <button type="button" onClick={() => onOpen(node)}>{T.common.open}</button>
-            <PictureButton owner={`entry:${node.id}`} onError={(text) => setProblem(text === null ? null : { at: here, text, gone: false })} />
+            <PictureButton owner={`entry:${node.id}`} onError={onError} />
           </div>
         </>
       )}
@@ -466,9 +466,10 @@ function PictureButton({ owner, onError }: { owner: string; onError: (text: stri
   const has = usePicture(owner);
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => file.current!.click()}>
+      <button type="button" aria-disabled={busy} onClick={() => busy || file.current!.click()}>
         <ImagePlus {...icon} /> {has ? T.pictures.change : T.pictures.choose}
       </button>
+      {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
       <input
         ref={file}
         type="file"
@@ -543,30 +544,9 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
     return { graph, layout: places, routes: routes(graph, places) };
   }, [graph, stretch]);
 
-  const chosenPictures = usePictures();
-  /** By entry, as large as the centre's can get. */
-  const [pictures, setPictures] = useState(new Map<string, HTMLCanvasElement>());
-  const side = Math.ceil(PICTURE * (window.devicePixelRatio || 1));
-  const wanted = graph?.nodes.flatMap((n) => chosenPictures[`entry:${n.id}`] ? [`${n.id} ${chosenPictures[`entry:${n.id}`]}`] : []).join("|") ?? "";
-  useEffect(() => {
-    let live = true;
-    const all = wanted ? wanted.split("|").map((x) => x.split(" ")) : [];
-    // One that was changed or taken away goes at once; the others stay while they are read.
-    setPictures((old) => new Map([...old].filter(([id, c]) => all.some(([i, sha]) => i === id && c.dataset.sha === sha))));
-    for (const [id, sha] of all)
-      square(sha, side, () => live).then(
-        (from) => {
-          if (!live || !from) return;
-          // The same picture may be another entry's too, or drawn elsewhere, so what it is of is kept on the side.
-          from.dataset.sha = sha;
-          setPictures((old) => new Map(old).set(id, from));
-        },
-        () => {}, // A damaged one: the mark stays, and the entry's page tells.
-      );
-    return () => {
-      live = false;
-    };
-  }, [wanted, side]);
+  /** Whether pictures are large enough to be seen, since the chart was opened. */
+  const [large, setLarge] = useState(false);
+  const pictures = useChartPictures(graph, large);
 
   /** Where the chart was moved to, by the author or aside for what is chosen (`aside`); null shows all of it. */
   const moved = useRef<(View & { aside?: boolean }) | null>(null);
@@ -596,6 +576,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
       return;
     }
     const view = seen();
+    if (picturesShow(plan.layout, view)) setLarge(true);
     const p = toScreen(view, plan.layout.places.get(focused.id)!);
     if (at.current) at.current.style.translate = `${Math.max(0, Math.min(size.w, p.x))}px ${Math.max(0, Math.min(size.h, p.y))}px`;
     const pen = ink && canvas.current?.getContext("2d");

@@ -599,3 +599,13 @@ A release build with its own identifier and profile, dark, at 1400 × 900.
 | 10 | Delete a view, save another under its name, Undo | Pass: it is back as "Kin 2" |
 
 Not run: the same on Linux by hand; light; a screen reader.
+
+## 2026-12-23 — Pictures on the chart of ties, Windows 11, release build of the branch, dark, 1400×900
+
+| # | Step | Result |
+|---|---|---|
+| 1 | "Chart of ties" at the top of Maud of Vail's page | Pass: her chart opens |
+| 2 | Choose a tied entry, "Choose a picture…" on the card | Pass: the picture is on the chart, and the button says "Change picture…" |
+| 3 | The same for two more; two steps, then four | Pass: pictures get smaller with the chart, the type's mark stays at their edge |
+| 4 | Right-click an entry | Pass: all actions, with "Change picture…" and "Go back to the mark" at the end |
+| 5 | "Go back to the mark" | Pass: the square is back |

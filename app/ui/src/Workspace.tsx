@@ -1193,6 +1193,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onCentre={openTies}
               onRead={(id, archived) => wasArchived.current.set(id, archived)}
               onEditTie={(tie, on) => openAnd(on, () => lineActions.current?.edit(tie))}
+              onError={setError}
             />
           ) : active.startsWith(TYPE) ? (
             <CategoryPage
