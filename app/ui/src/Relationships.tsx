@@ -5,6 +5,7 @@ import AddRelationship, { type Phrase } from "./AddRelationship";
 import { type Editor, parse } from "./EntryEditor";
 import { Sentence } from "./RelationshipEdit";
 import { named, show, when } from "./shown";
+import { lineData } from "./sideRows";
 import { isStep, Marks } from "./Strength";
 import Terrain from "./Terrain";
 import { T } from "./texts";
@@ -226,7 +227,9 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     void act(id, () => removeRelationship(timeline, id), () => {
       // At once, so that the focus goes to a row that stays; a branch gets its "not here" line with the next read.
       setLines((all) => all.filter((l) => l.id !== id));
-      want.current = next ? `${rowOf(next.dataset.rel!)} ${editing ? "[data-do]" : "[data-open]"}` : ".rel-add";
+      // Asked for from the fact box, the focus stays there.
+      if (document.activeElement === document.body || section.current?.contains(document.activeElement))
+        want.current = next ? `${rowOf(next.dataset.rel!)} ${editing ? "[data-do]" : "[data-open]"}` : ".rel-add";
       onChanged();
       onRemoved(T.relationships.removed(`${named(entry.name)} ${r.phrase} ${named(r.other.name)}`));
     });
@@ -328,16 +331,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
       <li
         key={r.id}
         className={`rel${r.other.archived ? " archived" : ""}`}
-        data-picture={`entry:${r.other.id}`}
-        data-name={r.other.name}
-        data-title={`${r.phrase} ${name}`}
-        data-kind={r.kind}
-        data-kind-name={kind?.name ?? r.phrase}
-        data-archived={r.other.archived || undefined}
-        data-rel={r.id}
-        data-phrase={r.phrase}
-        data-own={(!canon && r.own_version) || undefined}
-        data-fixed={!!kind?.damaged || undefined}
+        {...lineData(r, kinds, canon)}
       >
         <span className="seal">
           <Terrain owner={`entry:${r.other.id}`} seed={r.other.id} zoom={60} round />

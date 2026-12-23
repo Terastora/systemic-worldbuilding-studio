@@ -237,7 +237,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 8);
+    assert_eq!(again["format_version"], 9);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -371,7 +371,7 @@ fn an_export_from_before_format_5_has_no_saved_views() {
     assert_eq!(again, before);
 }
 
-/// Formats 5 and 6 only allow more, 7 has the positions of pictures and 8 the caption of the fact box; a file in format 4 has everything it needs.
+/// Formats 5 and 6 only allow more, 7 has the positions of pictures, 8 the caption of the fact box and 9 two more kinds of fields; a file in format 4 has everything it needs.
 #[test]
 fn an_export_in_format_4_is_read() {
     let (tmp, dir) = universe();
@@ -508,7 +508,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         "can't be read",
     );
     refuse(
-        &good.replace("\"format_version\": 8", "\"format_version\": 9"),
+        &good.replace("\"format_version\": 9", "\"format_version\": 10"),
         "newer version",
     );
     refuse(

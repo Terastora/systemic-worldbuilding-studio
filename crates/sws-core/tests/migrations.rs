@@ -531,7 +531,7 @@ fn a_full_v5_universe_keeps_every_row_and_its_whole_history() {
     let after = all_rows(&conn, &NEW_IN_6);
     let new_log = |l: &&String| {
         l.starts_with("revision")
-            && (last + 1..=last + 9).any(|n| l.contains(&format!(" seq=Integer({n}) ")))
+            && (last + 1..=last + 10).any(|n| l.contains(&format!(" seq=Integer({n}) ")))
     };
     let added: Vec<&String> = after.iter().filter(new_log).collect();
     let version = format!("{:?}", rusqlite::types::ValueRef::Text(b"schema_version"));

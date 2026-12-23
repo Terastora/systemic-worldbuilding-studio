@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 8
+      "const": 9
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -116,7 +116,7 @@
           },
           "schema_json": {
             "type": "object",
-            "description": "The fields this type defines, in \"fields\"; \"group\" is the heading a field stands under in the fact box. A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export."
+            "description": "The fields this type defines, in \"fields\"; \"group\" is the heading a field stands under in the fact box. A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export. One of the kind \"relationships\" shows the relationships \"from\" names, by \"kind\" and the entry's end of it (\"inverse\"), and has no value. One of the kind \"sides\" has \"parts\", its lines: each with an id, a label, \"by_dates\" and, unless it is written by hand, a \"from\"."
           },
           "schema_version": {
             "type": "integer"
@@ -287,7 +287,7 @@
           },
           "attributes": {
             "type": "object",
-            "description": "The entry's own fields, by field key."
+            "description": "The entry's own fields, by field key. Sides are a list of objects: \"name\", \"of\" (ids of relationships) and \"text\" (what is written by hand, by the id of the line)."
           },
           "schema_version": {
             "type": "integer"
