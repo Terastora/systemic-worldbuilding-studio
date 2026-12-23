@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::{CoreError, Universe};
+use crate::{Calculation, CoreError, Universe};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +24,8 @@ pub enum FieldKind {
     Enum,
     Reference,
     ReferenceList,
+    /// Worked out from `calculation`; an entry holds no value for it.
+    Calculated,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -58,6 +60,10 @@ pub struct FieldDef {
     /// A reference's allowed type (that type or its descendants); `None` allows any entry.
     #[serde(default)]
     pub target_type: Option<String>,
+    /// Of a calculated field only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub calculation: Option<Calculation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -132,6 +138,41 @@ fn key_ok(key: &str) -> bool {
         && c.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
+pub(crate) fn check_key(key: &str) -> Result<(), CoreError> {
+    match key_ok(key) {
+        true => Ok(()),
+        false => Err(bad(format!(
+            "'{key}' isn't a valid key: use lowercase letters, digits and _, starting with a letter"
+        ))),
+    }
+}
+pub(crate) fn key_used(key: &str) -> CoreError {
+    bad(format!(
+        "the field key '{key}' is already used in this type's family"
+    ))
+}
+
+/// Without what is left over from another sort of field, which the editor keeps while the author tries sorts.
+pub(crate) fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
+    let fields = fields.iter().cloned().map(|f| match f.kind {
+        FieldKind::Calculated => FieldDef {
+            required: false,
+            indexed: false,
+            min: None,
+            max: None,
+            pattern: None,
+            options: vec![],
+            target_type: None,
+            ..f
+        },
+        _ => FieldDef {
+            calculation: None,
+            ..f
+        },
+    });
+    fields.collect()
+}
+
 fn slug(name: &str) -> String {
     let mut s: String = name
         .to_lowercase()
@@ -194,7 +235,7 @@ pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError>
             schema
                 .fields
                 .into_iter()
-                .filter(|f| f.indexed && key_ok(&f.key))
+                .filter(|f| f.indexed && f.kind != FieldKind::Calculated && key_ok(&f.key))
                 .map(|f| f.key),
         );
     }
@@ -222,6 +263,11 @@ pub fn check_year_days(days: u32) -> Result<(), CoreError> {
         return Err(bad("days per year must be between 1 and 100000"));
     }
     Ok(())
+}
+
+pub(crate) fn read_year_days(stored: &str) -> Result<u32, CoreError> {
+    let days = stored.parse().unwrap_or(0);
+    check_year_days(days).map(|_| days)
 }
 
 const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)";
@@ -351,10 +397,14 @@ impl Universe {
                 "the parent can only change while the type and its child types have no entries",
             ));
         }
-        self.conn.execute(
+        let before = self.plans()?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE entity_type SET parent_type_id = ?2 WHERE id = ?1",
             params![id, parent],
         )?;
+        self.check_calculations(&before)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -386,20 +436,26 @@ impl Universe {
                 info.name
             )));
         }
-        self.conn
-            .execute("DELETE FROM entity_type WHERE id = ?1", [id])?;
-        sync_indexes(&self.conn)?;
+        let before = self.plans()?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM entity_type WHERE id = ?1", [id])?;
+        self.check_calculations(&before)?;
+        sync_indexes(&tx)?;
+        tx.commit()?;
         Ok(())
     }
 
-    /// What applying `fields` as the type's own fields would do. Changes nothing.
+    /// What applying `fields` as the type's own fields would do. Changes nothing. The calculations in `fields` have
+    /// the keys that `fields` have: `with_new_key` puts them in.
     pub fn preview_type_change(
         &self,
         id: &str,
         fields: &[FieldDef],
         base_version: i64,
     ) -> Result<Vec<ChangeOp>, CoreError> {
+        let fields = &tidy(fields);
         let info = self.check_change(id, fields, base_version)?;
+        let told = self.try_schema(&info, fields)?;
         let old: HashMap<&str, &FieldDef> =
             info.fields.iter().map(|f| (f.id.as_str(), f)).collect();
         let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
@@ -410,10 +466,30 @@ impl Universe {
                     description: format!("Add field '{}' ({})", f.label, f.key),
                     entries_affected: 0,
                 }),
-                Some(o) if o.key != f.key => ops.push(ChangeOp {
-                    description: format!("Rename key '{}' to '{}'", o.key, f.key),
-                    entries_affected: self.holding(id, &o.key)?,
-                }),
+                Some(o) if o.key != f.key => {
+                    ops.push(ChangeOp {
+                        description: format!("Rename key '{}' to '{}'", o.key, f.key),
+                        entries_affected: self.holding(id, &o.key)?,
+                    });
+                    let only_the_key = FieldDef {
+                        key: o.key.clone(),
+                        ..f.clone()
+                    };
+                    if **o != only_the_key {
+                        ops.push(ChangeOp {
+                            description: format!("Change settings of '{}'", f.label),
+                            entries_affected: 0,
+                        });
+                    }
+                }
+                // One that only got a new key has its own line.
+                Some(o)
+                    if told.contains(&crate::calculated::updated(&format!("'{}'", f.label)))
+                        && **o
+                            == (FieldDef {
+                                calculation: o.calculation.clone(),
+                                ..f.clone()
+                            }) => {}
                 Some(o) if *o != f => ops.push(ChangeOp {
                     description: format!("Change settings of '{}'", f.label),
                     entries_affected: 0,
@@ -432,6 +508,10 @@ impl Universe {
                 });
             }
         }
+        ops.extend(told.into_iter().map(|description| ChangeOp {
+            description,
+            entries_affected: 0,
+        }));
         let order_changed = {
             let kept_old: Vec<&str> = info
                 .fields
@@ -455,6 +535,12 @@ impl Universe {
         Ok(ops)
     }
 
+    /// `write_schema`, taken back at once: refuses what that would refuse.
+    fn try_schema(&self, info: &TypeInfo, fields: &[FieldDef]) -> Result<Vec<String>, CoreError> {
+        let _taken_back = self.conn.unchecked_transaction()?;
+        self.write_schema(info, fields)
+    }
+
     /// Applies `fields` as the type's own fields in one transaction, after a backup. Key renames and
     /// removals reach every version of this type and its child types in every timeline, their assertions,
     /// their field references and the searchable indexes.
@@ -464,7 +550,10 @@ impl Universe {
         fields: &[FieldDef],
         base_version: i64,
     ) -> Result<TypeInfo, CoreError> {
+        let fields = &tidy(fields);
         let info = self.check_change(id, fields, base_version)?;
+        // Before the backup: a change that is refused needs none.
+        self.try_schema(&info, fields)?;
         let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
         let renames: Vec<(String, String)> = info
             .fields
@@ -499,16 +588,9 @@ impl Universe {
                 version,
             )?;
         }
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.unchecked_transaction()?;
         // First, so the history has the new keys before the first value under them (see history.rs).
-        let schema = serde_json::to_string(&Schema {
-            fields: fields.to_vec(),
-        })
-        .map_err(|e| CoreError::Db(e.to_string()))?;
-        tx.execute(
-            "UPDATE entity_type SET schema_json = ?2, schema_version = schema_version + 1 WHERE id = ?1",
-            params![id, schema],
-        )?;
+        self.write_schema(&info, fields)?;
         let versions = format!(
             "{SUBTREE} SELECT vid FROM entity_version WHERE entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
         );
@@ -593,7 +675,7 @@ impl Universe {
         attrs: &Value,
     ) -> Result<Vec<FieldError>, CoreError> {
         let mut errors = Vec::new();
-        for f in fields {
+        for f in fields.iter().filter(|f| f.kind != FieldKind::Calculated) {
             let v = attrs.get(&f.key).filter(|v| !v.is_null());
             let empty = match v {
                 None => true,
@@ -629,7 +711,7 @@ impl Universe {
                 |r| r.get(0),
             )
             .optional()?;
-        Ok(v.and_then(|s| s.parse().ok()).unwrap_or(365))
+        Ok(v.and_then(|s| read_year_days(&s).ok()).unwrap_or(365))
     }
 
     pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
@@ -691,6 +773,16 @@ impl Universe {
         )?)
     }
 
+    /// The keys its parents and its child types have.
+    pub(crate) fn keys_around(&self, info: &TypeInfo) -> Result<HashSet<String>, CoreError> {
+        let mut keys: HashSet<String> =
+            info.inherited.iter().map(|f| f.field.key.clone()).collect();
+        for t in self.subtree(&info.id)?.iter().filter(|t| **t != info.id) {
+            keys.extend(self.subtree_keys(t)?);
+        }
+        Ok(keys)
+    }
+
     fn check_change(
         &self,
         id: &str,
@@ -704,36 +796,35 @@ impl Universe {
                 info.name
             )));
         }
-        let mut keys: HashSet<String> =
-            info.inherited.iter().map(|f| f.field.key.clone()).collect();
-        let below: HashSet<String> = self
-            .subtree(id)?
-            .into_iter()
-            .filter(|t| t != id)
-            .map(|t| self.subtree_keys(&t))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut keys = self.keys_around(&info)?;
         let mut ids = HashSet::new();
         for f in fields {
             self.check_field(f)?;
-            if !keys.insert(f.key.clone()) || below.contains(&f.key) {
-                return Err(bad(format!(
-                    "the field key '{}' is already used in this type's family",
-                    f.key
-                )));
+            if !keys.insert(f.key.clone()) {
+                return Err(key_used(&f.key));
             }
             if f.id.is_empty() || !ids.insert(f.id.as_str()) {
                 return Err(bad("every field needs its own id"));
             }
             if let Some(old) = info.fields.iter().find(|o| o.id == f.id)
                 && old.kind != f.kind
+                // A value under a calculated one isn't seen: this way it is again.
+                && old.kind != FieldKind::Calculated
                 && self.holding(id, &old.key)? > 0
             {
                 return Err(bad(format!(
                     "{}: the field type can't change while entries have values; add a new field instead",
                     f.label
+                )));
+            }
+            // Values no field has, from an import: under a calculated one they would be there and never seen.
+            if f.kind == FieldKind::Calculated
+                && info.fields.iter().all(|o| o.key != f.key)
+                && self.holding(id, &f.key)? > 0
+            {
+                return Err(bad(format!(
+                    "{}: entries already have values under the key '{}'; give this field another key",
+                    f.label, f.key
                 )));
             }
         }
@@ -742,12 +833,7 @@ impl Universe {
 
     /// What must hold for a field by itself, whatever has it.
     pub(crate) fn check_field(&self, f: &FieldDef) -> Result<(), CoreError> {
-        if !key_ok(&f.key) {
-            return Err(bad(format!(
-                "'{}' isn't a valid key: use lowercase letters, digits and _, starting with a letter",
-                f.key
-            )));
-        }
+        check_key(&f.key)?;
         if f.label.trim().is_empty() {
             return Err(bad(format!("the field '{}' needs a label", f.key)));
         }
@@ -772,6 +858,10 @@ impl Universe {
                     f.label
                 )));
             }
+        }
+        let calculation = f.calculation.as_ref().map_or("", |c| c.expression.trim());
+        if f.kind == FieldKind::Calculated && calculation.is_empty() {
+            return Err(bad(format!("{}: there is no calculation yet", f.label)));
         }
         if let Some(t) = &f.target_type
             && self.type_row(t).is_err()

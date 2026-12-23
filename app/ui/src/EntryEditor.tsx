@@ -1,5 +1,6 @@
-import { Archive, Check, FileClock, Network, Pencil, RotateCcw, Trash2, X } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { Archive, Calculator as CalculatorIcon, Check, FileClock, Network, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   calendarYearDays,
   type Attachment,
@@ -10,6 +11,7 @@ import {
   type EntryPatch,
   type EntrySummary,
   errorMessage,
+  explainCalculation,
   type FieldDef,
   type FieldError,
   getType,
@@ -23,7 +25,11 @@ import {
   updateEntry,
 } from "./api";
 import { KEPT } from "./Attachments";
+import type { Calculated } from "./bindings/Calculated";
+import type { Explained } from "./bindings/Explained";
+import { type ContentsActions, useContents } from "./Contents";
 import BodyEditor from "./BodyEditor";
+import { Reads } from "./Calculation";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
 import type { Pictures } from "./PlacedPicture";
@@ -143,7 +149,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         const newer = queue.current.some((j) => sameTarget(j, job));
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
           // The core finds the text's links, and renames this entry's links to itself.
-          const { links, body_md, name } = saved.entry;
+          const { links, body_md, name, calculated } = saved.entry;
           const label = (n: string) => `[${n}](${entityHref(job.id)}`;
           const old = savedName.current;
           const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
@@ -151,7 +157,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           // Text typed since the save left still has the old name in those links.
           const waiting = queue.current.find((j) => sameTarget(j, job))?.patch as EntryPatch | undefined;
           if (waiting?.body_md) waiting.body_md = renamed(waiting.body_md);
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, body_md: newer ? renamed(d.body_md) : body_md } : d));
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, calculated, body_md: newer ? renamed(d.body_md) : body_md } : d));
         }
         savedRef.current(saved.entry);
         if (mounted.current) setSaves((n) => n + 1);
@@ -319,7 +325,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
   /** Whether a change still waits to be saved or couldn't be. */
   const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current || failed.current.size > 0;
-  return { draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? failed.current.values().next().value?.message ?? null, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
+  return { timeline, draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? failed.current.values().next().value?.message ?? null, setSaveError, problems, fields, targets, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -343,11 +349,22 @@ export function EntryArticle({
   timeline,
   onOpen,
   pictures,
+  crumbs,
+  views,
+  facts,
+  contents,
   children,
 }: {
   /** What stands under the article. */
   children?: ReactNode;
   pictures: Pictures;
+  /** The way up from this page, over the name. */
+  crumbs?: ReactNode;
+  /** The choice between the views, beside the type. */
+  views?: ReactNode;
+  /** Shown in place of the text. */
+  facts?: ReactNode;
+  contents?: RefObject<ContentsActions | null>;
   ed: Editor;
   timeline: string;
   onOpen: (e: { id: string; name: string }) => void;
@@ -367,6 +384,8 @@ export function EntryArticle({
     // A new entry opens with its placeholder name selected, ready to type over.
     if (ed.editing && e?.name === T.common.untitled) nameRef.current?.select();
   }, [ed.editing]);
+  const text = useRef<HTMLDivElement>(null);
+  const { button, list } = useContents(text, `${timeline}|${e?.id}`, contents);
   if (!e) return null;
   const nameProblem = ed.problems.find((p) => p.key === "name");
   const kind = (
@@ -390,6 +409,7 @@ export function EntryArticle({
       )}
       {ed.editing && !isCanon && <div className="banner notice">{T.entry.onlyHere(timelineName)}</div>}
       <div className="entry-head">
+        {crumbs}
         <div className="title-row">
           {ed.editing ? (
             <input
@@ -406,7 +426,6 @@ export function EntryArticle({
           ) : (
             <div className="title-block">
               <h1 className="title" style={lengthOf(named(e.name))}>{named(e.name)}</h1>
-              {kind}
             </div>
           )}
           <span className="save-status" aria-live="polite">
@@ -438,7 +457,13 @@ export function EntryArticle({
           )}
         </div>
         {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
-        {ed.editing && kind}
+        <div className="view-row">
+          {kind}
+          <span className="view-tools">
+            {button}
+            {views}
+          </span>
+        </div>
         {ed.editing ? (
             <textarea
               className="lede edit"
@@ -453,7 +478,10 @@ export function EntryArticle({
           e.summary && <p className="lede">{e.summary}</p>
         )}
       </div>
-      {ed.editing || e.body_md.trim() ? (
+      <div className={`entry-cols${list ? " with-contents" : ""}`}>
+      {list}
+      <div ref={text} className="entry-text">
+      {facts ?? (ed.editing || e.body_md.trim() ? (
         <BodyEditor
           key={`${timeline}|${e.id}`}
           value={e.body_md}
@@ -474,8 +502,10 @@ export function EntryArticle({
         />
       ) : (
         !e.summary && <p className="muted">{T.entry.empty}</p>
-      )}
+      ))}
       {children}
+      </div>
+      </div>
     </article>
   );
 }
@@ -674,21 +704,187 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
   return <>{show(value)}</>;
 }
 
+/** What a calculated field comes to, or what it still waits for, and the button that explains it. */
+function CalculatedValue({ c, label, ed, onEditType }: { c: Calculated | undefined; label: string; ed: Editor; onEditType: EditType }) {
+  const [from, setFrom] = useState<HTMLElement | null>(null);
+  return (
+    <span className="calc-value">
+      {c?.shown ? <span>{c.shown}</span> : <span className="calc-missing">{c?.needs.length ? T.entry.needs(c.needs) : c?.how}</span>}
+      {c && (
+        <button type="button" className="ghost icon" data-how={c.key} aria-label={T.calc.howIs(label)} title={T.calc.how} aria-haspopup="dialog" aria-expanded={!!from} onMouseDown={(e) => e.preventDefault()} onClick={(e) => setFrom(from ? null : e.currentTarget)}>
+          <CalculatorIcon size={15} aria-hidden="true" />
+        </button>
+      )}
+      {from && c && <Why c={c} label={label} from={from} timeline={ed.timeline} id={ed.draft!.id} onClose={() => setFrom(null)} onEditType={onEditType} />}
+    </span>
+  );
+}
+
+/** What a right-click on a result is told about it. */
+export const RESULT = "result:";
+const ofResult = (f: FieldDef | undefined) => (f?.kind === "calculated" ? { "data-picture": RESULT + f.key, "data-name": f.label, "data-bare": true } : {});
+
+/** Opens a type's editor at one of its fields. */
+export type EditType = (typeId: string, name: string, field: string) => void;
+
+/** How a result came about, beside its button. */
+function Why({ c, label, from, timeline, id, onClose, onEditType }: { c: Calculated; label: string; from: HTMLElement; timeline: string; id: string; onClose: () => void; onEditType: EditType }) {
+  const [why, setWhy] = useState<Explained | null>(null);
+  const [error, setError] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current!.focus(), []);
+  useEffect(() => {
+    let live = true;
+    explainCalculation(timeline, id, c.key)
+      .then((why) => live && (setWhy(why), setError("")))
+      .catch((err) => live && (setWhy(null), setError(errorMessage(err))));
+    return () => {
+      live = false;
+    };
+  }, [c, timeline, id]);
+  useLayoutEffect(() => {
+    const at = from.getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h, style } = box.current!;
+    style.left = `${Math.max(8, Math.min(at.right - w, window.innerWidth - w - 8))}px`;
+    style.top = `${Math.max(8, at.bottom + 6 + h > window.innerHeight - 8 ? at.top - h - 6 : at.bottom + 6)}px`;
+  }, [why, error]);
+  const [start, end] = why?.inputs ?? [];
+  return createPortal(
+    <div
+      ref={box}
+      role="dialog"
+      aria-label={T.calc.howIs(label)}
+      aria-describedby="calc-why"
+      tabIndex={-1}
+      className="popup why"
+      onKeyDown={(e) => {
+        keepFocus(e);
+        if (e.key === "Escape") (from.focus(), onClose());
+      }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && document.hasFocus() && onClose()}
+    >
+      <div id="calc-why" aria-live="polite">
+        {error && <p className="error">{error}</p>}
+        {!!why?.reads.length && (
+          <p className="reads-as">
+            <Reads reads={why.reads} />
+          </p>
+        )}
+        {why?.span && start.shown && end.shown && c.shown ? (
+          <ul className="span">
+            <li>{start.shown}</li>
+            <li className="n">{c.shown}</li>
+            <li>{end.shown}</li>
+          </ul>
+        ) : (
+          !!why?.inputs.length && (
+            <dl className="inputs">
+              {why.inputs.map((i) => (
+                <div key={i.label}>
+                  <dt>{i.label}</dt>
+                  <dd>{i.shown || <span className="calc-missing">{T.calc.notFilledIn}</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        )}
+        {(why?.note || c.how) && <p>{why?.note || c.how}</p>}
+      </div>
+      {why && (
+        <button type="button" className="ghost" onClick={() => (onClose(), onEditType(why.type_id, why.type_name, why.field_id))}>
+          <Pencil size={14} aria-hidden="true" /> {T.calc.change(why.type_name)}
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
 /** Goes to a part of the page, with the focus. */
-const jumpTo = (id: string) => {
+export const jumpTo = (id: string) => {
   const part = document.getElementById(id);
   part?.scrollIntoView?.({ block: "start" });
   part?.focus({ preventScroll: true });
 };
 
-export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void }) {
+/** An entry's dates and fields, to read or to fill in. Without any to read, `none`. */
+export function EntryFields({ ed, onOpen, onEditType, none }: { ed: Editor; onOpen: (e: EntrySummary) => void; onEditType: EditType; none?: ReactNode }) {
   const e = ed.draft;
   if (!e) return null;
   const attrs = parse(e.attributes);
   const dates = parse(e.dates_meta) as Dates;
   const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
   const known = new Set(ed.fields.map((f) => f.key));
+  const results = new Map(e.calculated.map((c) => [c.key, c]));
+  // Read, a page shows what is there: a result, or why there can't be one.
+  const isThere = (f: FieldDef) => (f.kind === "calculated" ? !!(results.get(f.key)?.shown || results.get(f.key)?.how) : attrs[f.key] != null);
   const extra = Object.keys(attrs).filter((k) => !known.has(k));
+
+  return (
+    <>
+      {ed.editing ? (
+        <dl className="infobox editing">
+          <DateInput id="date-from" label={T.common.from} end="from" dates={dates} onChange={ed.setDates} ed={ed} />
+          <DateInput id="date-to" label={T.common.to} end="to" dates={dates} onChange={ed.setDates} ed={ed} />
+          {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
+          {ed.fields.map((f) => (
+            <div key={f.key} {...ofResult(f)}>
+              <dt>
+                {/* A date has two boxes, each with a label of its own. A calculated field has none. */}
+                {f.kind === "calculated" ? (
+                  f.label
+                ) : (
+                  <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
+                    {f.label}
+                    {f.required && <span aria-hidden="true"> *</span>}
+                  </label>
+                )}
+              </dt>
+              <dd>
+                {f.kind === "calculated" ? <CalculatedValue c={results.get(f.key)} label={f.label} ed={ed} onEditType={onEditType} /> : <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />}
+                {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        ((dates.from || dates.to || Object.keys(attrs).length > 0 || ed.fields.some(isThere)) && (
+          <dl className="infobox">
+            {dates.from?.entered && (
+              <div>
+                <dt>{T.common.from}</dt>
+                <dd>{dates.from.entered}</dd>
+              </div>
+            )}
+            {dates.to?.entered && (
+              <div>
+                <dt>{T.common.to}</dt>
+                <dd>{dates.to.entered}</dd>
+              </div>
+            )}
+            {[...ed.fields.filter(isThere).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
+              ([k, label, f]) => (
+                <div key={k} {...ofResult(f)}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {f?.kind === "calculated" ? <CalculatedValue c={results.get(k)} label={label} ed={ed} onEditType={onEditType} /> : <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />}
+                    {problem(k) && <span className="field-problem">{problem(k)}</span>}
+                  </dd>
+                </div>
+              ),
+            )}
+          </dl>
+        )) || none
+      )}
+    </>
+  );
+}
+
+/** The panel beside the page. In the facts view (`apart`) the fields stand in the middle, and the status is said here. */
+export function EntryDetails({ ed, kept, onOpen, onShared, apart, onJump, onEditType }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void; apart: boolean; onJump: (id: string) => void; onEditType: EditType }) {
+  const e = ed.draft;
+  if (!e) return null;
+  const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
   const shared = (save: Promise<void>, next: Partial<Entry>) =>
     save
       .then(() => {
@@ -722,54 +918,18 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
               </select>
             </dd>
           </div>
-          <DateInput id="date-from" label={T.common.from} end="from" dates={dates} onChange={ed.setDates} ed={ed} />
-          <DateInput id="date-to" label={T.common.to} end="to" dates={dates} onChange={ed.setDates} ed={ed} />
-          {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
-          {ed.fields.map((f) => (
-            <div key={f.key}>
-              <dt>
-                {/* A date has two boxes, each with a label of its own. */}
-                <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
-                  {f.label}
-                  {f.required && <span aria-hidden="true"> *</span>}
-                </label>
-              </dt>
-              <dd>
-                <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />
-                {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
-              </dd>
-            </div>
-          ))}
         </dl>
       ) : (
-        (dates.from || dates.to || Object.keys(attrs).length > 0) && (
+        apart && (
           <dl className="infobox">
-            {dates.from?.entered && (
-              <div>
-                <dt>{T.common.from}</dt>
-                <dd>{dates.from.entered}</dd>
-              </div>
-            )}
-            {dates.to?.entered && (
-              <div>
-                <dt>{T.common.to}</dt>
-                <dd>{dates.to.entered}</dd>
-              </div>
-            )}
-            {[...ed.fields.filter((f) => attrs[f.key] != null).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
-              ([k, label, f]) => (
-                <div key={k}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />
-                    {problem(k) && <span className="field-problem">{problem(k)}</span>}
-                  </dd>
-                </div>
-              ),
-            )}
+            <div>
+              <dt>{T.common.canonStatus}</dt>
+              <dd>{e.canon_label}</dd>
+            </div>
           </dl>
         )
       )}
+      {!apart && <EntryFields ed={ed} onOpen={onOpen} onEditType={onEditType} />}
       {(ed.editing || e.aliases.length > 0) && <h2 className="side-heading">{T.entry.aliases}</h2>}
       <Chips words={T.entry.alias} items={e.aliases} editing={ed.editing} onChange={(v) => shared(setAliases(e.id, v), { aliases: v })} />
       {(ed.editing || e.tags.length > 0) && <h2 className="side-heading">{T.common.tags}</h2>}
@@ -783,7 +943,7 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
               ([id, words, n]) =>
                 n > 0 && (
                   <li key={id}>
-                    <button type="button" className="tree-item leaf link" onClick={() => jumpTo(id)}>
+                    <button type="button" className="tree-item leaf link" onClick={() => onJump(id)}>
                       {words(n)}
                     </button>
                   </li>

@@ -20,7 +20,7 @@ const person = {
 const ilse = {
   id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "Queen", canon_status: "canon", canon_label: "Canon", archived: false, own_version: true, aliases: ["Owl"], tags: ["coast"],
   body_md: "## Youth\n\nBorn in [Saltmarch](swu://entity/salt).\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] one",
-  attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
+  calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
   attachments: [
     { sha256: "aa", name: "harbour.png", caption: "The harbour", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380 },
@@ -28,7 +28,7 @@ const ilse = {
     { sha256: "cc", name: "ledger.pdf", caption: "Tolls", picture: false, kind: "PDF", bytes: 3e6, width: 0, height: 0 },
   ],
 };
-const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [], attachments: [] };
+const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [], attachments: [], calculated: [] };
 const kinds = [{
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "", inverse_past: "", by_field: { field: "f-rank", words: {} } },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,
@@ -48,8 +48,11 @@ const ties = {
 let refused = false;
 /** A universe with a folder opens its sidebar by folder. */
 let withFolders = false;
+/** Added to the text, so that it has contents. */
+let chapters = "";
 beforeEach(() => {
   localStorage.clear();
+  chapters = "";
   refused = false;
   withFolders = false;
   invoke.mockReset();
@@ -62,7 +65,7 @@ beforeEach(() => {
       list_categories: [{ type_id: "person", key: "person", name: "People", count: 2 }],
       folders: { folders: withFolders ? [{ id: "crown", name: "Crown", parent_id: null, count: 1 }] : [], unfiled: 1 }, folder_entries: [salt],
       list_entries: [ilse, salt], list_archived: [{ ...salt, id: "old", name: "Oren" }],
-      get_entry: entry && { ...entry }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
+      get_entry: entry && { ...entry, body_md: entry.body_md && entry.body_md + chapters }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
       calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
         { file: "dd.png", name: "blurred.png", kind: "PNG", bytes: 2e6, last_used_in: "Saltmarch", used_until: "2026-12-09T10:00:00Z" },
         { file: "ee.bin", name: "draft.pdf", kind: "PDF", bytes: 5e6, last_used_in: null, used_until: null },
@@ -151,7 +154,8 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the shortcuts": async () => (await universe(), keys("P"), fireEvent.click(screen.getByRole("option", { name: "Keyboard shortcuts" })), await settle()),
   "a kind's page": async () => (await universe(), await use(button("Reign 4")), await use(button("Add a field"))),
   "a new kind's page": async () => (await universe(), await use(button("New kind of relationship"))),
-  "a kind's review": async () => (await universe(), await use(button("New kind of relationship")), await use(button("Review and apply"))),
+  "a new kind begun": async () => (await universe(), await use(button("New kind of relationship")), await use(button(/^Maud is the parent of/))),
+  "a kind's review": async () => (await universe(), await use(button("Reign 4")), fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Rule" } }), await use(button("Review and apply"))),
   "a relationship's menu": async () => (await openIlse(), fireEvent.contextMenu(screen.getByRole("region", { name: "Relationships" }).querySelector("li.rel")!)),
   "a relationship being edited": async () => {
     await openIlse();
@@ -161,9 +165,20 @@ const screens: Record<string, () => Promise<unknown>> = {
   "adding a relationship": async () => {
     await openIlse();
     await use(button("Edit"));
-    await use(button("Add a relationship"));
-    await use(screen.getByRole("group", { name: "How is it related?" }).querySelector("button")!);
+    screen.getByRole("combobox", { name: "How is it related?" }).focus();
+    await settle();
+    expect(screen.getByRole("option", { name: /^rules/ })).toBeTruthy();
+  },
+  "a new kind made while adding": async () => {
+    await openIlse();
+    await use(button("Edit"));
+    const how = screen.getByRole("combobox", { name: "How is it related?" });
+    how.focus();
+    fireEvent.change(how, { target: { value: "hates" } });
+    fireEvent.keyDown(how, { key: "Enter" });
     fireEvent.change(screen.getByRole("combobox", { name: "Who?" }), { target: { value: "sa" } });
+    await settle();
+    expect(screen.getByRole("textbox", { name: "How it reads the other way" })).toBeTruthy();
   },
   "the chart of ties": async () => {
     await openIlse();
@@ -176,6 +191,21 @@ const screens: Record<string, () => Promise<unknown>> = {
   "saving a view of a chart": async () => (await openIlse(), await use(button("Show as a chart")), await use(button("Saved views")), await use(screen.getByRole("menuitem", { name: "Save this view…" }))),
   "the menu on a chart of ties": async () => (await openIlse(), await use(button("Show as a chart")), fireEvent.contextMenu(document.querySelector(".ties-at")!)),
   "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
+  "an entry's facts": async () => (await openIlse(), await use(button("Facts"))),
+  "an entry's facts being filled in": async () => (await openIlse(), await use(button("Facts")), await use(button("Edit"))),
+  "the contents, opened": async () => {
+    chapters = "\n\n## Reign\n\n### Early years\n\nText.\n\n## Exile\n\nText.";
+    await openIlse();
+    await use(button("Contents"));
+    expect(screen.getByRole("navigation", { name: "Contents" })).toBeTruthy();
+  },
+  "the contents beside the text": async () => {
+    chapters = "\n\n## Reign\n\n### Early years\n\nText.\n\n## Exile\n\nText.";
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 1000 });
+    await openIlse();
+    Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
+    expect(document.querySelector(".contents.beside")).toBeTruthy();
+  },
   "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),
   "the folders": async () => (await openFolder()),
   "a folder's menu": async () => (await openFolder(), fireEvent.contextMenu(button("Crown 1"))),
@@ -203,6 +233,7 @@ const screens: Record<string, () => Promise<unknown>> = {
     await universe();
     fireEvent.click(screen.getByRole("button", { name: "New kind of relationship" }));
     await settle();
+    fireEvent.click(button(/^Start from nothing/));
     fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
     await use(button("Close universe"));
     expect(screen.getByRole("dialog")).toBeTruthy();

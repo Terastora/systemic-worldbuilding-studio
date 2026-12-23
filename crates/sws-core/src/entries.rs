@@ -7,8 +7,9 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::browse::{LIVE, SUMMARY_COLUMNS};
+use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, Entry, EntrySummary, FieldError, FieldKind, Universe, links};
+use crate::{CoreError, Entry, EntrySummary, FieldDef, FieldError, FieldKind, Universe, links};
 
 /// The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
 /// `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
@@ -47,6 +48,9 @@ pub struct SavedEntry {
     /// The names of files a restore had to leave out, because they were deleted since.
     #[serde(default)]
     pub files_gone: Vec<String>,
+    /// The labels of fields a restore had a value for, but which are worked out now.
+    #[serde(default)]
+    pub worked_out_now: Vec<String>,
 }
 
 /// Something that still points at an entry, so it can't be deleted.
@@ -275,7 +279,7 @@ impl Universe {
                     r.get(0)
                 })?;
         let ty = self.type_info(&type_id)?;
-        let attributes = patch
+        let mut attributes = patch
             .attributes
             .as_deref()
             .map(|a| json_object(a, "attributes"))
@@ -285,6 +289,23 @@ impl Universe {
             .as_deref()
             .map(|d| json_object(d, "dates"))
             .transpose()?;
+        let inherited = ty.inherited.iter().map(|i| &i.field);
+        let fields: Vec<&FieldDef> = inherited.chain(&ty.fields).collect();
+        if let Some(values) = &mut attributes {
+            // What is stored under one (from an import) stays, so that it isn't lost unseen.
+            let stored = tx.query_row(
+                "SELECT attributes FROM entity_version WHERE vid = ?1",
+                [vid],
+                |r| r.get::<_, String>(0),
+            )?;
+            let stored = object(&stored);
+            for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
+                match stored.get(&f.key) {
+                    Some(value) => _ = values.insert(f.key.clone(), value.clone()),
+                    None => _ = values.remove(&f.key),
+                }
+            }
+        }
         let mut problems = Vec::new();
         // What this timeline showed, link names included, is what its own version starts from.
         let inherited_body = if shown_in == timeline {
@@ -397,11 +418,8 @@ impl Universe {
             "DELETE FROM reference WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind = 'field'",
             [vid.to_string()],
         )?;
-        let links = ty
-            .inherited
+        let links = fields
             .iter()
-            .map(|i| &i.field)
-            .chain(ty.fields.iter())
             .filter(|f| matches!(f.kind, FieldKind::Reference | FieldKind::ReferenceList));
         for f in links {
             let targets: Vec<&str> = match stored.get(&f.key) {
@@ -447,6 +465,7 @@ impl Universe {
             problems,
             relationships_changed: false,
             files_gone: vec![],
+            worked_out_now: vec![],
         })
     }
 

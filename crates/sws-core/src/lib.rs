@@ -3,14 +3,13 @@
 mod archive;
 mod attachments;
 mod browse;
+mod calculated;
 mod copier;
 mod copies;
 mod entries;
 mod error;
 mod events;
 mod export;
-// Nothing calls it before calculated fields (#23, part 2); then this line warns and goes.
-#[cfg_attr(not(test), expect(dead_code))]
 mod expression;
 mod folders;
 mod history;
@@ -32,21 +31,23 @@ pub use attachments::{
     Upload, read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
+pub use calculated::{Calculated, Calculation, Checked, Chosen, Example, Explained, Input, Offer};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
+pub use copies::{CopyReport, SkippedFile, copy_entries};
 /// For tests/copies.rs, which stops a run at every step.
 #[doc(hidden)]
-pub use copies::copy_entries_watched;
-pub use copies::{CopyReport, SkippedFile, copy_entries};
+pub use copies::{copy_entries_watched, copy_entries_within};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};
 pub use export::{ExportInfo, export, import};
+pub use expression::{Mistake, Phrase};
 pub use folders::{
     EntryMove, FiledEntry, FiledMatches, Filing, Folder, FolderChange, FolderPlace, Folders,
 };
 pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
-pub use pictures::Picture;
+pub use pictures::{Framed, Framing, Picture};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use relationships::graph::{Graph, GraphEdge, GraphNode, GraphQuery};
 pub use relationships::presets::GraphPreset;

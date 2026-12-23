@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 7, created_at: "2026-12-21T00:00:00Z", archived: false };
 const names: Record<string, string> = { crown: "The Crown", aldric: "Aldric", maud: "Maud", vail: "House Vail" };
-const page = (id: string) => ({ id, type_id: "house", type_name: "House", name: names[id], summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [] });
+const page = (id: string) => ({ id, type_id: "house", type_name: "House", name: names[id], summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], calculated: [] });
 const kind = (id: string, name: string, directed = true) => ({ id, key: id, name, forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null }, directed, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: null, max_targets: null, fields: [], used: 1 });
 const node = (id: string, step: number, via: string | null, more: Partial<GraphNode> = {}): GraphNode => ({ id, name: names[id], type_id: "house", type_name: "House", step, via, archived: false, canon_status: "canon", from: "", to: "", more: 0, ...more });
 const edge = (id: string, of: string, source: string, target: string, phrase: string, inverse_phrase: string, more: Partial<GraphEdge> = {}): GraphEdge => ({ id, kind: of, source, target, phrase, inverse_phrase, from: "", to: "", canon_status: "canon", fact: true, unsure: false, claimed_by: null, ...more });
@@ -194,7 +194,7 @@ test("an_entrys_menu_on_the_chart_lists_everything", async () => {
     "Make Aldric the centre", "Open Aldric", "Edit Aldric", "History of Aldric", "Add a relationship…", "Archive Aldric",
     "Show only ties of “Reign”", "Hide ties of “Reign”", "Edit the kind “Reign”",
     "Fit the whole chart", "Zoom in", "Zoom out", "Show as a list", "One step more", "One step less", "Hide ties that aren't settled", "Show archived entries", "Save this view…",
-    "Back", "All commands", "Choose a picture…",
+    "Back", "All commands", "Choose a picture…", "Choose a background for this entry…",
   ]);
   await choose(/^Show only ties/);
   expect(asked().at(-1)!.query).toMatchObject({ kinds: ["reign"] });
@@ -208,7 +208,7 @@ test("the_menu_can_go_on_to_an_entrys_page", async () => {
   expect(items()).toEqual(expect.arrayContaining(["Open The Crown", "Add a relationship…", "Show as a list"]));
   await choose("Add a relationship…");
   expect(current()).toBe("The Crown");
-  expect(screen.getByRole("group", { name: "How is it related?" })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "How is it related?" })).toBeTruthy();
 });
 
 test("pointing_chooses_an_entry_or_a_line_and_dragging_does_not", async () => {
@@ -528,7 +528,7 @@ const tabNamed = (name: string) => within(openPages()).getByRole("button", { nam
 test("the_charts_tab_closes_like_any_other_and_offers_what_its_entry_can_do", async () => {
   await openTies();
   fireEvent.contextMenu(tabNamed("Ties of The Crown"));
-  expect(items()).toEqual(["CloseCtrl+W", "Close others", "Close those to the right", "Close all", "Open The Crown", "Edit The Crown", "History of The Crown", "Add a relationship…", "Archive The Crown", "Choose a picture…"]);
+  expect(items()).toEqual(["CloseCtrl+W", "Close others", "Close those to the right", "Close all", "Open The Crown", "Edit The Crown", "History of The Crown", "Add a relationship…", "Archive The Crown", "Choose a picture…", "Choose a background for this entry…"]);
   await choose(/^History of/);
   expect(current()).toBe("The Crown");
   expect(screen.getByRole("dialog", { name: /History/ })).toBeTruthy();

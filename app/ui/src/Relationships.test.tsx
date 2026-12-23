@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
-const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [] };
+const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [] };
 const reign: RelationshipType = {
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "ruled", inverse_past: "ruled by", by_field: null },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: 1, max_targets: null,
@@ -68,7 +68,7 @@ test("lines_are_grouped_by_phrase_with_everything_they_carry", async () => {
   expect(row("Osric").textContent).not.toContain("Canon");
   expect(row("Edda").textContent).toContain("This lasts longer than Edda");
   expect(row("Edda").textContent).toContain("Seat: Orrenkeep");
-  for (const words of ["Disputed", "Claimed by House Vail", "Contested.", "Source: Chronicle, leaf 12", "in name only", "Strength: 3"]) expect(row("Robin Vail").textContent).toContain(words);
+  for (const words of ["Disputed", "Claimed by House Vail", "Contested.", "Source: Chronicle, leaf 12", "in name only", "Steady"]) expect(row("Robin Vail").textContent).toContain(words);
   expect(row("(no name)").className).toContain("archived");
   expect(row("(no name)").textContent).toContain("in the archive");
   expect(within(section()).getByText(/Old Keep/).closest("li")!.textContent).toContain("not in this timeline");
@@ -246,7 +246,7 @@ test("right_click_on_a_line_offers_the_other_entry_and_the_kind", async () => {
   await open();
   fireEvent.contextMenu(row("Osric"));
   const items = screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
-  expect(items).toEqual(["Open Osric", "Edit Osric", "Ties of Osric", "Archive Osric", "Edit this relationship…", "Add another “ruled by”…", "Add a relationship…", "Remove this relationship", "Edit the kind “Reign”", "Choose a picture…"]);
+  expect(items).toEqual(["Open Osric", "Edit Osric", "Ties of Osric", "Archive Osric", "Edit this relationship…", "Add another “ruled by”…", "Add a relationship…", "Remove this relationship", "Edit the kind “Reign”", "Choose a picture…", "Choose a background for this entry…"]);
   expect(screen.getByRole("menu").querySelector("small")!.textContent).toBe("ruled by Osric");
   fireEvent.click(screen.getByRole("menuitem", { name: /Edit the kind/ }));
   await settle();
@@ -257,7 +257,7 @@ test("the_sidebar_lists_kinds_with_counts_and_their_menu", async () => {
   await open();
   const kind = within(sidebar()).getByRole("button", { name: "Reign 5" });
   fireEvent.contextMenu(kind);
-  expect(screen.getAllByRole("menuitem").map((i) => i.textContent!.trim()).slice(0, 3)).toEqual(["Open", "New kind of relationship", "Delete kind"]);
+  expect(screen.getAllByRole("menuitem").map((i) => i.textContent!.trim()).slice(0, 3)).toEqual(["Open", "Make a similar kind", "New kind of relationship"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete kind" }));
   await settle();
   expect(invoke).toHaveBeenCalledWith("delete_relationship_type", { id: "reign" });
@@ -265,5 +265,25 @@ test("the_sidebar_lists_kinds_with_counts_and_their_menu", async () => {
   expect(within(openPages()).getByRole("button", { name: "Orrenmark", current: "page" })).toBeTruthy();
   fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
   await settle();
-  expect(screen.getByLabelText<HTMLInputElement>("Name of this kind").value).toBe("");
+  expect(screen.getByRole("heading", { name: "New kind of relationship", level: 1 })).toBeTruthy();
+});
+
+test("a_similar_kind_starts_from_a_kind_and_does_not_replace_one_begun", async () => {
+  await open();
+  const similar = async () => {
+    fireEvent.contextMenu(within(sidebar()).getByRole("button", { name: "Reign 5" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Make a similar kind" }));
+    await settle();
+  };
+  // Also when the new kind's page is already open on its ready-made ones.
+  fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
+  await settle();
+  await similar();
+  const name = () => screen.getByLabelText<HTMLInputElement>("Name of this kind");
+  expect(name().value).toBe("Reign (similar)");
+  expect(screen.getByRole("button", { name: "Make this kind" })).toBeTruthy();
+  fireEvent.change(name(), { target: { value: "Regency" } });
+  await similar();
+  expect(name().value).toBe("Regency");
+  expect(screen.getByText(/There is a new kind that isn't saved yet/)).toBeTruthy();
 });

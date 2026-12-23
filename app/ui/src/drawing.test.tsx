@@ -1,7 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { assetData } from "./api";
-import { decoded, place, watchPixels } from "./drawing";
+import { decoded, drawnAt, place, watchPixels } from "./drawing";
 import { loadPictures } from "./pictures";
 import Print from "./Print";
 import Terrain from "./Terrain";
@@ -335,4 +335,11 @@ test("the_same_picture_waiting_twice_at_one_size_is_decoded_once", async () => {
   act(() => watching.forEach((w) => w.see(true)));
   await settle();
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("an_enlarged_picture_is_cut_between_its_pixels_so_that_it_stands_where_it_was_placed", async () => {
+  await drawnAt({ width: 10, height: 10, close } as unknown as ImageBitmap, [-150, 0, 1000, 1000], 400, 300);
+  expect(at).toEqual([1.5, 0, 4, 3, 0, 0, 400, 300]);
+  await drawnAt({ width: 1, height: 1, close } as unknown as ImageBitmap, [-600, -600, 1000, 1000], 400, 300);
+  expect(at).toEqual([0.6, 0.6, 0.4, 0.3, 0, 0, 400, 300]);
 });

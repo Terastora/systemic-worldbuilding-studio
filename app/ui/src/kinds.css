@@ -1,0 +1,446 @@
+/* Adding relationships, their details, and the page of a kind (docs/superpowers/specs/2026-12-23-easier-relationships-design.md). */
+
+/* The line for a new relationship: quiet until it is used. */
+.sentence.adding {
+  margin-top: 1.4rem;
+  transition: background 0.15s;
+}
+.sentence.adding:not(.begun, :focus-within) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.sentence .line input.who {
+  color: var(--link);
+}
+.sentence .line input[role="combobox"].rel-add {
+  min-width: min(9rem, 100%);
+}
+.sentence .line input:focus {
+  outline: none;
+  box-shadow: 0 1px var(--accent);
+}
+.sentence .line input::placeholder {
+  font-weight: 400;
+}
+.finder.matches {
+  width: auto;
+  max-width: 34rem;
+  margin-top: 0.7rem;
+}
+.finder [role="listbox"] {
+  max-height: 19rem;
+  overflow-y: auto;
+}
+.finder [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 9px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.finder [role="option"]:hover {
+  background: var(--hover);
+}
+.finder [role="option"][aria-selected="true"] {
+  background: var(--accent);
+}
+.finder [role="option"][aria-selected="true"] * {
+  color: var(--accent-fg);
+}
+.finder [role="option"] .entry-name {
+  font: 600 17px/1.35 var(--display);
+  font-stretch: 75%;
+}
+.finder [role="option"] small {
+  margin-left: auto;
+  text-align: right;
+  max-width: 45%;
+}
+.finder .make > svg {
+  flex: none;
+  color: var(--link);
+}
+.finder .seal {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+.finder .head {
+  padding: 0.7rem 0.7rem 0.2rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.other-way {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+.other-way .same {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.4rem;
+  font: 14.5px var(--display);
+}
+.other-way .same input,
+.kind-sentence .rule input {
+  accent-color: var(--accent);
+}
+/* A greyed suggestion, with the key that takes it. */
+.suggested {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.suggested > button {
+  flex: none;
+  padding: 0.05rem 0.5rem;
+  border-radius: 6px;
+  font: 12.5px/1.5 var(--display);
+  color: var(--link);
+  background: transparent;
+}
+.added {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  color: var(--back);
+}
+.added:not(:empty) {
+  margin-top: 0.7rem;
+}
+.added button {
+  padding: 0.2rem 0.7rem;
+  font-size: 14px;
+  color: var(--link);
+}
+
+/* The details of a relationship. */
+/* It keeps its room, or what is pressed next would move away from under the pointer. */
+.sentence .line:not(:has(input:focus)) + .date-hint {
+  visibility: hidden;
+}
+.sentence .more .ask {
+  display: block;
+}
+.sentence .more .strength,
+.sentence .more .stand {
+  min-width: 0;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0;
+}
+.steps button {
+  gap: 0.5rem;
+  padding: 0.3rem 0.8rem;
+  font-size: 15px;
+  background: transparent;
+  border-color: var(--border-strong);
+}
+.steps button:hover {
+  background: var(--hover);
+}
+.steps button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.strength-marks {
+  display: inline-flex;
+  gap: 2px;
+}
+.strength-marks i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.strength-marks i.on {
+  background: currentColor;
+}
+.rel-strength {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.rel-strength .strength-marks {
+  color: var(--link);
+}
+.used {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+}
+.used button {
+  padding: 0.05rem 0.6rem;
+  font-size: 13px;
+  background: transparent;
+  border-color: var(--border-strong);
+}
+.used button:hover {
+  background: var(--hover);
+}
+.later {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.later label {
+  flex: 1 1 100%;
+}
+.later .ask-for {
+  color: var(--link);
+}
+.later .ask-for:first-child {
+  margin-left: -0.6rem;
+}
+
+/* The page of a kind. */
+.kind-sentence,
+.kind-more > * {
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.kind-sentence {
+  padding: 1.3rem 1.5rem 1rem;
+}
+.kind-sentence .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.8rem;
+  padding: 0.45rem 0;
+  font: 600 25px/1.4 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+}
+.kind-sentence .who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kind-sentence .seal {
+  flex: none;
+  width: 38px;
+  height: 38px;
+}
+.kind-sentence .line input {
+  field-sizing: content;
+  min-width: min(9rem, 100%);
+  max-width: 100%;
+  padding: 0 0.1rem;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  font-stretch: inherit;
+  color: var(--link);
+}
+.kind-sentence .line input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 1px var(--accent);
+}
+.kind-sentence .line input::placeholder {
+  font-weight: 400;
+}
+.kind-sentence .rule {
+  margin-top: 0.3rem;
+}
+.kind-editor > h2 {
+  margin: 1.8rem 0 0.7rem;
+  font-size: 18px;
+}
+/* Two lands and the way between them. */
+.link-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 1rem;
+  margin-bottom: 1.6rem;
+}
+.link-map.one {
+  grid-template-columns: minmax(0, 32rem);
+}
+.link-map .pole {
+  min-height: 9.5rem;
+  overflow-wrap: anywhere;
+}
+.kind-more {
+  display: grid;
+  gap: 0.7rem;
+}
+.kind-more summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.7rem;
+  padding: 0.75rem 1.2rem;
+  border-radius: 16px;
+  list-style: none;
+  cursor: pointer;
+}
+.kind-more summary:hover {
+  background: var(--hover);
+}
+.kind-more summary svg {
+  align-self: center;
+  color: var(--muted);
+}
+.kind-more details[open] > summary svg {
+  rotate: 90deg;
+}
+.kind-more h2 {
+  font-size: 18px;
+}
+.kind-more summary span {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.kind-more summary .set {
+  color: var(--link);
+}
+.kind-more details > div,
+.kind-more > section {
+  padding: 0.2rem 1.4rem 1.2rem 2.9rem;
+}
+.kind-more > section {
+  padding: 1rem 1.4rem;
+}
+.kind-more .past {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1rem;
+  padding: 0.3rem 0;
+}
+.kind-more .past > span:first-child {
+  flex: 0 1 13rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kind-more .past .suggested {
+  flex: 0 1 22rem;
+}
+.kind-more .past input {
+  flex: 1;
+  min-width: 0;
+}
+.kind-more .wording {
+  max-width: 44rem;
+}
+.kind-more .form {
+  margin-top: 0.8rem;
+  max-width: 34rem;
+}
+.kind-more .pick {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  margin-top: 0.6rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.kind-more .pick select {
+  max-width: 100%;
+}
+.kind-more .hint {
+  margin: 0.6rem 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Kinds that are ready, to begin with. */
+.ready h1 {
+  font: 600 clamp(32px, 5vw, 48px)/1.1 var(--display);
+  font-stretch: 75%;
+}
+.ready > p {
+  margin: 0.4rem 0 1.3rem;
+}
+.ready h2 {
+  margin: 1.7rem 0 0.6rem;
+  font-size: 18px;
+}
+.ready ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(15.5rem, 100%), 1fr));
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ready li {
+  display: grid;
+}
+.ready-card {
+  display: grid;
+  align-content: center;
+  justify-content: start;
+  gap: 0.15rem;
+  padding: 0.75rem 1.1rem;
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  font: 17px/1.35 var(--display);
+  text-align: left;
+}
+.ready-card:hover {
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow);
+}
+.ready-card b {
+  color: var(--link);
+  font-weight: 600;
+}
+.ready-card small {
+  font-size: 13.5px;
+}
+.ready-card small svg {
+  vertical-align: -1px;
+}
+.ready-card.own {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 0.8rem;
+}
+.ready-card.own small {
+  margin-left: 0.4rem;
+}
+
+/* An entry dragged from the folders can be let go here. */
+.dragging .rels:hover {
+  outline: 2px dashed var(--link);
+  outline-offset: 0.6rem;
+  border-radius: 8px;
+}
+@container kind (max-width: 459px) {
+  .kind-sentence {
+    padding: 1rem;
+  }
+  .kind-sentence .line {
+    font-size: 21px;
+  }
+  .kind-more details > div {
+    padding-left: 1.2rem;
+  }
+}

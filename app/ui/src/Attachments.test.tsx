@@ -24,7 +24,7 @@ document.elementFromPoint = () => null;
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 8, created_at: "2026-12-21T00:00:00Z", archived: false };
 const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, ...more });
 const entry = (id: string, name: string, attachments: Attachment[] = []) => ({
-  id, type_id: "place", type_name: "Places", name, summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
+  id, type_id: "place", type_name: "Places", name, summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
   linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
 });
 const HARBOUR = () => [file("h", "harbour.png", { caption: "The harbour" }), file("p", "ledger.pdf", { picture: false, kind: "PDF", caption: "Tolls" }), file("m", "arms.png")];
@@ -160,15 +160,15 @@ test("the_large_view_goes_on_with_the_arrow_keys_and_gives_the_focus_back", asyn
 
 test("the_menus_list_everything_that_can_be_done", async () => {
   await start();
-  const picture = ["View large", "Save a copy", "Edit caption", "Place in the text", "Use as page picture", "Move earlier", "Move later", "Remove from this entry"];
+  const picture = ["View large", "Save a copy", "Edit caption", "Place in the text", "Use as the entry's picture", "Use as background", "Move earlier", "Move later", "Remove from this entry"];
   expect(menu(button("View large: The harbour"))).toEqual(picture);
   expect(screen.getByRole("menuitem", { name: /Move earlier/ }).getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|in the text|page picture/.test(x)));
+  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|in the text|entry's picture|background/.test(x)));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   menu(button("View large: arms.png"));
-  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Use as page picture" })));
-  expect(calls("use_as_picture")).toEqual([{ id: "carrow", sha256: "m" }]);
+  await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Use as the entry's picture" })));
+  expect(calls("use_as_picture")).toEqual([{ owner: "entry:carrow", sha256: "m" }]);
   // Over the large view, inside it.
   await press("View large: arms.png");
   expect(menu(screen.getByRole("dialog"))).toEqual(picture.slice(1));
@@ -419,6 +419,7 @@ test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_window_open_the_f
 /** Begins a kind of relationship that is not applied. */
 const newKind = async () => {
   await press("New kind of relationship");
+  await press(/^Start from nothing/);
   fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
 };
 const discard = async () => {

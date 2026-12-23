@@ -609,3 +609,30 @@ Not run: the same on Linux by hand; light; a screen reader.
 | 3 | The same for two more; two steps, then four | Pass: pictures get smaller with the chart, the type's mark stays at their edge |
 | 4 | Right-click an entry | Pass: all actions, with "Change picture…" and "Go back to the mark" at the end |
 | 5 | "Go back to the mark" | Pass: the square is back |
+
+## 2026-12-23 — Contents and facts, Windows 11, release build of the branch, dark, 1400×900 and 480×800
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open an article with eight headings, one of them quoted | Pass: the list stands beside the text, without the quoted one; the way up is over the name |
+| 2 | Click "The weir dispute", then "Relationships" | Pass: each is at the top of the page and marked |
+| 3 | Edit, click "Death and legacy", type | Pass: the letters are at that heading, the list follows, "Saved" |
+| 4 | Facts while editing, back to Article | Pass: the fields are in the middle; the typed text is there |
+| 5 | 480 pixels wide, **Contents**, "Reign" | Pass: the list opens under its button and closes after the jump |
+| 6 | An article of 97,000 words and 300 headings, scrolled through 60,000 pixels | Pass: median 7 ms a frame, longest 15 ms; only the chapter being read is open |
+
+## 2026-12-23: easier relationships (issue #21), Windows 11 Pro 10.0.26300
+
+A release build of `c9a9aad` with its own identifier and a scratch universe, dark mode, driven with real key presses through the web view's debugging port.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Edit an entry, type a wording that doesn't exist ("owes a favour to"), Enter, a name, Enter | Pass: only the other way round is asked, with "is owed a favour by" as a suggestion |
+| 2 | Tab, Enter | Pass: kind and relationship are saved, "Added: Edda owes a favour to Robin Vail"; the line is ready for the next |
+| 3 | Start with who instead of how | Pass: then the phrases that fit are offered, the last used first |
+| 4 | Choose a name and press Done at once | Pass: the relationship is there afterwards |
+| 5 | Tab through "Once it has ended" of an existing kind | Pass: both past forms stay empty |
+| 6 | Strength "Strong" | Pass: shown beside the relationship |
+| 7 | New kind of relationship; a kind's page; the line in a window 480 px wide | Pass (looked at) |
+
+Not run by hand: dragging an entry from the folders onto the relationships (tried only in a separate browser with made-up data), changing a kind that is in use, the light theme, Linux, a screen reader.

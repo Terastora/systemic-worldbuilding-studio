@@ -9,8 +9,10 @@ import type { Category } from "./bindings/Category";
 import type { CoreErrorDto } from "./bindings/CoreErrorDto";
 import type { CanonStatus } from "./bindings/CanonStatus";
 import type { ChangeOp } from "./bindings/ChangeOp";
+import type { Checked } from "./bindings/Checked";
 import type { DeleteOutcome } from "./bindings/DeleteOutcome";
 import type { EntryPatch } from "./bindings/EntryPatch";
+import type { Explained } from "./bindings/Explained";
 import type { ExportInfo } from "./bindings/ExportInfo";
 import type { FieldError } from "./bindings/FieldError";
 import type { SavedEntry } from "./bindings/SavedEntry";
@@ -25,6 +27,7 @@ import type { FiledMatches } from "./bindings/FiledMatches";
 import type { Filing } from "./bindings/Filing";
 import type { Folder } from "./bindings/Folder";
 import type { Folders } from "./bindings/Folders";
+import type { Framing } from "./bindings/Framing";
 import type { Graph } from "./bindings/Graph";
 import type { GraphEdge } from "./bindings/GraphEdge";
 import type { GraphNode } from "./bindings/GraphNode";
@@ -51,7 +54,7 @@ import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
-export type { Attachment, AttachmentEdit, PastAttachment, UnusedFile };
+export type { Attachment, AttachmentEdit, Framing, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphPreset, GraphQuery };
 
@@ -133,6 +136,13 @@ export const setTypeParent = (id: string, parent: string | null) => write<void>(
 export const deleteType = (id: string) => write<void>("delete_type", { id });
 export const previewTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   invoke<ChangeOp[]>("preview_type_change", { id, fields, baseVersion });
+/** Tries the calculation of one of `fields`, which may all be unsaved. */
+export const checkCalculation = (timeline: string, typeId: string, fields: FieldDef[], fieldId: string) =>
+  invoke<Checked>("check_calculation", { timeline, typeId, fields, fieldId });
+/** `fields`, which may all be unsaved, with another key for one of them, also in their calculations. */
+export const withNewKey = (typeId: string, fields: FieldDef[], fieldId: string, key: string) => invoke<FieldDef[]>("with_new_key", { typeId, fields, fieldId, key });
+export const explainCalculation = (timeline: string, id: string, key: string) =>
+  invoke<Explained>("explain_calculation", { timeline, id, key });
 export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   write<TypeInfo>("apply_type_change", { id, fields, baseVersion });
 
@@ -186,7 +196,11 @@ export const saveGraphPreset = (preset: GraphPreset) => write<GraphPreset>("save
 export const deleteGraphPreset = (id: string) => write<void>("delete_graph_preset", { id });
 
 // Pictures (#24), by owner; see pictures.tsx.
-export const listPictures = () => invoke<Record<string, string>>("list_pictures");
+export const listPictures = () => invoke<Record<string, string | null>>("list_pictures");
+/** How the author placed them; one that isn't here stands as the app draws it. */
+export const listFramings = () => invoke<Record<string, Framing>>("list_framings");
+/** `sha256`: the picture the author saw; another chosen meanwhile is left alone. */
+export const setFraming = (owner: string, sha256: string, framing: Framing) => write<void>("set_framing", { owner, sha256, framing });
 export const pictureData = (owner: string) => invoke<ArrayBuffer>("picture_data", { owner });
 export const clearPicture = (owner: string) => write<void>("clear_picture", { owner });
 export const unusedFiles = () => invoke<UnusedFiles>("unused_files");
@@ -210,7 +224,8 @@ export const setAttachments = (id: string, known: string[], list: AttachmentEdit
 export const assetData = (sha256: string) => invoke<ArrayBuffer>("asset_data", { sha256 });
 /** Into the Downloads folder; answers with where the copy is. */
 export const saveCopy = (id: string, sha256: string) => invoke<string>("save_copy", { id, sha256 });
-export const useAsPicture = (id: string, sha256: string) => write<void>("use_as_picture", { id, sha256 });
+/** Shows a stored picture for an owner, as `setPicture` does a new one; `null`, for a background: the drawn map, whatever else has a picture. */
+export const useAsPicture = (owner: string, sha256: string | null) => write<void>("use_as_picture", { owner, sha256 });
 /** `files`: their `file` from `unusedFiles`. For good. */
 export const deleteUnusedFiles = (files: string[]) => write<void>("delete_unused_files", { files });
 

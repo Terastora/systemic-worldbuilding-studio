@@ -19,6 +19,7 @@ An entry's pictures can stand anywhere in its article, moved by dragging, with t
   kept-as-written blocks stand beside it if 20rem are left, else below it.
 - The article holds its pictures: nothing sticks out into Pictures or Relationships.
 - In a column under 480px every picture is full width. That is only shown so, not stored.
+- A picture in the text always shows whole: what **Adjust** sets for cards, rounds and headers doesn't change it.
 - The frame has the picture's shape; one too small for it is enlarged by half at most and stands on the drawn map, as in the gallery.
 
 ## Caption

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Category } from "./bindings/Category";
 import type { Entry } from "./bindings/Entry";
@@ -42,6 +42,7 @@ const ilse: Entry = {
   aliases: [],
   tags: [],
   attachments: [],
+  calculated: [],
 };
 const salt: Entry = { ...ilse, id: "salt", type_id: "place", type_name: "Places", name: "Saltmarch", summary: "A drowned kingdom", body_md: "", attributes: "{}", dates_meta: "{}", linked_from: [] };
 
@@ -49,8 +50,8 @@ let categories: Category[] = [];
 let entries: Record<string, EntrySummary[]> = {};
 beforeEach(() => {
   categories = [
-    { type_id: "person", key: "person", name: "Characters", count: 2 },
-    { type_id: "place", key: "place", name: "Places", count: 1 },
+    { type_id: "person", key: "person", name: "Characters", count: 2, parent_type_id: null },
+    { type_id: "place", key: "place", name: "Places", count: 1, parent_type_id: null },
   ];
   entries = {
     person: [
@@ -98,7 +99,7 @@ test("opening_an_entry_shows_its_article_and_infobox", async () => {
   await openEntry("Characters", "Ilse Varn");
   const article = await screen.findByRole("article");
   expect(within(article).getByRole("heading", { level: 1 }).textContent).toBe("Ilse Varn");
-  expect(within(article).getByText(/Characters/)).toBeTruthy();
+  expect(within(article).getByText(/^Characters ·/)).toBeTruthy();
   expect(within(article).getByText("Canon")).toBeTruthy();
   expect(within(article).getByText("Rose to power after the Drowned Year.")).toBeTruthy();
   const details = screen.getByRole("complementary", { name: "Details" });
@@ -300,7 +301,7 @@ test("new_type_creates_it_reloads_the_sidebar_and_opens_its_editor", async () =>
   const base = invoke.getMockImplementation()!;
   invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
     if (cmd === "create_type") {
-      categories = [...categories, { type_id: "faction", key: "factions", name: "Factions", count: 0 }];
+      categories = [...categories, { type_id: "faction", key: "factions", name: "Factions", count: 0, parent_type_id: null }];
       return Promise.resolve(typeInfo("faction", "Factions"));
     }
     if (cmd === "get_type") return Promise.resolve(typeInfo(args.id, "Factions"));
@@ -355,15 +356,15 @@ const choose = (name: string) => act(async () => void fireEvent.click(screen.get
 test("right_click_menus_offer_what_fits_each_place", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
   fireEvent.contextMenu(await screen.findByRole("button", { name: "2 Characters" }));
-  expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["Open", "New entry", "Edit type", "Choose a picture…", "Choose a background for all entries of Characters…", "Show the drawn map instead for all entries of Characters"]);
   await choose("Open");
   const card = await within(await screen.findByRole("article")).findByRole("button", { name: /Ilse Varn/ });
   fireEvent.contextMenu(card);
-  expect(menuNames()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Choose a picture…", "Choose a background for this entry…"]);
   await choose("Archive (can be restored)");
   expect(invoke).toHaveBeenCalledWith("archive_entry", { id: "ilse" });
   fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: "Characters" }));
-  expect(menuNames()).toEqual(["New entryCtrl+Shift+N", "Edit type", "BackAlt+Left", "All commandsCtrl+Shift+P", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…"]);
+  expect(menuNames()).toEqual(["New entryCtrl+Shift+N", "Edit type", "BackAlt+Left", "All commandsCtrl+Shift+P", "SearchCtrl+Shift+F", "New type", "Light mode", "Close universe", "Choose a picture…", "Choose a background for all entries of Characters…", "Show the drawn map instead for all entries of Characters"]);
 });
 
 test("edit_from_a_sidebar_line_opens_that_entry_for_editing", async () => {
@@ -457,7 +458,7 @@ test("undo_outside_text_boxes_restores_the_save_before_and_says_what", async () 
   fireEvent.keyDown(filter, { key: "z", ctrlKey: true });
   fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
   await screen.findByText("Undone: Summary");
-  expect(document.querySelector(".lede")!.textContent).toBe("As before");
+  await waitFor(() => expect(document.querySelector(".lede")!.textContent).toBe("As before"));
   expect(invoke.mock.calls.filter((c) => c[0] === "restore_revision")).toEqual([["restore_revision", { timeline: "canon", id: "ilse", seq: 1, archiving: true }]]);
 });
 

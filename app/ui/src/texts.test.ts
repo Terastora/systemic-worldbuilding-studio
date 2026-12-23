@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { parseAst } from "vite";
 import { T } from "./texts";
 
-const sources = import.meta.glob<string>(["./*.{ts,tsx}", "!./*.test.*", "!./*.d.ts", "!./testing.ts", "!./texts.ts"], { query: "?raw", import: "default", eager: true });
+/** Words live in texts.ts; those of the ready-made kinds stand beside their rules, and the guesses about wordings are grammar. */
+const sources = import.meta.glob<string>(["./*.{ts,tsx}", "!./*.test.*", "!./*.d.ts", "!./testing.ts", "!./texts.ts", "!./readyKinds.ts", "!./kindWords.ts"], { query: "?raw", import: "default", eager: true });
 const files = Object.keys(sources);
 const source = (f: string) => sources[f];
 

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use sws_core::{EntryPatch, SearchQuery, Universe, export, import, validate};
 
 const WORLDS: [&str; 7] = [
@@ -432,4 +432,70 @@ fn no_world_is_part_of_the_app() {
     let new = Universe::create(&tmp.path().join("new"), "New").unwrap();
     assert!(new.categories("canon").unwrap().is_empty());
     assert_eq!(new.timelines().unwrap().len(), 1);
+}
+
+/// Every type with a name, dates and a count of each of its lists, in every timeline of every world.
+#[test]
+fn calculations_work_in_every_world() {
+    for world in WORLDS {
+        let (tmp, mut u) = load(world);
+        let types = u.categories("canon").unwrap();
+        for ty in &types {
+            let info = u.type_info(&ty.type_id).unwrap();
+            let inherited = info.inherited.iter().map(|i| &i.field);
+            let all: Vec<_> = inherited.chain(&info.fields).collect();
+            let mut texts = vec![
+                ("size".to_string(), r#"entry._name + ".""#.to_string()),
+                ("lasted".into(), "years(entry._from, entry._to)".into()),
+            ];
+            for f in &all {
+                let text = match serde_json::to_value(f.kind).unwrap().as_str().unwrap() {
+                    "reference_list" => format!("count(entry.{})", f.key),
+                    "reference" => format!("entry.{}._name", f.key),
+                    "date" => format!("entry.{}.from", f.key),
+                    _ => format!("entry.{}", f.key),
+                };
+                texts.push((format!("of_{}", f.key), text));
+            }
+            let mut fields = info.fields.clone();
+            fields.extend(texts.into_iter().map(|(key, text)| {
+                // Of its own, because the types of a family have some of the same fields.
+                let key = format!("{key}_{}", info.key);
+                let f = json!({"id": key, "key": key, "label": key, "kind": "calculated",
+                               "calculation": {"expression": text}});
+                serde_json::from_value(f).unwrap()
+            }));
+            u.apply_type_change(&ty.type_id, &fields, info.schema_version)
+                .unwrap_or_else(|e| panic!("{world} {}: {e}", ty.name));
+        }
+        let (mut shown, mut pages) = (0, vec![]);
+        for (timeline, id, name) in listed(&u) {
+            let entry = u.entry(&timeline, &id).unwrap().unwrap();
+            for c in &entry.calculated {
+                if c.key.starts_with("size_") {
+                    match name.is_empty() {
+                        true => assert_eq!(c.needs, ["Name"], "{world}"),
+                        false => assert_eq!(c.shown, format!("{name}."), "{world}"),
+                    }
+                }
+                // Not one fails: there is a result, or something isn't filled in.
+                let result = !c.shown.is_empty() && c.needs.is_empty();
+                assert!(result || !c.needs.is_empty(), "{world} {name}: {c:?}");
+                shown += usize::from(result);
+            }
+            pages.push((timeline, id, entry.calculated));
+        }
+        assert!(shown > pages.len(), "{world}: {shown}");
+
+        let dir = PathBuf::from(u.info().path);
+        let found = validate(&dir).unwrap();
+        assert_eq!(found.damage, Vec::<String>::new(), "{world}");
+        let made = export(&dir, None, false).unwrap();
+        let info = import(Path::new(&made.path), &tmp.path().join("again")).unwrap();
+        let again = Universe::open(Path::new(&info.path)).unwrap();
+        for (timeline, id, calculated) in pages {
+            let entry = again.entry(&timeline, &id).unwrap().unwrap();
+            assert_eq!(entry.calculated, calculated, "{world}");
+        }
+    }
 }

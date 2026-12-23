@@ -52,7 +52,7 @@ function answer(cmd: string, a: any): unknown {
     case "list_entries":
       return lives(timeline).map(summary);
     case "get_entry":
-      return names[a.id] ? { ...summary(a.id), type_id: "person", type_name: "People", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, tags: [] } : null;
+      return names[a.id] ? { ...summary(a.id), type_id: "person", type_name: "People", calculated: [], body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, tags: [] } : null;
     case "create_entry":
       names.new = a.name;
       return { ...(answer("get_entry", { id: "new" }) as object) };
@@ -253,7 +253,7 @@ test("right-click lists everything for an entry, a folder and empty space", asyn
   await start();
   await click(row(/^The Crown/));
   await menu(row("House Orren"));
-  expect(items()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Move to folder…", "Take out of its folder", "Show in the list by type", "Choose a picture…"]);
+  expect(items()).toEqual(["Open", "Edit", "Show its ties", "Archive (can be restored)", "Move to folder…", "Take out of its folder", "Show in the list by type", "Choose a picture…", "Choose a background for this entry…"]);
   await key("Escape");
   await menu(row(/^The Crown/));
   expect(items()).toEqual(["New entry in this folder…", "New folder inside", "Rename", "Move to folder…", "Open everything inside", "Close all folders", "Delete folder, keep its entries"]);
@@ -668,6 +668,21 @@ test("an entry is dragged onto a folder, which lights up, with its name at the p
   expect(toast()!.textContent).toBe("Moved House Orren to The river country Undo");
   await drag(row("House Orren"), row(/^Not in a folder/));
   expect(filed.orren).toBeNull();
+});
+
+test("an entry let go over an entry's relationships is offered to them, a folder is not", async () => {
+  await start();
+  await openAll();
+  const rels = document.body.appendChild(Object.assign(document.createElement("section"), { className: "rels" }));
+  const heard = vi.fn();
+  window.addEventListener("sws:entry-dropped", heard);
+  await drag(row("House Orren"), rels);
+  expect(heard.mock.calls.map(([e]) => (e as CustomEvent).detail)).toEqual([{ id: "orren", name: "House Orren" }]);
+  await drag(row(/^The river country/), rels);
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(calls("move_to_folder")).toBe(0);
+  window.removeEventListener("sws:entry-dropped", heard);
+  rels.remove();
 });
 
 test("a plain click, even with a shaky hand, still opens the entry", async () => {

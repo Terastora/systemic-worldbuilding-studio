@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 7, created_at: "2026-12-21T00:00:00Z", archived: false };
 const entry = (id: string, name: string, archived = false): Entry => ({
   id, name, type_id: "person", type_name: "People", summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}",
-  dates_meta: "{}", linked_from: [], links: [], archived, own_version: true, aliases: [], tags: [], attachments: [],
+  dates_meta: "{}", linked_from: [], links: [], archived, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
 });
 const all = [entry("a", "Ada"), entry("b", "Bo"), entry("c", "Cyrus the very long named"), entry("d", "Dee", true)];
 
@@ -214,6 +214,7 @@ async function editors(unchanged = false, onClose = () => {}) {
   await settle();
   fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
   await settle();
+  if (!unchanged) fireEvent.click(screen.getByRole("button", { name: /^Start from nothing/ }));
   if (!unchanged) fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
   fireEvent.click(within(sidebar()).getByRole("button", { name: "Ada" }));
   await settle();

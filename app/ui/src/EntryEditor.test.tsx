@@ -57,6 +57,7 @@ beforeEach(() => {
     aliases: [],
     tags: [],
     attachments: [],
+    calculated: [],
   };
   saved = [];
   personType.fields = [f("title"), f("age", { kind: "number", min: 0 }), f("house", { kind: "reference", target_type: "faction" })];
@@ -479,4 +480,86 @@ test("an_entry_without_a_name_shows_a_stand_in_that_is_never_saved", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await vi.waitFor(() => expect(saved).toEqual([{ summary: "Someone" }]));
   expect(JSON.stringify(invoke.mock.calls)).not.toContain("(no name)");
+});
+
+test("a_calculated_field_shows_its_result_and_has_no_box", async () => {
+  const c = (key: string, more: object) => ({ key, shown: "", needs: [], about: false, how: "", ...more });
+  personType.fields = ["age", "reign", "share"].map((key) => f(key, { kind: "calculated", calculation: { expression: "1.0" } }));
+  const results = [c("age", { shown: "about 46", about: true, how: "Only the year" }), c("reign", { needs: ["From", "To"] }), c("share", { how: "It was divided by 0." })];
+  ilse = { ...ilse, attributes: "{}", calculated: results };
+  await openIlse();
+  expect(await within(details()).findByText("about 46")).toBeTruthy();
+  expect(within(details()).getByText("It was divided by 0.")).toBeTruthy();
+  expect(within(details()).queryByText("Reign")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(await within(details()).findByText("Appears once From, To are filled in")).toBeTruthy();
+  expect(within(details()).queryByRole("textbox", { name: "Age" })).toBeNull();
+  // Each save brings the new results, and none of them is sent back.
+  const answer = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "update_entry") ilse = { ...ilse, calculated: [c("age", { shown: "47" }), ...results.slice(1)] };
+    return answer(cmd, args);
+  });
+  fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Exiled queen" } });
+  expect(await within(details()).findByText("47", undefined, { timeout: 2000 })).toBeTruthy();
+  expect(lastPatch()).toEqual({ summary: "Exiled queen" });
+});
+
+test("a_result_explains_itself_and_leads_to_its_calculation", async () => {
+  personType.fields = [f("age", { kind: "calculated", calculation: { expression: "1.0" } })];
+  ilse = { ...ilse, attributes: "{}", calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "Only the year" }] };
+  const answer = invoke.getMockImplementation()!;
+  const explained = { type_id: "person", type_name: "Characters", field_id: "f-age", reads: [{ text: "Whole years from ", name: false }, { text: "From", name: true }], inputs: [{ label: "From", shown: "year 924" }, { label: "To", shown: "" }], note: "It is 45 or 46.", span: false };
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => (cmd === "explain_calculation" ? Promise.resolve(explained) : answer(cmd, args)));
+  await openIlse();
+  const how = await within(details()).findByRole("button", { name: "How Age is worked out" });
+  fireEvent.click(how);
+  const why = await screen.findByRole("dialog", { name: "How Age is worked out" });
+  expect(document.activeElement).toBe(why);
+  await within(why).findByText("It is 45 or 46.");
+  expect(document.getElementById(why.getAttribute("aria-describedby")!)!.textContent).toBe("Whole years from FromFromyear 924Tonot filled inIt is 45 or 46.");
+  fireEvent.keyDown(why, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(how);
+
+  // The right-click menu has it too, with what an entry's page offers.
+  fireEvent.contextMenu(how);
+  const items = screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
+  expect(items.slice(0, 3)).toEqual(["How it is worked out", "Copy the result", "Change this calculation"]);
+  expect(items.some((i) => i.startsWith("History"))).toBe(true);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Change this calculation" }));
+  expect(((await screen.findByLabelText("Label")) as HTMLInputElement).value).toBe("Age");
+});
+
+test("an_explanation_that_comes_late_or_after_an_error_is_the_right_one", async () => {
+  personType.fields = [f("age", { kind: "calculated", calculation: { expression: "1.0" } })];
+  const result = (shown: string) => [{ key: "age", shown, needs: [], about: false, how: "" }];
+  ilse = { ...ilse, attributes: "{}", calculated: result("46") };
+  const answer = invoke.getMockImplementation()!;
+  const asked: { say: (note: string) => void; fail: () => void }[] = [];
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "update_entry") ilse = { ...ilse, calculated: result(String(47 + asked.length)) };
+    if (cmd !== "explain_calculation") return answer(cmd, args);
+    return new Promise((done, no) => asked.push({ say: (note) => done({ type_id: "person", type_name: "Characters", field_id: "f-age", reads: [], inputs: [], note, span: false }), fail: () => no({ kind: "Db", message: "The disk is busy" }) }));
+  });
+  await openIlse();
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await within(details()).findByRole("button", { name: "How Age is worked out" }));
+  const change = async (value: string) => {
+    const n = asked.length;
+    fireEvent.change(screen.getByLabelText("Summary"), { target: { value } });
+    await vi.waitFor(() => expect(asked.length).toBe(n + 1), { timeout: 3000 });
+  };
+  await change("One");
+  asked[1].fail();
+  const why = screen.getByRole("dialog");
+  await within(why).findByText("The disk is busy");
+  await change("Two");
+  asked[2].say("The new one");
+  await within(why).findByText("The new one");
+  asked[0].say("The old one");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(within(why).queryByText("The old one")).toBeNull();
+  expect(within(why).queryByText("The disk is busy")).toBeNull();
 });

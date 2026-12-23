@@ -1,9 +1,9 @@
-import { Captions, Download, FileText, ImagePlus, ImageUp, MoveLeft, MoveRight, Plus, Trash2, X, ZoomIn } from "lucide-react";
+import { Captions, Download, FileText, ImagePlus, ImageUp, MoveLeft, MoveRight, Plus, Trash2, Wallpaper, X, ZoomIn } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type Attachment, errorMessage, saveCopy, useAsPicture as makePicture } from "./api";
 import type { Files } from "./files";
 import { picturesIn } from "./placed";
-import { loadPictures, type MenuItem } from "./pictures";
+import { backgroundOf, loadPictures, type MenuItem } from "./pictures";
 import { held, type Placing } from "./placing";
 import Print from "./Print";
 import Terrain from "./Terrain";
@@ -203,20 +203,22 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
         ]),
     ...(kept ? [{ label: T.files.saveCopy, icon: <Download {...icon} />, run: () => copy(sha) }] : []),
   ];
-  const asPicture = (sha: string, name: string): MenuItem => ({
-    label: T.files.asPicture,
-    icon: <ImageUp {...icon} />,
-    run: () =>
-      void makePicture(id, sha)
+  const uses = (sha: string, name: string): MenuItem[] => {
+    const use = (owner: string, done: string) => () =>
+      void makePicture(owner, sha)
         .then(loadPictures)
-        .then(() => say(T.files.isPicture(name)))
-        .catch(fail),
-  });
+        .then(() => say(done))
+        .catch(fail);
+    return [
+      { label: T.files.asPicture, icon: <ImageUp {...icon} />, run: use(`entry:${id}`, T.files.isPicture(name)) },
+      { label: T.files.asBackground, icon: <Wallpaper {...icon} />, run: use(backgroundOf(`entry:${id}`), T.files.isBackground(name)) },
+    ];
+  };
   useImperativeHandle(actions, () => ({
     view: (sha, caption) => about(sha, pictures.find((p) => p.sha256 === sha), T.placed.picture, caption)[0]?.run(),
     about: (sha, caption) => {
       const kept = pictures.find((p) => p.sha256 === sha);
-      return [...about(sha, kept, T.placed.picture, caption), ...(open ? [asPicture(sha, caption || (kept ? nameOf(kept) : T.placed.picture))] : [])];
+      return [...about(sha, kept, T.placed.picture, caption), ...(open ? uses(sha, caption || (kept ? nameOf(kept) : T.placed.picture)) : [])];
     },
     choose: open
       ? () => {
@@ -255,7 +257,7 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
                         if (!viewing) place();
                       },
                     },
-                    asPicture(sha, nameOf(a)),
+                    ...uses(sha, nameOf(a)),
                   ]
                 : []),
               { label: T.files.earlier, keys: "Ctrl+←", icon: <MoveLeft {...icon} />, disabled: at === 0, run: () => move(a, -1) },
@@ -288,7 +290,7 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
   return (
     <>
       {(pictures.length > 0 || prints.length > 0) && (
-        <section className="kept" id={KEPT.pictures} tabIndex={-1} aria-label={T.files.pictures}>
+        <section className="kept" id={KEPT.pictures} tabIndex={-1} aria-label={T.files.pictures} data-part>
           <h2>{T.files.pictures}</h2>
           <ul className={`gallery${editing ? " editing" : ""}`}>
             {pictures.map((a) => (
@@ -332,7 +334,7 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
         </section>
       )}
       {(papers.length > 0 || sheets.length > 0) && (
-        <section className="kept" id={KEPT.files} tabIndex={-1} aria-label={T.files.files}>
+        <section className="kept" id={KEPT.files} tabIndex={-1} aria-label={T.files.files} data-part>
           <h2>{T.files.files}</h2>
           <ul className="papers">
             {papers.map((a) => (

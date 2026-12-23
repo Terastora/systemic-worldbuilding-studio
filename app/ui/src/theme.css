@@ -679,6 +679,7 @@ button.search {
   margin: 0.2rem 0 0.6rem;
 }
 .views .switch,
+.view-row .switch,
 .ties .switch {
   display: inline-flex;
   padding: 3px;
@@ -687,6 +688,7 @@ button.search {
   background: var(--glass);
 }
 .views .switch button,
+.view-row .switch button,
 .ties .switch button {
   border: none;
   border-radius: 999px;
@@ -696,6 +698,7 @@ button.search {
   color: var(--muted);
 }
 .views .switch button[aria-pressed="true"],
+.view-row .switch button[aria-pressed="true"],
 .ties .switch button[aria-pressed="true"] {
   background: var(--selected);
   color: var(--strong);
@@ -1665,13 +1668,18 @@ button.primary.danger {
   display: grid;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  width: max-content;
   min-width: 230px;
+  max-width: min(28rem, calc(100vw - 16px));
 }
 .page-menu small {
   padding: 0.2rem 0.95rem 0.35rem;
 }
 .page-menu button {
   justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border-radius: 9px;
 }
 /* One list, not a stack of buttons, also inside the top bar, which draws its own buttons as pills. */
@@ -1684,6 +1692,9 @@ button.primary.danger {
 .page-menu[role] .ghost:not(:focus-visible) {
   box-shadow: none;
 }
+.page-menu svg {
+  flex: none;
+}
 .page-menu [aria-disabled="true"] {
   opacity: 0.5;
 }
@@ -1694,6 +1705,7 @@ button.primary.danger {
   border-top: 1px solid var(--border);
 }
 .page-menu kbd {
+  white-space: nowrap;
   margin-left: auto;
   padding-left: 1.5rem;
   color: var(--muted);
@@ -2481,44 +2493,6 @@ button.primary.danger {
   gap: 0.5rem;
   margin-top: 0.9rem;
 }
-.phrases {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.2rem 0 0.6rem;
-}
-.phrases button {
-  padding: 0.3rem 0.85rem;
-  font-size: 15px;
-  background: transparent;
-}
-.phrases button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 600;
-}
-.phrases .new {
-  border-style: dashed;
-  color: var(--link);
-}
-/* The matches stand under the blank, not over the page. */
-.finder.matches {
-  width: auto;
-  max-width: 340px;
-  margin-top: 0.5rem;
-}
-.finder.matches li {
-  align-items: center;
-}
-.finder.matches .seal {
-  width: 30px;
-  height: 30px;
-  flex: none;
-}
-.rel-add {
-  margin-top: 0.7rem;
-}
 .gone-here button {
   margin-left: auto;
 }
@@ -2995,11 +2969,6 @@ button.primary.danger {
   display: inline-block;
   font: 600 17px var(--display);
 }
-.link-map {
-  display: grid;
-  grid-template-columns: 218px minmax(0, 1fr) 218px;
-  margin-bottom: 1.6rem;
-}
 .pole {
   position: relative;
   isolation: isolate;
@@ -3031,90 +3000,6 @@ button.primary.danger {
 .pole .chips {
   margin: 0;
 }
-.ways {
-  display: grid;
-  grid-auto-rows: 1fr;
-}
-.way {
-  position: relative;
-  display: grid;
-  align-content: center;
-  gap: 0.4rem;
-  padding: 0.4rem 2.6rem 1.3rem;
-}
-.way::after {
-  content: "";
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 0.45rem;
-  height: 2px;
-  background: var(--accent);
-}
-.way.there::before,
-.way.back::before {
-  content: "";
-  position: absolute;
-  bottom: calc(0.45rem - 4px);
-  width: 9px;
-  height: 9px;
-  border: solid var(--accent);
-  border-width: 2px 2px 0 0;
-}
-.way.there::before {
-  right: 14px;
-  rotate: 45deg;
-}
-.way.back::before {
-  left: 14px;
-  rotate: -135deg;
-}
-/* The same from both sides: one line with a head at each end. */
-.way.there.back::before {
-  right: auto;
-}
-.way label {
-  display: grid;
-  grid-template-columns: 8.4rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.6rem;
-  font: 13.5px var(--display);
-  color: var(--muted);
-}
-.way input {
-  min-width: 0;
-  font: 600 18px var(--display);
-  font-stretch: 75%;
-  padding: 0.25rem 0.7rem;
-  color: var(--strong);
-}
-.way input.quiet {
-  font: 14.5px var(--sans);
-  color: var(--fg);
-}
-.kind-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
-  gap: 1.25rem;
-  align-items: start;
-}
-.kind-cols > section {
-  min-width: 0;
-  padding: 1rem 1.2rem 1.2rem;
-  border-radius: 16px;
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
-}
-.kind-cols h2 {
-  font-size: 18px;
-  margin-bottom: 0.5rem;
-}
-.kind-cols * + h2 {
-  margin-top: 1.4rem;
-}
-.kind-cols .form {
-  margin-top: 0.8rem;
-}
 .rule {
   display: flex;
   gap: 0.6rem;
@@ -3133,12 +3018,6 @@ button.primary.danger {
 .rule select {
   padding: 0.1rem 0.5rem;
   font-size: 14px;
-}
-.kind-cols .pick {
-  display: grid;
-  gap: 0.25rem;
-  font: 13.5px var(--display);
-  color: var(--muted);
 }
 .pole-add button {
   font-size: 14px;
@@ -3171,10 +3050,6 @@ button.primary.danger {
   width: 100%;
   padding: 0.3rem 0.5rem;
 }
-.kind-cols .hint {
-  font-size: 13px;
-  color: var(--muted);
-}
 .reads {
   margin: 0;
   padding: 0;
@@ -3193,6 +3068,354 @@ button.primary.danger {
   color: var(--link);
   font-weight: 400;
 }
+.crash {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+}
+
+/* Calculated fields (#23): how one is worked out, in the type editor and on an entry's page. */
+.calc-mark {
+  flex: none;
+  color: var(--muted);
+}
+.calc-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  margin-top: 0.4rem;
+}
+.calc-how h3 {
+  margin: 0;
+  font: 600 17px var(--display);
+  color: var(--strong);
+}
+.calc-how .segmented button[aria-pressed="true"] {
+  background: var(--border-strong);
+  color: var(--strong);
+}
+.recipes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.form .recipe {
+  display: grid;
+  gap: 0.05rem;
+  justify-self: stretch;
+  align-content: start;
+  padding: 0.6rem 0.85rem;
+  border-radius: 12px;
+  border-color: var(--border-strong);
+  background: transparent;
+  text-align: left;
+}
+.form .recipe:hover {
+  background: var(--hover);
+}
+.recipe b {
+  font: 600 15.5px/1.3 var(--display);
+  color: var(--strong);
+}
+.recipe small {
+  font: 13px/1.35 var(--sans);
+}
+.form .recipe[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.calc-sentence {
+  margin: 0;
+  padding: 0.3rem 0 0.2rem;
+  font: 600 21px/1.9 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+}
+.form .calc-sentence select,
+.form .calc-sentence input {
+  /* As wide as what is in it; where that isn't known, `size` says it. */
+  field-sizing: content;
+  box-sizing: content-box;
+  width: auto;
+  min-width: 1.5ch;
+  max-width: calc(100% - 0.2rem);
+  height: 1.45em;
+  min-height: 0;
+  padding: 0 0.1rem;
+  border: 0;
+  border-bottom: 2px solid var(--accent);
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  line-height: 1.4;
+  color: var(--link);
+}
+.calc-sentence option {
+  background: var(--raised);
+  color: var(--fg);
+  font: 14.5px var(--sans);
+}
+.results {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+.results h3 {
+  margin: 0 0 0.3rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.results p {
+  margin: 0.4rem 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.result {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 9rem) minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  border-radius: 10px;
+}
+.result.at {
+  background: var(--hover);
+}
+.result .seal {
+  width: 30px;
+  height: 30px;
+}
+.form .result .who {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 15px var(--display);
+  color: var(--fg);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.form .result .who:hover {
+  color: var(--link);
+}
+.result .val {
+  font: 600 19px/1.3 var(--display);
+  font-stretch: 75%;
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+.result.none .val {
+  font: 14px var(--sans);
+  color: var(--muted);
+}
+.calc-write {
+  display: grid;
+  gap: 0.6rem;
+}
+/* The box is written in on top; the same text under it carries the colours and the marks. */
+.expr {
+  display: grid;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.expr:focus-within {
+  outline: 2px solid var(--link);
+}
+.expr pre,
+.form .expr textarea {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.6rem;
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border: 0;
+  background: none;
+  font: 14px/1.65 Consolas, "DejaVu Sans Mono", monospace;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.expr pre {
+  color: var(--strong);
+}
+.form .expr textarea {
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  color: transparent;
+  caret-color: var(--strong);
+}
+.expr textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.expr textarea::selection {
+  color: transparent;
+  background: var(--selected);
+}
+.expr .word {
+  color: var(--link);
+}
+.expr .quote {
+  color: var(--back);
+}
+.expr .wrong {
+  color: var(--error);
+  text-decoration: underline wavy;
+  text-underline-offset: 4px;
+}
+.expr.bad {
+  border-color: var(--error);
+}
+.reads-as {
+  margin: 0;
+  font: 15.5px/1.5 var(--serif);
+  overflow-wrap: anywhere;
+}
+.reads-as small {
+  margin-right: 0.4rem;
+  font: 13px var(--display);
+}
+.reads-as b {
+  font-weight: 400;
+  color: var(--link);
+}
+.insert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.form .insert button {
+  padding: 0.12rem 0.7rem;
+  font-size: 13.5px;
+  background: transparent;
+}
+.calc-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.9rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  color: var(--error);
+  background: var(--error-bg);
+}
+.calc-error p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.calc-error button {
+  flex: none;
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+.calc-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.calc-value button {
+  flex: none;
+  margin: -0.3rem 0;
+  color: var(--muted);
+}
+.calc-missing {
+  color: var(--muted);
+  font-size: 14px;
+}
+.infobox .calc-now {
+  margin: 0 -0.5rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.why {
+  width: min(340px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 0.9rem 1.1rem 0.7rem;
+}
+.why:focus {
+  outline: none;
+}
+.why p {
+  margin: 0 0 0.6rem;
+}
+.why .ghost {
+  margin-left: -0.8rem;
+  font-size: 13.5px;
+  text-align: left;
+}
+.why .span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  list-style: none;
+  font: 14px var(--display);
+}
+.why .span .n {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  color: var(--strong);
+  white-space: nowrap;
+}
+.why .n::before,
+.why .n::after {
+  content: "";
+  flex: 1;
+  min-width: 0.6rem;
+  height: 2px;
+  background: var(--accent);
+}
+.inputs {
+  margin: 0 0 0.6rem;
+}
+.inputs div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0.6rem;
+  padding: 0.15rem 0;
+  overflow-wrap: anywhere;
+}
+.inputs dt {
+  font: 14px var(--display);
+  color: var(--muted);
+}
+.inputs dd {
+  margin: 0;
+  color: var(--strong);
+}
+@container type (max-width: 460px) {
+  .recipes,
+  .type-inspector .pair {
+    grid-template-columns: 1fr;
+  }
+  .result {
+    grid-template-columns: 30px minmax(0, 1fr);
+  }
+  .result .val {
+    grid-column: 2;
+    margin-top: -0.5rem;
+  }
+}
+
 /* Pictures and files on entries (#24): under the article, and the unused ones on the overview. */
 .kept {
   scroll-margin-top: 1rem;
@@ -3768,6 +3991,159 @@ input.line:focus {
     clip-path: inset(50%);
   }
 }
+/* Placing a picture (#24). At the top of a page the page itself steps back, so that the picture is seen where it stands. */
+[data-adjusting] > :not(.backdrop),
+[data-adjusting] .details:not(.below) {
+  opacity: 0.22;
+}
+[data-adjusting] > .backdrop {
+  -webkit-mask: linear-gradient(#000 55%, rgb(0 0 0 / 0.35));
+  mask: linear-gradient(#000 55%, rgb(0 0 0 / 0.35));
+}
+[data-adjusting] > .backdrop::after {
+  display: none;
+}
+/* The start page scrolls as a whole, away under what is being placed. */
+html:has(.start[data-adjusting]) {
+  overflow: hidden;
+}
+/* In a low window the surface gives way, so that all buttons can be reached. */
+.adjust-top.dialog-backdrop {
+  display: flex;
+  flex-direction: column;
+  place-items: normal; /* Centred, the surface would have no width. */
+  background: none;
+}
+.adjust-top:focus,
+.adjust-cards:focus {
+  outline: none;
+}
+.adjust-surface {
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.adjust-surface:active {
+  cursor: grabbing;
+}
+.adjust-surface:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: -3px;
+}
+.adjust-bar-mark {
+  position: absolute;
+  inset: 0 0 auto;
+  border-bottom: 1px dashed var(--fg);
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
+  pointer-events: none;
+}
+.adjust-bar-mark small {
+  position: absolute;
+  right: 0.9rem;
+  bottom: 0.3rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  color: var(--strong);
+  background: var(--raised);
+}
+.adjust-panel {
+  width: min(44rem, calc(100vw - 1.5rem));
+  flex: none;
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  margin: 0.8rem auto;
+  padding: 0.9rem 1.2rem 1rem;
+  border-radius: 18px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.adjust-panel > p:first-child {
+  margin: 0 0 0.6rem;
+  overflow-wrap: anywhere;
+}
+.adjust-panel b {
+  color: var(--strong);
+}
+.adjust-size,
+.adjust-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.adjust-size input {
+  flex: 1;
+  min-width: 6rem;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.adjust-size output {
+  min-width: 3.6rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.adjust-line {
+  margin: 0.5rem 0 0.7rem;
+  color: var(--muted);
+}
+.dialog.adjust-cards {
+  width: min(54rem, calc(100vw - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
+  overflow-y: auto;
+}
+.adjust-both {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.6rem;
+}
+.adjust-large {
+  flex: 1 1 18rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-width: 0;
+}
+.adjust-surface.framed {
+  max-width: 100%;
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.adjust-surface.round {
+  border-radius: 50%;
+}
+.adjust-where {
+  flex: 0 1 17rem;
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adjust-where label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.adjust-where small {
+  display: block;
+}
+.adjust-real {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  max-width: 100%;
+  margin-left: 1.6rem;
+}
+.adjust-where .seal {
+  margin-left: auto;
+}
+
 /* The window's size (#14). What stands in a column follows the column's width (container queries); what the
    window itself decides (the details, the sidebar, the top bar) follows the window's, and the workspace says so. */
 .rels {
@@ -3831,28 +4207,6 @@ input.line:focus {
 }
 .kind-editor {
   container: kind / inline-size;
-}
-@container kind (max-width: 759px) {
-  .link-map {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 1rem;
-  }
-  .ways {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-@container kind (max-width: 459px) {
-  .link-map {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ways {
-    grid-row: auto;
-  }
-  .way label {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.2rem;
-  }
 }
 .type-editor {
   container: type / inline-size;
@@ -4017,14 +4371,256 @@ input.line:focus {
   flex-wrap: wrap;
 }
 
+/* An entry's page (#19): the way up from it over its name, and the choice between its views beside its type. */
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 0.5rem -0.35rem;
+  padding: 0;
+  list-style: none;
+  font: 13.5px/1.4 var(--display);
+  text-shadow: 0 0 4px var(--bg), 0 0 10px var(--bg);
+}
+.crumbs li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  color: var(--muted);
+}
+.crumbs button,
+.crumbs span {
+  min-width: 0;
+  padding: 0.15rem 0.35rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.crumbs button:hover {
+  color: var(--link);
+  text-decoration: underline;
+}
+/* The name itself stands large right below. */
+.crumbs li:last-child {
+  flex: 1 1 5rem;
+  min-width: 0;
+}
+.crumbs span {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.view-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0.6rem 0 1.1rem;
+}
+.view-row .subtitle {
+  margin: 0;
+}
+.title-row:has(.title-block) {
+  margin-bottom: 0;
+}
+.view-row .switch button {
+  padding: 0.25rem 0.8rem;
+}
+/* The facts in the middle: as many columns as there is room for. */
+.facts-sheet {
+  container: facts / inline-size;
+  padding: 1.1rem 1.4rem 1.2rem;
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.facts-sheet > h2 {
+  margin-bottom: 0.5rem;
+  font-size: 22px;
+}
+.facts-sheet > .infobox {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+  gap: 0.35rem 1.6rem;
+}
+.facts-sheet > .infobox:not(.editing) dd {
+  color: var(--strong);
+  white-space: pre-line;
+}
+.infobox.editing textarea {
+  display: block;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--fg);
+  font: 14.5px/1.5 var(--sans);
+  resize: vertical;
+}
+.facts-sheet > .infobox > div:has(textarea) {
+  grid-column: 1 / -1;
+}
+
+/* The contents of a long article: beside the text a surveyor's staff with a notch for every heading, elsewhere behind
+   a button. */
+.view-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.contents-button > button {
+  height: 100%;
+  padding: 0.25rem 0.9rem;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--ring);
+  background: var(--glass);
+  font: 600 13.5px var(--display);
+}
+.contents-button > button[aria-expanded="true"] {
+  background: var(--selected);
+  color: var(--strong);
+}
+.entry-cols.with-contents {
+  display: grid;
+  grid-template-columns: clamp(11.5rem, 22%, 14.5rem) minmax(0, 1fr);
+  gap: clamp(1.5rem, 3%, 2.5rem);
+}
+.entry-text {
+  min-width: 0;
+}
+.doc :is(h1, h2, h3, h4, h5, h6),
+.entry-text [data-part] {
+  scroll-margin-top: 1.2rem;
+}
+.body-editor .doc :is(h1, h2, h3, h4, h5, h6),
+.page:has(.editor-bar) .entry-text [data-part] {
+  scroll-margin-top: 5.5rem;
+}
+.contents.beside {
+  position: sticky;
+  /* From the page's padding, as the editor's tools. */
+  top: -1.6rem;
+  align-self: start;
+  max-height: calc(100vh - 9rem);
+  overflow-y: auto;
+  font-size: 14px;
+}
+.contents.popup {
+  width: min(22rem, 100vw - 2rem);
+  max-height: min(30rem, 100vh - 110px);
+  overflow-y: auto;
+  padding: 0.7rem 0.9rem 0.8rem;
+  font-size: 15px;
+}
+.contents header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 0.3rem;
+}
+.contents h2 {
+  font-size: 15px;
+}
+.contents header button {
+  padding: 0.1rem 0.5rem;
+  color: var(--muted);
+  font-size: 13px;
+}
+.contents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.contents .lines {
+  position: relative;
+  border-left: 1px solid var(--edge);
+}
+.contents ul ul {
+  padding-left: 0.9rem;
+}
+.contents .parts {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+.contents .row {
+  display: flex;
+  align-items: flex-start;
+  padding-left: 0.6rem;
+}
+.contents .row button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.contents .fold {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 6px;
+  margin-top: 2px;
+}
+.contents .go {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0.35rem;
+  border-radius: 6px;
+  font: 1em/1.4 var(--sans);
+  text-align: left;
+}
+.contents .lines > li > .row .go {
+  color: var(--fg);
+  font-family: var(--display);
+  font-weight: 600;
+}
+.contents .go span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.contents .row button:hover {
+  color: var(--strong);
+  background: var(--hover);
+}
+/* The notches: long for a chapter, short for what is under it, the accent's for what is being read. */
+.contents .go::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 5px;
+  height: 1px;
+  background: var(--edge);
+}
+.contents .lines > li > .row .go::before {
+  width: 10px;
+}
+.contents .lines .row .go[aria-current] {
+  color: var(--strong);
+  font-weight: 600;
+}
+.contents .lines .row .go[aria-current]::before {
+  width: 16px;
+  height: 2px;
+  background: var(--accent);
+}
+
 /* Windows' high-contrast themes drop backgrounds and shadows: what is chosen, and where a panel ends, need lines. */
 @media (forced-colors: active) {
   input:focus,
   textarea:focus {
     outline: 2px solid Highlight !important;
   }
-  .workspace > .backdrop,
-  .start > .backdrop {
+  .workspace:not([data-adjusting]) > .backdrop,
+  .start:not([data-adjusting]) > .backdrop {
     display: none;
   }
   [aria-current]:not([aria-current="false"]),
@@ -4040,14 +4636,16 @@ input.line:focus {
   .sheet,
   .popup,
   .dialog,
+  .adjust-panel,
   .search-dialog,
   .history-dialog,
   .card-button,
   .toast,
   .sentence,
   .pole,
-  .kind-cols > section,
-  .way::after,
+  .kind-sentence,
+  .kind-more > *,
+  .ready-card,
   .track,
   .ties-key,
   .ties-card,
@@ -4064,6 +4662,13 @@ input.line:focus {
   .mark.hollow {
     fill: none;
     stroke: CanvasText;
+  }
+  .contents .go::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .contents .lines .row .go[aria-current]::before {
+    background: Highlight;
   }
   .track b {
     forced-color-adjust: none;

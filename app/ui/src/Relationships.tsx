@@ -1,11 +1,16 @@
-import { Network, Pencil, Plus, Trash2, Unlink } from "lucide-react";
+import { Network, Pencil, Trash2, Unlink } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type Category, errorMessage, inheritRelationship, type Related, type RelationshipPatch, type RelationshipType, relationships, removeRelationship } from "./api";
+import AddRelationship, { type Phrase } from "./AddRelationship";
 import { type Editor, parse } from "./EntryEditor";
-import { Adding, type Phrase, Sentence } from "./RelationshipEdit";
+import { Sentence } from "./RelationshipEdit";
 import { named, show, when } from "./shown";
+import { isStep, Marks } from "./Strength";
 import Terrain from "./Terrain";
 import { T } from "./texts";
+
+/** An entry was dragged here from the folders. */
+export const ENTRY_DROPPED = "sws:entry-dropped";
 
 /** What the right-click menu of a line can ask for. */
 export type RelationshipActions = { edit: (id: string) => void; addLike: (id: string) => void; add: () => void; remove: (id: string) => void; inherit: (id: string) => void };
@@ -24,7 +29,9 @@ type Props = {
   /** Something was added, removed or brought back; `made`: with a new entry. */
   onChanged: (made?: boolean) => void;
   onRemoved: (words: string) => void;
-  onNewKind: () => void;
+  /** Opens the page of a kind. */
+  onKind: (id: string, name: string) => void;
+  onSay: (words: string) => void;
   /** Shows them as a chart. */
   onTies: () => void;
   actions?: Ref<RelationshipActions>;
@@ -94,14 +101,15 @@ function scaleOf(lines: Related[], yearDays: number) {
 }
 
 /** Under an entry's article: how it belongs together with others (#21). */
-export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onNewKind, onTies, actions }: Props) {
+export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onKind, onSay, onTies, actions }: Props) {
   const entry = ed.draft!;
   const { editing, statuses, yearDays } = ed;
   const [lines, setLines] = useState<Related[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** The line that is open for editing. */
   const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState<{ preset: Phrase | null; n: number } | null>(null);
+  /** What the line for a new one starts with; `n` counts how often it was asked for. */
+  const [adding, setAdding] = useState<{ preset: Phrase | null; dropped: { id: string; name: string } | null; n: number }>({ preset: null, dropped: null, n: 0 });
   const [refused, setRefused] = useState<{ id: string; message: string } | null>(null);
   const section = useRef<HTMLElement>(null);
   /** Where the focus goes as soon as it is there. */
@@ -143,7 +151,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   useEffect(() => {
     if (editing) return;
     setOpen(null);
-    setAdding(null);
+    setAdding({ preset: null, dropped: null, n: 0 });
     setRefused(null);
   }, [editing]);
 
@@ -154,15 +162,27 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   };
   const edit = (id: string) => {
     startEditing();
-    setAdding(null);
     setOpen(id);
     want.current = "[data-first]";
   };
-  const add = (preset: Phrase | null) => {
+  const add = (preset: Phrase | null, dropped: { id: string; name: string } | null = null) => {
     startEditing();
     setOpen(null);
-    setAdding((a) => ({ preset, n: (a?.n ?? 0) + 1 }));
+    setAdding((a) => ({ preset, dropped, n: a.n + 1 }));
   };
+  /** New ones being saved: a drop must not take their line away. */
+  const saving = useRef(0);
+  // An entry let go over this section (Folders.tsx).
+  const drop = useRef<(e: Event) => void>(undefined);
+  drop.current = (e) => {
+    const { id, name } = (e as CustomEvent<{ id: string; name: string }>).detail;
+    if (!saving.current && !entry.archived && id !== entry.id) add(null, { id, name });
+  };
+  useEffect(() => {
+    const on = (e: Event) => drop.current!(e);
+    window.addEventListener(ENTRY_DROPPED, on);
+    return () => window.removeEventListener(ENTRY_DROPPED, on);
+  }, []);
   const close = () => {
     if (open) want.current = `${rowOf(open)} [data-do]`;
     setOpen(null);
@@ -284,6 +304,11 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     const { short, full } = dates(r, yearDays);
     const marks = [
       r.status && <small key="status">{r.status}</small>,
+      isStep(r.strength) && (
+        <small key="strength" className="rel-strength" title={T.relationships.strengthName}>
+          <Marks n={r.strength} /> {T.relationships.strengths[r.strength - 1]}
+        </small>
+      ),
       r.canon_status !== entry.canon_status && (
         <span key="canon" className="tag">
           {canonLabel(r.canon_status)}
@@ -295,7 +320,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
       r.claimed_by && T.relationships.claimedBy(named(r.claimed_by.name)),
       r.notes,
       r.source && T.relationships.source(r.source),
-      r.strength !== null && T.relationships.strength(r.strength),
+      r.strength !== null && !isStep(r.strength) && T.relationships.strength(r.strength),
       ...values(r, kind),
     ].filter(Boolean) as string[];
     const title = type === "said" ? r.other.type_name : undefined;
@@ -315,7 +340,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
         data-fixed={!!kind?.damaged || undefined}
       >
         <span className="seal">
-          <Terrain owner={`entry:${r.other.id}`} seed={r.other.id} zoom={60} />
+          <Terrain owner={`entry:${r.other.id}`} seed={r.other.id} zoom={60} round />
         </span>
         <span className="rel-name">
           {r.other.id === entry.id ? (
@@ -387,7 +412,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   );
 
   return (
-    <section ref={section} className={`rels${editing ? " editing" : ""}`} aria-label={T.relationships.heading}>
+    <section ref={section} className={`rels${editing ? " editing" : ""}`} aria-label={T.relationships.heading} data-part>
       {error && <p role="alert" className="banner">{error}</p>}
       {withPlain && (
         <div className="rel-plain">
@@ -441,39 +466,30 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
           </div>
         );
       })}
-      {editing &&
-        (adding ? (
-          <Adding
-            key={adding.n}
-            timeline={timeline}
-            entry={entry}
-            types={types}
-            kinds={kinds}
-            preset={adding.preset}
-            reads={reads}
-            flush={ed.flush}
-            onMade={() => onChanged(true)}
-            onAdded={(added, wanted) => {
-              setLines((all) => [...all, added]);
-              // Cancelled while it was on its way: it is there, and nothing moves.
-              if (wanted) {
-                setAdding(null);
-                setOpen(added.id);
-                want.current = "[data-first]";
-              }
-              onChanged();
-            }}
-            onCancel={() => {
-              setAdding(null);
-              want.current = ".rel-add";
-            }}
-            onNewKind={onNewKind}
-          />
-        ) : (
-          <button type="button" className="ghost rel-add" onClick={() => add(null)}>
-            <Plus size={14} aria-hidden="true" /> {T.relationships.add}
-          </button>
-        ))}
+      {editing && (
+        <AddRelationship
+          key={adding.n}
+          timeline={timeline}
+          entry={entry}
+          types={types}
+          kinds={kinds}
+          preset={adding.preset}
+          dropped={adding.dropped}
+          wanted={adding.n > 0}
+          example={!lines.length}
+          reads={reads}
+          flush={ed.flush}
+          onMade={() => onChanged(true)}
+          onAdded={(added) => {
+            setLines((all) => [...all, added]);
+            onChanged();
+          }}
+          onEdit={edit}
+          onKind={onKind}
+          onSaving={(on) => void (saving.current += on ? 1 : -1)}
+          onSay={onSay}
+        />
+      )}
     </section>
   );
 }

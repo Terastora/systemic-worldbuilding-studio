@@ -13,6 +13,7 @@ fn shape(what: &str, names: &[(&str, &str, Sort)]) -> Shape {
         names: names
             .map(|(key, label, sort)| (key.to_string(), (label.to_string(), sort.clone())))
             .collect(),
+        ..Shape::default()
     }
 }
 
@@ -171,6 +172,92 @@ fn table(rows: &[(&str, &str)]) {
         })
         .collect();
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn in_plain_words() {
+    let rows = [
+        (
+            "years(entry._from, entry._to)",
+            "Whole years from *From* to *To*.",
+        ),
+        (
+            "days(entry.reign.from, entry._to)",
+            "Days from the start of *Reign* to *To*.",
+        ),
+        (
+            "years(entry._from, inYear(1100))",
+            "Whole years from *From* to year 1100.",
+        ),
+        ("year(entry._from)", "The year of *From*."),
+        ("entry.sons * 2", "*Sons* times 2."),
+        (
+            "(entry.sons + 1.5) * -entry.sons",
+            "(*Sons* plus 1.5) times minus *Sons*.",
+        ),
+        ("entry.sons - (1 - 2)", "*Sons* minus (1 minus 2)."),
+        ("entry.house.words", "The *Words* of *House*."),
+        (
+            "entry.house.founded.from",
+            "The start of the *Founded* of *House*.",
+        ),
+        (
+            "has(entry.epithet) ? entry._name + ' ' + entry.epithet : entry._name",
+            "If *Epithet* is filled in, then *Name*, a space and *Epithet*; otherwise *Name*.",
+        ),
+        (
+            "entry._name + ', ' + (entry.alive ? 'x' : '')",
+            "*Name*, “, ” and (if *Alive* is yes, then “x”; otherwise nothing).",
+        ),
+        (
+            "entry.sex == 'f' && !(entry.sons < 16 || entry.alive) ? 'a' : 'b'",
+            "If *Sex* is Female and it isn't true that (*Sons* is less than 16 or *Alive* is yes), then “a”; otherwise “b”.",
+        ),
+        (
+            "!has(entry.rank) || 'king' != entry.rank",
+            "Whether *Rank* isn't filled in or King is not *Rank*.",
+        ),
+        (
+            "(entry.sons > 1 || entry.alive) && !entry.alive",
+            "Whether (*Sons* is more than 1 or *Alive* is yes) and *Alive* is no.",
+        ),
+        (
+            "entry._from <= entry._to",
+            "Whether *From* is not after *To*.",
+        ),
+        ("entry.alive", "*Alive*."),
+        (
+            "entry.alive ? true : false",
+            "If *Alive* is yes, then yes; otherwise no.",
+        ),
+        ("count(entry.fiefs)", "The number of *Fiefs*."),
+        (
+            "count(entry.fiefs.filter(x, x.taxed && x.income >= 10))",
+            "The number of *Fiefs* where *Taxed* is yes and *Income* is at least 10.",
+        ),
+        (
+            "sum(entry.fiefs.filter(x, has(x.income)).map(x, x.income))",
+            "The sum of *Income* of all *Fiefs* where *Income* is filled in.",
+        ),
+        (
+            "entry.fiefs.exists(x, x._name == 'Vail')",
+            "Whether for at least one of *Fiefs*, *Name* is “Vail”.",
+        ),
+        (
+            "entry.fiefs.all(x, !x.taxed)",
+            "Whether for all *Fiefs*, *Taxed* is no.",
+        ),
+        ("entry['in'] / 2", "*Inches* divided by 2."),
+    ];
+    for (source, expected) in rows {
+        let read = Expression::check(source, &person());
+        let read = read.unwrap_or_else(|m| panic!("{source}: {m:?}"));
+        let words = read.in_words().into_iter().map(|p| match p.name {
+            true => format!("*{}*", p.text),
+            false => p.text,
+        });
+        assert_eq!(words.collect::<String>(), expected, "{source}");
+    }
 }
 
 #[test]
@@ -902,7 +989,7 @@ fn values_of_another_sort() {
         ("entry.alive", "false"),
         ("entry.house._name", "needs House"),
         ("has(entry.house._name)", "false"),
-        ("count(entry.fiefs)", "needs Fiefs"),
+        ("count(entry.fiefs)", "0"),
     ] {
         assert_eq!(told(source, &data), expected, "{source}");
     }
@@ -1654,4 +1741,41 @@ fn more_mistakes() {
         about: false,
     };
     assert_eq!(e.run(&data, YEAR), expected);
+}
+
+/// Nothing linked is 0 of them, but no sum: that one waits for the list.
+#[test]
+fn lists_with_nothing_in_them() {
+    let empty = [entry(&[]), entry(&[("fiefs", Datum::List(vec![]))])];
+    for data in empty {
+        for (source, expected) in [
+            ("count(entry.fiefs)", "0"),
+            ("count(entry.fiefs.filter(f, f.income > 1))", "0"),
+            ("has(entry.fiefs)", "false"),
+            ("entry.fiefs.exists(f, f.taxed)", "false"),
+            ("sum(entry.fiefs.map(f, f.income))", "needs Fiefs"),
+            (
+                "sum(entry.fiefs.filter(f, f.taxed).map(f, f.income)) + entry.sons",
+                "needs Fiefs, Sons",
+            ),
+        ] {
+            assert_eq!(told(source, &data), expected, "{source}");
+        }
+    }
+    assert_eq!(told("has(entry.fiefs)", &edda()), "true");
+}
+
+#[test]
+fn names_that_are_refused_say_why() {
+    let mut person = person();
+    let why = "Heir is a link.".to_string();
+    person.refused.insert("heir".into(), why.clone());
+    let mistakes = Expression::check("entry.heir == 1", &person).unwrap_err();
+    assert_eq!((mistakes[0].start, &mistakes[0].message), (6, &why));
+}
+
+#[test]
+fn the_fields_a_text_mentions() {
+    let source = r#"entry.a + entry["in"] + f.b + "entry.c" + entry . d + entry.a.e + entry["#;
+    assert_eq!(mentions(source), ["a", "in", "d"]);
 }

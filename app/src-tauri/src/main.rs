@@ -9,12 +9,12 @@ use std::sync::{LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use sws_core::{
-    Attached, Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Copier,
-    CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink,
-    ExportInfo, FieldDef, FiledMatches, Filing, Folders, Graph, GraphPreset, GraphQuery,
-    HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch,
-    RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo,
-    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles, Upload,
+    Attached, Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked,
+    Copier, CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary,
+    EventSink, Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Framing, Graph,
+    GraphPreset, GraphQuery, HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair,
+    RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session,
+    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -541,8 +541,23 @@ fn set_entry_files(state: State<'_, AppState>, on: bool) -> Result<EntryFiles, C
 // Pictures (#24).
 
 #[tauri::command(async)]
-fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, String>, CoreError> {
+fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, Option<String>>, CoreError> {
     session(&state).pictures()
+}
+
+#[tauri::command(async)]
+fn list_framings(state: State<'_, AppState>) -> Result<HashMap<String, Framing>, CoreError> {
+    session(&state).framings()
+}
+
+#[tauri::command(async)]
+fn set_framing(
+    state: State<'_, AppState>,
+    owner: String,
+    sha256: String,
+    framing: Framing,
+) -> Result<(), CoreError> {
+    session(&state).set_framing(&owner, &sha256, &framing)
 }
 
 /// The page sends the file itself, after one line of JSON: `[owner or entry id, file name]`.
@@ -656,8 +671,12 @@ fn save_copy(
 }
 
 #[tauri::command(async)]
-fn use_as_picture(state: State<'_, AppState>, id: String, sha256: String) -> Result<(), CoreError> {
-    session(&state).with_current(|u| u.use_as_picture(&id, &sha256))
+fn use_as_picture(
+    state: State<'_, AppState>,
+    owner: String,
+    sha256: Option<String>,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.use_as_picture(&owner, sha256.as_deref()))
 }
 
 // Backups (#12). None of these hold the session lock while they copy files.
@@ -754,6 +773,38 @@ fn preview_type_change(
     base_version: i64,
 ) -> Result<Vec<ChangeOp>, CoreError> {
     session(&state).with_current(|u| u.preview_type_change(&id, &fields, base_version))
+}
+
+#[tauri::command(async)]
+fn check_calculation(
+    state: State<'_, AppState>,
+    timeline: String,
+    type_id: String,
+    fields: Vec<FieldDef>,
+    field_id: String,
+) -> Result<Checked, CoreError> {
+    session(&state).with_current(|u| u.check_calculation(&timeline, &type_id, &fields, &field_id))
+}
+
+#[tauri::command(async)]
+fn with_new_key(
+    state: State<'_, AppState>,
+    type_id: String,
+    fields: Vec<FieldDef>,
+    field_id: String,
+    key: String,
+) -> Result<Vec<FieldDef>, CoreError> {
+    session(&state).with_current(|u| u.with_new_key(&type_id, &fields, &field_id, &key))
+}
+
+#[tauri::command(async)]
+fn explain_calculation(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+    key: String,
+) -> Result<Explained, CoreError> {
+    session(&state).with_current(|u| u.explain_calculation(&timeline, &id, &key))
 }
 
 #[tauri::command(async)]
@@ -896,6 +947,9 @@ fn main() {
             delete_type,
             preview_type_change,
             apply_type_change,
+            check_calculation,
+            explain_calculation,
+            with_new_key,
             create_entry,
             update_entry,
             set_aliases,
@@ -941,6 +995,8 @@ fn main() {
             calendar_year_days,
             list_canon_statuses,
             list_pictures,
+            list_framings,
+            set_framing,
             set_picture,
             clear_picture,
             picture_data,

@@ -25,7 +25,7 @@ const holdFiles = () => void (stored = new Promise((done) => (arrive = done)));
 beforeEach(() => {
   stored = null;
   entry = {
-    id: "", type_id: "place", type_name: "Places", name: "Carrowmere", summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
+    id: "", type_id: "place", type_name: "Places", name: "Carrowmere", summary: "", calculated: [], body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
     linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [file(A, "harbour.png", { caption: "The harbour" }), file(B, "arms.png")],
   };
   invoke.mockReset();
@@ -256,7 +256,7 @@ test("dragging_an_edge_shows_the_width_and_is_one_change", async () => {
 test("the_right_click_menu_has_everything_also_in_reading", async () => {
   await start(`One\n\n${pic(A)}\n\nTwo`, false);
   expect(menu(placed()[0])).toEqual([
-    "View large", "Save a copy", "Use as page picture", "LeftAlt+←", "Middle", "RightAlt+→", "Full width", "Larger+", "Smaller−", "Move upAlt+↑", "Move downAlt+↓", "Edit the caption here", "Take out of the textDelete",
+    "View large", "Save a copy", "Use as the entry's picture", "Use as background", "LeftAlt+←", "Middle", "RightAlt+→", "Full width", "Larger+", "Smaller−", "Move upAlt+↑", "Move downAlt+↓", "Edit the caption here", "Take out of the textDelete",
   ]);
   fireEvent.click(screen.getByRole("menuitem", { name: /^Move up/ }));
   await settle();
@@ -441,4 +441,29 @@ test("typing_does_not_draw_the_pictures_again", async () => {
   type("abc");
   await settle();
   expect(drawn).not.toHaveBeenCalled();
+});
+
+test("while_the_facts_are_shown_files_go_under_the_article_and_one_on_its_way_says_so", async () => {
+  holdFiles();
+  await start("One");
+  pasteFile("shot.png");
+  await settle();
+  fireEvent.click(button("Facts"));
+  await settle();
+  expect(document.querySelector(".doc")).toBeNull();
+  arrive!();
+  await settle();
+  expect(screen.getByText(T.placed.notPlaced("shot.png"))).toBeTruthy();
+  stored = null;
+  at("dragOver", document.querySelector(".facts-sheet")!, 5, 5, data([png("harbour.png")]));
+  at("drop", document.querySelector(".facts-sheet")!, 5, 5, data([png("harbour.png")]));
+  expect(await saved()).toBe("One");
+  // The page turns to where they are.
+  expect(document.querySelector(".doc")).toBeTruthy();
+  expect(gallery().getAllByRole("button", { name: /View large/ }).length).toBe(3);
+  fireEvent.click(button("Facts"));
+  await settle();
+  pasteFile("arms.png", document.body);
+  expect(await saved()).toBe("One");
+  expect(document.querySelector(".doc")).toBeTruthy();
 });
