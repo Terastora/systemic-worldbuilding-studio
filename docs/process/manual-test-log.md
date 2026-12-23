@@ -653,3 +653,21 @@ A release build with its own identifier and a scratch universe, dark mode, 1400�
 | 8 | 480 px wide | Pass (looked at) |
 
 Found and fixed: the list of changes named only the new key when the calculation had changed too (covered by `a_new_key_does_not_hide_what_else_changed`; not repeated by hand). Not run by hand: the light theme, Linux, a screen reader, a universe with hundreds of linked entries.
+
+## 2026-12-23: position and size of pictures, backgrounds (issue #24), Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and a scratch universe, dark mode, 1400×900 unless said otherwise, with real mouse and wheel events through the web view's debugging port. Rows 1 to 4 were run before the review's corrections, rows 5 to 9 after them.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Picture button, "Adjust position and size at the top of the page…" | Pass: the page fades, the picture stays, the panel stands under it |
+| 2 | Turn the wheel, drag | Pass: the size goes from 34 % to 25 %, the picture follows the pointer |
+| 3 | Save, open the universe again | Pass: it stands where it was put |
+| 4 | Change it, Escape | Pass: nothing is saved |
+| 5 | "Start again", Save | Pass: a small picture stands beside the details panel, no longer under it |
+| 6 | Click empty space, arrow key, Escape | Pass: the keys still work |
+| 7 | 480×480 | Pass: Save and Cancel are inside the window |
+| 8 | "Adjust position and size on cards and in lists…", In rounds, wheel, Save, the chart of ties | Pass: the round on the chart is the enlarged part |
+| 9 | "Stop keeping the drawn map for all entries of Noble" | Pass: the entry's own picture is at the top again |
+
+Not run by hand: choosing a picture file as a background through the file window, pinching and two fingers on a touchpad, high contrast, the light theme, Linux, a screen reader.
