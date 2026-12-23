@@ -813,14 +813,15 @@ fn an_article_with_thousands_of_links_is_saved_quickly() {
     assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
 }
 
-fn make_v9(dir: &Path) {
+/// Version 10 changes nothing in the database.
+fn make_v10(dir: &Path) {
     make_v8(dir);
     let conn = db(dir);
     conn.execute_batch(include_str!("../migrations/0009_saved_queries.sql"))
         .unwrap();
     let (a, b) = ("a".repeat(64), "b".repeat(64));
     conn.execute_batch(&format!(
-        "UPDATE universe_meta SET value = '9' WHERE key = 'schema_version';
+        "UPDATE universe_meta SET value = '10' WHERE key = 'schema_version';
          INSERT INTO asset VALUES ('{a}', 'png', 'a.png', 1, 1, 1), ('{b}', 'png', 'b.png', 1, 1, 1);
          DELETE FROM picture;
          INSERT INTO picture(owner, sha256) VALUES ('universe', '{a}'), ('entry:a', '{a}');
@@ -830,9 +831,9 @@ fn make_v9(dir: &Path) {
 }
 
 #[test]
-fn a_v9_universe_keeps_its_pictures_and_can_have_backgrounds() {
+fn a_v10_universe_keeps_its_pictures_and_can_have_backgrounds() {
     let tmp = tempfile::tempdir().unwrap();
-    make_v9(tmp.path());
+    make_v10(tmp.path());
     let before = everything(tmp.path());
     // The migration's last step fails: nothing changes, and it can be tried again.
     let conn = db(tmp.path());
@@ -846,7 +847,7 @@ fn a_v9_universe_keeps_its_pictures_and_can_have_backgrounds() {
     conn.execute_batch("DROP TRIGGER picture_entry_gone")
         .unwrap();
     assert!(Universe::open(tmp.path()).is_err());
-    assert_eq!(meta(&conn, "schema_version"), "9");
+    assert_eq!(meta(&conn, "schema_version"), "10");
     conn.execute_batch(&trigger).unwrap();
     assert_eq!(everything(tmp.path()), before);
 
@@ -859,7 +860,7 @@ fn a_v9_universe_keeps_its_pictures_and_can_have_backgrounds() {
     std::fs::write(&list, recent.to_string()).unwrap();
     let pictures = Session::new(list).pictures().unwrap();
     assert_eq!(pictures.values().next(), Some(&Some("a".repeat(64))));
-    assert_eq!(meta(&conn, "schema_version"), "9");
+    assert_eq!(meta(&conn, "schema_version"), "10");
 
     let u = Universe::open(tmp.path()).unwrap();
     assert_eq!(u.info().schema_version, SCHEMA_VERSION);
@@ -884,7 +885,7 @@ fn a_v9_universe_keeps_its_pictures_and_can_have_backgrounds() {
     let backup = std::fs::read_dir(tmp.path().join("backups"))
         .unwrap()
         .map(|f| f.unwrap().path())
-        .find(|p| p.to_string_lossy().contains("pre-migration-v9"))
+        .find(|p| p.to_string_lossy().contains("pre-migration-v10"))
         .unwrap();
     assert_eq!(all_rows(&Connection::open(backup).unwrap(), &[]), before.0);
 

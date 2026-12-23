@@ -367,12 +367,22 @@ fn an_export_from_before_format_5_has_no_saved_views() {
     assert_eq!(again, before);
 }
 
-/// Formats 5 to 7 only allow more; a file in format 4 has everything it needs.
+/// Formats 5 and 6 only allow more, and 7 has the positions of pictures too; a file in format 4 has everything it needs.
 #[test]
 fn an_export_in_format_4_is_read() {
     let (tmp, dir) = universe();
     let made = export(&dir, None, false).unwrap();
-    let text = json(&made.path).replace("\"format_version\": 7", "\"format_version\": 4");
+    let mut lists: Value = serde_json::from_str(&json(&made.path)).unwrap();
+    let lists = lists.as_object_mut().unwrap();
+    lists["format_version"] = 4.into();
+    for list in ["pictures", "attachments"] {
+        for row in lists[list].as_array_mut().unwrap() {
+            let row = row.as_object_mut().unwrap();
+            row.remove("framing");
+            row.remove("in_box");
+        }
+    }
+    let text = serde_json::to_string(lists).unwrap();
     std::fs::write(Path::new(&made.path).join("universe.json"), text).unwrap();
     import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
 }
