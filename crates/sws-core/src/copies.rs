@@ -9,6 +9,7 @@ use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -30,6 +31,8 @@ const ABOUT: &str = "About these files";
 const TIMELINE: &str = "canon";
 /// The longest whole path, in the units Windows counts.
 const LONGEST: usize = 240;
+/// For the calculations of all entries: the database is held open for as long.
+const CALCULATING: Duration = Duration::from_secs(30);
 
 /// The last line of every file: the entry, the file's place in `Entries`, and the check value.
 const MARK: &str = "<!-- Systemic Worldbuilding Studio: ";
@@ -70,7 +73,13 @@ pub struct SkippedFile {
 /// Brings the files in `Entries` up to date with the universe in `dir`. An error means that the run stopped: the
 /// database can't be read, the disk is full or read-only, or `Entries` is a link. The next run then goes on.
 pub fn copy_entries(dir: &Path) -> Result<CopyReport, CoreError> {
-    copy_entries_watched(dir, &|_, _| Ok(()))
+    copy_entries_within(dir, CALCULATING)
+}
+
+/// For tests: `calculating` is the time for all calculations together.
+#[doc(hidden)]
+pub fn copy_entries_within(dir: &Path, calculating: Duration) -> Result<CopyReport, CoreError> {
+    run(dir, &|_, _| Ok(()), calculating)
 }
 
 type Watch<'a> = &'a dyn Fn(&str, &Path) -> io::Result<()>;
@@ -78,6 +87,10 @@ type Watch<'a> = &'a dyn Fn(&str, &Path) -> io::Result<()>;
 /// For tests: `watch` is told of each change on the disk just before it, and can stop there or do something else.
 #[doc(hidden)]
 pub fn copy_entries_watched(dir: &Path, watch: Watch) -> Result<CopyReport, CoreError> {
+    run(dir, watch, CALCULATING)
+}
+
+fn run(dir: &Path, watch: Watch, calculating: Duration) -> Result<CopyReport, CoreError> {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     // Absolute, because only then does Rust get past Windows' 260 characters.
     let dir = std::path::absolute(dir)?;
@@ -99,6 +112,7 @@ pub fn copy_entries_watched(dir: &Path, watch: Watch) -> Result<CopyReport, Core
         partial: dir.join(PARTIAL),
         id: uuid::Uuid::now_v7().simple().to_string()[20..].into(),
         watch,
+        calculating,
         known: RefCell::default(),
         staged: vec![],
         left_alone: BTreeSet::new(),
@@ -176,6 +190,7 @@ struct Run<'a> {
     /// Starts the names of this run's files in `partial`.
     id: String,
     watch: Watch<'a>,
+    calculating: Duration,
     /// Folders that exist under exactly this name.
     known: RefCell<HashSet<PathBuf>>,
     /// Every path this run used in `partial` for a new file.
@@ -213,11 +228,19 @@ impl Run<'_> {
         }
 
         // First everything new is finished, then the first old file goes.
-        let writer = Writer::new(u, TIMELINE, &pages, names, places.clone())?;
+        let until = Instant::now() + self.calculating;
+        let writer = Writer::new(u, TIMELINE, &pages, names, places.clone(), until)?;
         let mut new = vec![];
         for page in &pages {
             if let Some(place) = places.get(&page.id) {
-                let text = self.sealed(&page.id, place, writer.text(page, place)?);
+                // Read only if there was no time for a calculation.
+                let old = || match disk.files.get(place) {
+                    Some(Found::Ours(_)) => {
+                        fs::read_to_string(self.entries.join(place)).unwrap_or_default()
+                    }
+                    _ => String::new(),
+                };
+                let text = self.sealed(&page.id, place, writer.text(page, place, &old)?);
                 if self.is_wanted(disk.files.get(place), place, &text) {
                     new.push((place, self.stage(place, &text)?));
                 }

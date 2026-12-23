@@ -758,6 +758,6 @@ fn an_article_with_thousands_of_links_is_saved_quickly() {
         .execute("UPDATE entity_version SET body_md = ?1", [body])
         .unwrap();
     println!("{:?}", start.elapsed());
-    // Copying the rest of the text at every link took many seconds.
-    assert!(start.elapsed().as_secs_f64() < 3.0, "{:?}", start.elapsed());
+    // Without optimisation 0.6 seconds, on a busy machine a few; copying the rest of the text at every link took 27.
+    assert!(start.elapsed().as_secs() < 15, "{:?}", start.elapsed());
 }

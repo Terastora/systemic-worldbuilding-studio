@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const now = { id: "i", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", own_version: true, aliases: ["Owl"], tags: [], attachments: [], calculated: [] } as unknown as Entry;
-const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false };
+const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false, worked_out_now: ["Nickname"] };
 const save = (seq: number, minute: number, ...changes: string[]): Revision => ({ seq, changed_at: new Date(2026, 0, 5, 12, minute).toISOString(), changes });
 const editor = (status = "saved") =>
   ({
@@ -62,6 +62,7 @@ test("the_version_before_this_sitting_is_shown_with_what_restoring_changes", asy
   ]);
   expect(document.querySelector(".past-block.back")!.textContent).toBe("Comes backTwo.");
   expect(document.querySelector(".past-block.away")!.textContent).toBe("Goes awayTwo, new.");
+  expect(screen.getByText("Worked out now, so what was typed there stays out: Nickname")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
   await settle();
   expect(calls("restore_revision")).toEqual([{ timeline: "canon", id: "i", seq: 5, archiving: false }]);

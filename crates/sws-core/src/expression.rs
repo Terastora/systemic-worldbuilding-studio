@@ -248,7 +248,7 @@ impl Expression {
                 return Outcome::Needs(labels);
             }
             Err(ExecutionError::Interrupted | ExecutionError::IterationBudgetExceeded { .. }) => {
-                return Outcome::Failed("This has too much to go through.".into());
+                return Outcome::Failed(TOO_MUCH.into());
             }
             _ => return Outcome::Failed(UNKNOWN.into()),
         };
@@ -257,6 +257,18 @@ impl Expression {
             value,
         }
     }
+}
+
+/// Whether a text has this key anywhere, also in one that can't be read.
+pub(crate) fn has_key(source: &str, key: &str) -> bool {
+    let nothing = Shape::default();
+    let mut c = Checker::new(source, &nothing);
+    if longer(source, CHARACTERS) {
+        return false;
+    }
+    c.scan();
+    let text = |t: &Token| source[t.start..t.end].trim_matches(['"', '\'']) == key;
+    c.tokens.iter().any(text)
 }
 
 /// The keys that stand after `entry` in a text, whether it is right or not: what must be known before it is checked.
@@ -282,6 +294,8 @@ pub(crate) fn mentions(source: &str) -> Vec<String> {
     keys
 }
 
+/// Perhaps not on a faster computer.
+pub(crate) const TOO_MUCH: &str = "This has too much to go through.";
 const UNKNOWN: &str = "This couldn't be worked out.";
 const TOO_LARGE: &str = "The number is too large.";
 

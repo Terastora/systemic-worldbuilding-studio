@@ -251,6 +251,11 @@ pub fn check_year_days(days: u32) -> Result<(), CoreError> {
     Ok(())
 }
 
+pub(crate) fn read_year_days(stored: &str) -> Result<u32, CoreError> {
+    let days = stored.parse().unwrap_or(0);
+    check_year_days(days).map(|_| days)
+}
+
 const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)";
 
 impl Universe {
@@ -435,7 +440,7 @@ impl Universe {
     ) -> Result<Vec<ChangeOp>, CoreError> {
         let fields = &tidy(fields);
         let info = self.check_change(id, fields, base_version)?;
-        let updated = self.try_schema(&info, fields)?;
+        let told = self.try_schema(&info, fields)?;
         let old: HashMap<&str, &FieldDef> =
             info.fields.iter().map(|f| (f.id.as_str(), f)).collect();
         let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
@@ -468,8 +473,8 @@ impl Universe {
                 });
             }
         }
-        ops.extend(updated.into_iter().map(|calculation| ChangeOp {
-            description: format!("Update the calculation {calculation}, which uses it"),
+        ops.extend(told.into_iter().map(|description| ChangeOp {
+            description,
             entries_affected: 0,
         }));
         let order_changed = {
@@ -671,7 +676,7 @@ impl Universe {
                 |r| r.get(0),
             )
             .optional()?;
-        Ok(v.and_then(|s| s.parse().ok()).unwrap_or(365))
+        Ok(v.and_then(|s| read_year_days(&s).ok()).unwrap_or(365))
     }
 
     pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
@@ -771,6 +776,8 @@ impl Universe {
             }
             if let Some(old) = info.fields.iter().find(|o| o.id == f.id)
                 && old.kind != f.kind
+                // A value under a calculated one isn't seen: this way it is again.
+                && old.kind != FieldKind::Calculated
                 && self.holding(id, &old.key)? > 0
             {
                 return Err(bad(format!(

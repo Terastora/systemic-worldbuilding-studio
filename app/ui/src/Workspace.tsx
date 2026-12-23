@@ -367,7 +367,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       renamePages(id, done.saved.entry.name);
       const typing = shownNow.current === `${timeline}|${id}` && ed.unsaved();
       // What could not come back is told on the page: "Undone" beside it would be wrong.
-      if (typing || !done.saved.files_gone?.length) say(typing ? words.kept : words.done(done.changes.join(", ")));
+      const left = done.saved.worked_out_now;
+      if (typing || left?.length || !done.saved.files_gone?.length) say(typing ? words.kept : left?.length ? T.history.workedOut(left.join(", ")) : words.done(done.changes.join(", ")));
       setEntries({});
       setRevision((r) => r + 1);
       if (shownNow.current !== `${timeline}|${id}`) return; // the author went on to another page
@@ -1248,6 +1249,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             setShowHistory(false);
             files.put(saved.entry.id, saved.entry.attachments ?? []);
             files.gone(saved.entry.id, saved.files_gone);
+            if (saved.worked_out_now?.length) say(T.history.workedOut(saved.worked_out_now.join(", ")));
             renamePages(saved.entry.id, saved.entry.name);
             ed.setProblems(saved.problems);
             // At once: typing on the old text would save it over the restored one.

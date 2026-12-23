@@ -7,6 +7,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::browse::{LIVE, SUMMARY_COLUMNS};
+use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, Entry, EntrySummary, FieldDef, FieldError, FieldKind, Universe, links};
 
@@ -47,6 +48,9 @@ pub struct SavedEntry {
     /// The names of files a restore had to leave out, because they were deleted since.
     #[serde(default)]
     pub files_gone: Vec<String>,
+    /// The labels of fields a restore had a value for, but which are worked out now.
+    #[serde(default)]
+    pub worked_out_now: Vec<String>,
 }
 
 /// Something that still points at an entry, so it can't be deleted.
@@ -288,8 +292,18 @@ impl Universe {
         let inherited = ty.inherited.iter().map(|i| &i.field);
         let fields: Vec<&FieldDef> = inherited.chain(&ty.fields).collect();
         if let Some(values) = &mut attributes {
+            // What is stored under one (from an import) stays, so that it isn't lost unseen.
+            let stored = tx.query_row(
+                "SELECT attributes FROM entity_version WHERE vid = ?1",
+                [vid],
+                |r| r.get::<_, String>(0),
+            )?;
+            let stored = object(&stored);
             for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
-                values.remove(&f.key);
+                match stored.get(&f.key) {
+                    Some(value) => _ = values.insert(f.key.clone(), value.clone()),
+                    None => _ = values.remove(&f.key),
+                }
             }
         }
         let mut problems = Vec::new();
@@ -451,6 +465,7 @@ impl Universe {
             problems,
             relationships_changed: false,
             files_gone: vec![],
+            worked_out_now: vec![],
         })
     }
 

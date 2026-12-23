@@ -255,6 +255,7 @@ export default function EntryHistory({
             </table>
           )}
           {gone.length > 0 && <p className="muted">{T.history.filesGone(gone.map((a) => a.name).join(", "))}</p>}
+          {!!past?.worked_out_now?.length && <p className="muted">{T.history.workedOut(past.worked_out_now.join(", "))}</p>}
           {changed && (
             <>
               <div className="past-heading">

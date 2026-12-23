@@ -11,7 +11,9 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::browse::{BY_IDS, LIVE};
-use crate::expression::{Datum, Expression, Outcome, Shape, Sort, UNOPTIMISED, mentions};
+use crate::expression::{
+    Datum, Expression, Outcome, Shape, Sort, TOO_MUCH, UNOPTIMISED, has_key, mentions,
+};
 use crate::relationships::{entered, object};
 use crate::resolve::{Fact, resolved};
 use crate::types::{Schema, bad, year_of};
@@ -26,6 +28,7 @@ const LINKED: usize = 1_000;
 /// How many entries `calculation_problems` reads at a time.
 const AT_ONCE: usize = 500;
 
+const NO_TIME: &str = "There was no time left to work this out.";
 const ABOUT: &str = "A date here gives only the year, so this could be different.";
 
 /// How a calculated field is worked out. Only `expression` counts.
@@ -60,6 +63,13 @@ pub struct Calculated {
     pub about: bool,
     /// Something to say about the result or, without `shown` and `needs`, why there is none. Mostly empty.
     pub how: String,
+}
+
+impl Calculated {
+    /// Only the computer's speed kept it from a result.
+    pub(crate) fn out_of_time(&self) -> bool {
+        self.how == NO_TIME || self.how == TOO_MUCH
+    }
 }
 
 /// An entry, as far as calculations look at it.
@@ -301,8 +311,10 @@ impl Plan {
         of: Source,
         linked: &dyn Fn(&str) -> Option<Source<'a>>,
         year_days: u32,
+        until: Option<Instant>,
     ) -> Vec<Calculated> {
-        let start = Instant::now();
+        let own = Instant::now() + TIME;
+        let until = until.map_or(own, |until| until.min(own));
         let mut entry = data(of, &self.fields, |key| self.uses.contains_key(key));
         let too_many = self.linked_ids(of.values).1;
         for (key, inner) in &self.uses {
@@ -330,9 +342,7 @@ impl Plan {
                 Ok(_) if too_many.contains(&i) => Err(format!(
                     "The calculations of this entry need more than {LINKED} linked entries."
                 )),
-                Ok(_) if start.elapsed() > TIME => {
-                    Err("There was no time left to work this out.".into())
-                }
+                Ok(_) if Instant::now() > until => Err(NO_TIME.into()),
                 Ok(read) => Ok(read),
                 Err(why) => Err(format!("This calculation can't be read: {why}")),
             };
@@ -341,7 +351,8 @@ impl Plan {
                     let of = |path: &Vec<String>| done.get(path[0].as_str());
                     out.about = about || read.uses().iter().filter_map(of).any(|c| c.about);
                     out.shown = words(&value, read.result(), out.about, year_days);
-                    if out.about {
+                    // An empty text has nothing to say about.
+                    if out.about && !out.shown.is_empty() {
                         out.how = ABOUT.into();
                     }
                     if let Datum::Entry(entry) = &mut entry {
@@ -356,6 +367,7 @@ impl Plan {
                                 && read.uses().iter().any(|path| path[0] == s.field.key)
                         });
                         match other.and_then(|s| done.get(s.field.key.as_str())) {
+                            Some(c) if c.out_of_time() => out.how.clone_from(&c.how),
                             Some(c) if c.needs.is_empty() && c.shown.is_empty() => {
                                 out.how = format!("{label} couldn't be worked out.");
                             }
@@ -625,7 +637,6 @@ impl Universe {
                 continue;
             };
             for step in &plan.steps {
-                let Err(why) = &step.read else { continue };
                 let label = &step.field.label;
                 let old = old_plan.step(&step.field.id);
                 let same = old.filter(|o| {
@@ -633,7 +644,10 @@ impl Universe {
                         || change.updated.contains(&step.field.id)
                 });
                 let Some(old) = same else {
-                    return Err(bad(format!("{label}: {why}")));
+                    match &step.read {
+                        Ok(_) => continue,
+                        Err(why) => return Err(bad(format!("{label}: {why}"))),
+                    }
                 };
                 let Ok(read) = &old.read else { continue };
                 // `entry.home._name` needs the field `home` as well.
@@ -641,12 +655,16 @@ impl Universe {
                 let gone = keys
                     .filter_map(|path| old_plan.key_of(path, &change.family))
                     .find_map(|key| change.removed.get(key));
-                return Err(bad(match gone {
-                    Some(field) => format!(
+                return Err(bad(match (gone, &step.read) {
+                    // Even if it can still be read: then another field has taken the key.
+                    (Some(field), _) => format!(
                         "{field} can't be removed: {label} ({}) is worked out from it. Change that calculation first, or remove both",
                         step.type_name
                     ),
-                    None => format!("{label} ({}) would no longer work: {why}", step.type_name),
+                    (None, Err(why)) => {
+                        format!("{label} ({}) would no longer work: {why}", step.type_name)
+                    }
+                    (None, Ok(_)) => continue,
                 }));
             }
         }
@@ -654,8 +672,8 @@ impl Universe {
     }
 
     /// Writes `fields` as the own fields of a type, and the new keys into every calculation that uses a renamed
-    /// one, then checks all calculations. In the caller's transaction. Returns which calculations were changed. One
-    /// whose text differs from the stored one is taken as written with the new keys.
+    /// one, then checks all calculations. In the caller's transaction. Returns what it did to calculations, in
+    /// words. One whose text differs from the stored one is taken as written with the new keys.
     pub(crate) fn write_schema(
         &self,
         info: &TypeInfo,
@@ -674,7 +692,7 @@ impl Universe {
                 None => _ = done.removed.insert(&old.key, &old.label),
             }
         }
-        let mut updated = vec![];
+        let mut told = vec![];
         for (type_id, plan) in &before {
             let this = *type_id == info.id;
             if !this && (new_keys.is_empty() || plan.is_empty()) {
@@ -693,21 +711,39 @@ impl Universe {
                 let Some(old) = plan.step(&f.id) else {
                     continue;
                 };
-                let (Some(calculation), Ok(read)) = (&mut f.calculation, &old.read) else {
+                let Some(calculation) = &mut f.calculation else {
                     continue;
                 };
                 if old.field.calculation.as_ref() != Some(calculation) {
                     continue;
                 }
-                let new = renamed(calculation, read, &plan.shape, &change)
-                    .map_err(|why| bad(format!("{} with the new key: {why}", f.label)))?;
+                let name = match this {
+                    true => format!("'{}'", f.label),
+                    false => format!("'{}' ({})", f.label, old.type_name),
+                };
+                let Ok(read) = &old.read else {
+                    let reaches = done.family.contains(type_id)
+                        || plan.targets.values().any(|t| {
+                            let target = t.type_id.as_ref();
+                            target.is_some_and(|t| done.family.contains(t))
+                        });
+                    let key = new_keys.keys();
+                    let mut key = key.filter(|key| has_key(&calculation.expression, key));
+                    if let Some(key) = key.next().filter(|_| reaches) {
+                        told.push(format!(
+                            "The calculation {name} can't be read, so it keeps the old key '{key}'"
+                        ));
+                    }
+                    continue;
+                };
+                let new = renamed(calculation, read, &plan.shape, &change).map_err(|why| {
+                    let (label, of) = (&f.label, &old.type_name);
+                    bad(format!("{label} ({of}) with the new key: {why}"))
+                })?;
                 if new != *calculation {
                     *calculation = new;
                     changed.insert(f.id.clone());
-                    updated.push(match this {
-                        true => format!("'{}'", f.label),
-                        false => format!("'{}' ({})", f.label, old.type_name),
-                    });
+                    told.push(format!("Update the calculation {name}, which uses it"));
                 }
             }
             if this || !changed.is_empty() {
@@ -721,7 +757,7 @@ impl Universe {
             done.updated.extend(changed);
         }
         self.check_after(&before, &done)?;
-        Ok(updated)
+        Ok(told)
     }
 
     /// The entry's calculated fields, as the timeline has it and what it links to.
@@ -740,7 +776,7 @@ impl Universe {
         }
         let linked = self.linked(timeline, plan.linked_ids(of.values).0)?;
         let find = |id: &str| linked.get(id).map(Linked::source);
-        Ok(plan.work_out(of, &find, self.calendar_year_days()?))
+        Ok(plan.work_out(of, &find, self.calendar_year_days()?, None))
     }
 
     /// Those of the entries that are live in the timeline.
@@ -833,7 +869,7 @@ impl Universe {
                         continue;
                     }
                     let plan = &plans[&entry.type_id];
-                    for c in plan.work_out(entry.source(), &find, year_days) {
+                    for c in plan.work_out(entry.source(), &find, year_days, None) {
                         let step = plan.steps.iter().find(|s| s.field.key == c.key);
                         // One that can't be read is a fault of the type.
                         let Some(step) = step.filter(|s| s.read.is_ok()) else {

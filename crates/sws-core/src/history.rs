@@ -43,6 +43,8 @@ pub struct PastEntry {
     /// Pictures and files, in their order then.
     pub attachments: Vec<PastAttachment>,
     pub archived: bool,
+    /// The labels of fields that had a value then and are worked out now.
+    pub worked_out_now: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -311,7 +313,8 @@ impl Universe {
                 gone: self.stored(sha)?.is_none(),
             });
         }
-        let attributes = self.under_present_keys(&type_id, seq, state.object("attributes"))?;
+        let (attributes, worked_out_now) =
+            self.under_present_keys(&type_id, seq, state.object("attributes"))?;
         Ok(PastEntry {
             name: state.text("name").into(),
             summary: state.text("summary").into(),
@@ -324,6 +327,7 @@ impl Universe {
             aliases: state.aliases.into_iter().collect(),
             tags,
             attachments,
+            worked_out_now,
         })
     }
 
@@ -390,6 +394,7 @@ impl Universe {
             return Ok(SavedEntry {
                 relationships_changed,
                 files_gone,
+                worked_out_now: past.worked_out_now,
                 ..saved
             });
         }
@@ -409,6 +414,7 @@ impl Universe {
         Ok(SavedEntry {
             relationships_changed,
             files_gone,
+            worked_out_now: past.worked_out_now,
             ..saved
         })
     }
@@ -498,13 +504,13 @@ impl Universe {
     }
 
     /// Field values as logged at `seq`, under the keys their fields have now. Values of fields removed since
-    /// are left out; values that never belonged to a field are kept.
+    /// are left out; values that never belonged to a field are kept. Also the labels of those worked out now.
     fn under_present_keys(
         &self,
         type_id: &str,
         seq: i64,
         values: Map<String, Value>,
-    ) -> Result<Map<String, Value>, CoreError> {
+    ) -> Result<(Map<String, Value>, Vec<String>), CoreError> {
         let info = self.type_info(type_id)?;
         let inherited = info.inherited.iter().map(|i| &i.field);
         let now: Vec<&FieldDef> = inherited.chain(&info.fields).collect();
@@ -519,7 +525,7 @@ impl Universe {
         let then: HashMap<String, String> = stmt
             .query_map(params![type_id, seq], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        let mut out = Map::new();
+        let (mut out, mut worked_out) = (Map::new(), vec![]);
         for (key, value) in values {
             let key = match then.get(&key) {
                 None => key,
@@ -531,7 +537,12 @@ impl Universe {
                             .find(|f| f.key == key && !then.values().any(|v| *v == f.id))
                     };
                     match same.or_else(replaced) {
-                        Some(f) if f.kind == FieldKind::Calculated => continue,
+                        Some(f) if f.kind == FieldKind::Calculated => {
+                            if !value.is_null() && value != "" {
+                                worked_out.push(f.label.clone());
+                            }
+                            continue;
+                        }
                         Some(f) => f.key.clone(),
                         None => continue,
                     }
@@ -539,7 +550,7 @@ impl Universe {
             };
             out.insert(key, value);
         }
-        Ok(out)
+        Ok((out, worked_out))
     }
 
     pub fn history_info(&self) -> Result<HistoryInfo, CoreError> {

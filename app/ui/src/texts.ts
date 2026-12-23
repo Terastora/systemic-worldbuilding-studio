@@ -480,6 +480,7 @@ export const T = {
     relationshipsStay: "Restoring leaves relationships as they are: each belongs to two entries.",
     otherNames: "Other names",
     filesGone: (names: string) => `Deleted for good since, so restoring can't bring back: ${names}`,
+    workedOut: (names: string) => `Worked out now, so what was typed there stays out: ${names}`,
     kept: (changes: number, size: string) =>
       `Every saved change is kept, so an entry can go back to how it was: open it and choose History. So far ${changes.toLocaleString()} changes, ${size}.`,
     keep: "Keep",

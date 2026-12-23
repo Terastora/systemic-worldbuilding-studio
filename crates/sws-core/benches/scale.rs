@@ -12,9 +12,7 @@ use std::time::{Duration, Instant};
 
 use generator::{DIVERGES, Size, TYPES, YEAR, entry_id, folder_id, generate, type_id};
 use rusqlite::{Connection, OpenFlags, named_params};
-use sws_core::{
-    EntryPatch, Fact, FieldFilter, GraphQuery, SearchQuery, Universe, resolved,
-};
+use sws_core::{EntryPatch, Fact, FieldFilter, GraphQuery, SearchQuery, Universe, resolved};
 
 const DEFAULT_ENTRIES: u32 = 10_000;
 const RUNS: usize = 15;

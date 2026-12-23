@@ -1,6 +1,7 @@
 //! What stands in the file of one entry: a head in YAML, the article, and its relationships as sentences.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use pulldown_cmark::{CodeBlockKind, Event, Tag};
 use rusqlite::named_params;
@@ -97,6 +98,8 @@ pub(super) struct Writer<'a> {
     /// By id.
     pages: HashMap<&'a str, &'a Page>,
     year_days: u32,
+    /// When the time for calculations is used up.
+    until: Instant,
 }
 
 impl<'a> Writer<'a> {
@@ -106,6 +109,7 @@ impl<'a> Writer<'a> {
         pages: &'a [Page],
         names: HashMap<String, String>,
         places: HashMap<String, String>,
+        until: Instant,
     ) -> Result<Self, CoreError> {
         let types: HashSet<&String> = pages.iter().map(|p| &p.type_id).collect();
         // A damaged type (`sws validate` names it) takes only its own fields out of the files.
@@ -127,11 +131,17 @@ impl<'a> Writer<'a> {
             plans,
             pages: pages.iter().map(|p| (p.id.as_str(), p)).collect(),
             year_days: u.calendar_year_days()?,
+            until,
         })
     }
 
-    /// The text of the file at `place`.
-    pub fn text(&self, page: &Page, place: &str) -> Result<String, CoreError> {
+    /// The text of the file at `place`. `old` gives the one it has now, or nothing.
+    pub fn text(
+        &self,
+        page: &Page,
+        place: &str,
+        old: &dyn Fn() -> String,
+    ) -> Result<String, CoreError> {
         let fields = &self.fields[&page.type_id];
         let mut out = format!(
             "---\ntitle: {}\ntype: {}\n",
@@ -151,7 +161,7 @@ impl<'a> Writer<'a> {
             }
         }
         out += &self.head_fields(fields, &page.values);
-        out += &self.calculated(page);
+        out += &self.calculated(page, old);
         out += &format!("---\n\n# {}\n", self.name(&page.name));
         if !page.summary.trim().is_empty() {
             out += &format!("\n{}\n", escape(page.summary.trim()));
@@ -178,10 +188,20 @@ impl<'a> Writer<'a> {
         section("fields", values.filter(|(_, v)| !is_empty(v)))
     }
 
-    /// Under a heading of their own: nobody typed these, and they change by themselves.
-    fn calculated(&self, page: &Page) -> String {
+    /// Under a heading of their own: nobody typed these, and they change by themselves. What there was no time for
+    /// keeps its line, or the file would change with the speed of the computer.
+    fn calculated(&self, page: &Page, old: &dyn Fn() -> String) -> String {
         let linked = |id: &str| self.pages.get(id).map(|p| p.source());
-        let all = self.plans[&page.type_id].work_out(page.source(), &linked, self.year_days);
+        let plan = &self.plans[&page.type_id];
+        let mut all = plan.work_out(page.source(), &linked, self.year_days, Some(self.until));
+        if all.iter().any(|c| c.out_of_time()) {
+            let old = worked_out(&old());
+            for c in all.iter_mut().filter(|c| c.out_of_time()) {
+                let field = self.fields[&page.type_id].iter().find(|f| f.key == c.key);
+                let line = field.and_then(|f| old.get(&label(f)));
+                c.shown = line.cloned().unwrap_or_default();
+            }
+        }
         let fields = &self.fields[&page.type_id];
         let shown = all.iter().filter(|c| !c.shown.is_empty());
         let shown =
@@ -298,13 +318,31 @@ fn missing_fence(body: &str) -> String {
     fence + "\n"
 }
 
+fn label(f: &FieldDef) -> String {
+    f.label.chars().take(150).collect()
+}
+
+/// What stands under `worked_out` in a file of the app.
+fn worked_out(text: &str) -> HashMap<String, String> {
+    let lines = text.lines().skip_while(|l| *l != "worked_out:").skip(1);
+    let lines = lines.take_while(|l| l.starts_with("  "));
+    // Label and value are JSON strings.
+    let read = |line: &str| {
+        let mut parts = serde_json::Deserializer::from_str(line).into_iter::<String>();
+        let label = parts.next()?.ok()?;
+        let rest = line[parts.byte_offset()..].strip_prefix(": ")?;
+        Some((label, serde_json::from_str(rest).ok()?))
+    };
+    lines.filter_map(|l| read(l.trim_start())).collect()
+}
+
 /// Labels and values under a heading in the head of a file; nothing at all without any.
 fn section<'a>(title: &str, values: impl Iterator<Item = (&'a FieldDef, Value)>) -> String {
     let mut out = String::new();
     let mut used = HashSet::new();
     for (f, value) in values {
         // The same key twice, or one of more than 1024 characters, would make the head unreadable.
-        let label: String = f.label.chars().take(150).collect();
+        let label = label(f);
         let label = (1..)
             .map(|n| match n {
                 1 => label.clone(),

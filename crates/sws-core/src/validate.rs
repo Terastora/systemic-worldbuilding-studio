@@ -13,7 +13,7 @@ use crate::archive::copy_hashed;
 use crate::export::asset_paths;
 use crate::migrate::{self, SCHEMA_VERSION};
 use crate::universe::DB_FILE;
-use crate::{CoreError, FieldDef, Universe};
+use crate::{CoreError, FieldDef, FieldKind, Universe};
 
 /// For the calculations of all entries together. Each has limits of its own, but there may be very many.
 const CALCULATING: Duration = Duration::from_secs(10);
@@ -148,6 +148,13 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
         match serde_json::from_str::<Value>(&attributes) {
             Ok(values) if values.is_object() => {
                 if let Some(fields) = fields.get(&type_id) {
+                    for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
+                        let value = values.get(&f.key).filter(|v| !v.is_null() && *v != "");
+                        problems.extend(value.map(|v| {
+                            let label = &f.label;
+                            format!("{label} is worked out, but a value is stored under it too, which isn't shown: {v}")
+                        }));
+                    }
                     match universe.field_errors(fields, &values) {
                         Ok(errors) => problems.extend(errors.into_iter().map(|e| e.message)),
                         Err(e) => found.damage.push(format!("{name} ({id}): {e}")),

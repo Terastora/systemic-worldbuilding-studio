@@ -787,3 +787,195 @@ fn the_calculations_are_in_a_template_and_an_export() {
     let ida = new.create_entry(&w.person, "canon", "Ida").unwrap();
     assert_eq!(ida.calculated[5].shown, "0", "{:?}", ida.calculated);
 }
+
+/// Another field under the same key is not the one the calculation was made for.
+#[test]
+fn a_removed_field_isnt_silently_replaced_under_its_key() {
+    let mut w = world();
+    let (person, fief) = (w.person.clone(), w.fief.clone());
+    w.change(&person, |fields| {
+        fields.push(f("wives", "Wives", "number", json!({})))
+    })
+    .unwrap();
+    let mut other = f("sons", "Sons", "number", json!({}));
+    other.id = "another".into();
+    w.refuses("Sons can't be removed: Share (Person)", |w| {
+        w.change(&person, |fields| {
+            fields.retain(|f| f.key != "sons");
+            rename(fields, "wives", "sons");
+        })
+    });
+    w.refuses("Sons can't be removed: Share (Person)", |w| {
+        w.change(&person, |fields| {
+            fields.retain(|f| f.key != "sons");
+            fields.push(other.clone());
+        })
+    });
+    let mut other = f("income", "Rent", "number", json!({}));
+    other.id = "another".into();
+    w.refuses("Income can't be removed: Total (Person)", |w| {
+        w.change(&fief, |fields| fields[0] = other.clone())
+    });
+    // A calculation written in the same go is meant as it stands.
+    w.change(&person, |fields| {
+        fields.retain(|f| f.key != "sons");
+        rename(fields, "wives", "sons");
+        expression(fields, "share", "entry.total * entry.sons");
+    })
+    .unwrap();
+}
+
+/// From an import or a changed database: the page can't show it, but it is neither lost nor in the way.
+#[test]
+fn a_value_under_a_calculated_field_is_named_and_kept() {
+    let mut w = world();
+    let (edda, ..) = edda(&w);
+    let person = w.person.clone();
+    w.sql("UPDATE entity_version SET attributes = json_set(attributes, '$.many', 7, '$.noble', NULL) WHERE name = 'Edda'");
+    let problems = |w: &World| -> Vec<String> {
+        let found = validate(&w.dir).unwrap().entry_problems;
+        found.into_iter().map(|p| p.problem).collect()
+    };
+    let named = "How many is worked out, but a value is stored under it too, which isn't shown: 7";
+    assert_eq!(problems(&w), [named]);
+    w.set("canon", &edda, json!({"sons": 3}));
+    assert_eq!(problems(&w), [named], "saving loses nothing");
+    w.change(&person, |fields| {
+        fields.iter_mut().find(|f| f.key == "many").unwrap().kind = sws_core::FieldKind::Number;
+    })
+    .unwrap();
+    assert_eq!(problems(&w), [] as [String; 0]);
+    let entry = w.u.entry("canon", &edda).unwrap().unwrap();
+    let values: Value = serde_json::from_str(&entry.attributes).unwrap();
+    assert_eq!(values["many"], 7);
+}
+
+#[test]
+fn a_year_without_days_is_refused_and_never_used() {
+    let w = world();
+    let (edda, ..) = edda(&w);
+    for days in ["0", "100001", "many"] {
+        w.sql(&format!(
+            "INSERT OR REPLACE INTO universe_meta(key, value) VALUES ('calendar_year_days', '{days}')"
+        ));
+        assert_eq!(w.u.calendar_year_days().unwrap(), 365);
+        assert_eq!(w.told(&edda, "age"), "49");
+        validate(&w.dir).unwrap();
+        copy_entries(&w.dir).unwrap();
+        let made = export(&w.dir, None, false).unwrap();
+        let into = w.dir.parent().unwrap().join("into");
+        let error = import(Path::new(&made.path), &into).unwrap_err();
+        assert!(error.to_string().contains("days per year"), "{error}");
+    }
+}
+
+#[test]
+fn a_new_key_names_the_calculations_it_cant_be_put_into() {
+    let w = world();
+    let (person, fief) = (w.person.clone(), w.fief.clone());
+    w.sql(
+        "UPDATE entity_type SET schema_json = replace(replace(schema_json, 'entry.total / entry.sons', 'entry.gone + entry.sons'),
+           'sum(entry.fiefs.map(x, x.income))', 'sum(entry.fiefs.map(x, x.income)')",
+    );
+    let told = |ty: &str, from: &str| {
+        let info = w.u.type_info(ty).unwrap();
+        let mut fields = info.fields.clone();
+        rename(&mut fields, from, "other");
+        let ops = w.u.preview_type_change(ty, &fields, info.schema_version);
+        let ops = ops.unwrap().into_iter().map(|op| op.description);
+        ops.filter(|d| d.contains("can't be read"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told(&person, "sons"),
+        ["The calculation 'Share' can't be read, so it keeps the old key 'sons'"]
+    );
+    assert_eq!(
+        told(&fief, "income"),
+        ["The calculation 'Total' (Person) can't be read, so it keeps the old key 'income'"]
+    );
+    assert_eq!(told(&person, "rank"), [] as [String; 0]);
+}
+
+#[test]
+fn an_empty_text_is_a_result_even_if_a_date_is_unsure() {
+    let mut w = world();
+    let (edda, ..) = edda(&w);
+    let person = w.person.clone();
+    w.dates("canon", &edda, "year 100", "year 150 day 4");
+    w.change(&person, |fields| {
+        expression(fields, "known", r#"entry.age > 200.0 ? "old" : """#)
+    })
+    .unwrap();
+    let page = w.page("canon", &edda);
+    let known = page.iter().find(|c| c.key == "known").unwrap();
+    assert_eq!((known.shown.as_str(), known.how.as_str()), ("", ""));
+    assert_eq!(validate(&w.dir).unwrap().entry_problems, []);
+}
+
+#[test]
+fn a_key_that_makes_a_calculation_too_long_names_its_type() {
+    let mut w = world();
+    let (person, fief) = (w.person.clone(), w.fief.clone());
+    let long = vec!["count(entry.fiefs.filter(x, x.income > 1.0))"; 10].join(" + ");
+    w.change(&person, |fields| expression(fields, "total", &long))
+        .unwrap();
+    w.refuses("Total (Person) with the new key: ", |w| {
+        w.change(&fief, |fields| {
+            rename(fields, "income", "what_the_place_brings_in_every_year")
+        })
+    });
+}
+
+/// With no time left, a file keeps the line it has: otherwise it would come and go with the speed of the computer.
+#[test]
+fn files_keep_their_line_when_there_is_no_time() {
+    let w = world();
+    let (edda, salt, _) = edda(&w);
+    copy_entries(&w.dir).unwrap();
+    let file = w.dir.join("Entries/Edda.md");
+    let first = std::fs::read_to_string(&file).unwrap();
+    let no_time = || sws_core::copy_entries_within(&w.dir, std::time::Duration::ZERO).unwrap();
+    no_time();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), first);
+    // Everything else in the file is still brought up to date.
+    w.set("canon", &salt, json!({"income": 1000}));
+    w.set("canon", &edda, json!({"rank": "low"}));
+    no_time();
+    let second = std::fs::read_to_string(&file).unwrap();
+    assert!(second.contains(r#""Rank": "Low born""#), "{second}");
+    assert!(second.contains(r#""Total": "125.5""#), "{second}");
+    copy_entries(&w.dir).unwrap();
+    let third = std::fs::read_to_string(&file).unwrap();
+    assert!(!third.contains("125.5"), "{third}");
+}
+
+#[test]
+fn a_restore_says_which_text_is_worked_out_now() {
+    let mut w = world();
+    let person = w.person.clone();
+    w.change(&person, |fields| {
+        fields.push(f("nick", "Nickname", "text", json!({})))
+    })
+    .unwrap();
+    let id = w.add(&person, "Ida", json!({"nick": "Bear"}));
+    let seq = w.db();
+    let seq: i64 = seq
+        .query_row("SELECT max(seq) FROM revision", [], |r| r.get(0))
+        .unwrap();
+    w.set("canon", &id, json!({}));
+    w.change(&person, |fields| {
+        let nick = fields.last_mut().unwrap();
+        *nick = FieldDef {
+            id: nick.id.clone(),
+            ..calc("nick", "Nickname", "entry._name")
+        };
+    })
+    .unwrap();
+    let past = w.u.past_entry("canon", &id, seq).unwrap();
+    assert_eq!(past.worked_out_now, ["Nickname"]);
+    let saved = w.u.restore_revision("canon", &id, seq, false).unwrap();
+    assert_eq!(saved.worked_out_now, ["Nickname"]);
+    let now = w.u.restore_revision("canon", &id, seq, false).unwrap();
+    assert_eq!(now.worked_out_now, ["Nickname"], "however often");
+}

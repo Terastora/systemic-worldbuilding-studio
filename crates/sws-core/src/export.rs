@@ -205,6 +205,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
     if !settings.contains_key("id") || !settings.contains_key("created_at") {
         return Err(missing("id or created_at"));
     }
+    if let Some(days) = settings.get("calendar_year_days") {
+        crate::types::read_year_days(days).map_err(|e| refused(e.to_string()))?;
+    }
     let mut lists = vec![];
     for (list, table, _) in LISTS {
         match take(list) {
