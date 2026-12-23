@@ -1,6 +1,6 @@
 # Calendars and uncertain dates (#25)
 
-**Status:** approved with every recommendation (see the end). Step 1 of 5, the arithmetic and the reading, is built (`crates/sws-core/src/calendar.rs`) and not used yet. Written 2026-12-23 against `b292f22`, whose line numbers it gives. The storing step takes migration **0013** and export format **9**; 0012 and 8 belong to the fact box. The screens (`mockup.html`) are not in the repository yet.
+**Status:** approved with every recommendation (see the end). Steps 1 and 2 of 5 are built: the arithmetic and the reading (`crates/sws-core/src/calendar.rs`), and storing it (`dates.rs`, `seconds.rs`; what was settled on the way is under "Settled while storing it"). Written 2026-12-23 against `b292f22`, whose line numbers it gives. The storing step has migration **0014** and export format **10**; 0013 and 9 belong to the sides of a war, 0012 and 8 to the fact box. The screens (`mockup.html`) are not in the repository yet.
 
 **Goal:** the author describes the calendars of their world, types dates the way they think of them, and sees how each was understood. Nothing they typed is ever changed for them.
 
@@ -33,6 +33,17 @@ In one transaction, after the usual backup. The number is multiplied by 86,400 a
 - **Open ends** (the int64 extremes) stay as they are. A date beyond the range (more than 106,751,991,167,300 days, possible today by typing) becomes an open end with its words kept, and is pointed out.
 - **Triggers** come off during the conversion, as in migration 0006, so the history doesn't show changes nobody made.
 - `migrate.rs` runs SQL only; this step gets one Rust function that converts a row. **Import of formats up to 8 uses the same function**, so old exports and old backups arrive alike. The published format always said seconds while files held days, so a file made by another program after that text would be read wrongly; the changelog says so.
+
+### Settled while storing it
+- **An end keeps `lo` and `hi` in `dates_meta` where the columns don't hold them:** when the start is after the end (the columns keep the last good dates) and when a start could be later than the end (the column stops there). Otherwise the words would have to be read again on every showing.
+- **A year from before counts as the whole year in calculations**, as it always did ("about 46"): `Calendars::meant`. So does an old date whose words can't be read and don't name a day.
+- **Calculations count in whole days**; the time of day decides only between two exact dates. `year()` and `inYear()` use the calendar's own count, not its eras; step 4 has to settle that.
+- **A date without an earliest or a latest moment** ("before 412") counts as not filled in for a calculation, like an open one.
+- **For drawing, a new year stands where an old one does**, at its beginning, so the bars of old and new dates are alike.
+- **Old and new years beside each other give no hints:** tested with every mixture for three reigns that follow each other.
+- **The hint "couldn't be read" comes with the save**, because the page can't read dates any more. Step 3 brings an answer while typing.
+- **Days per year at creation** changes the main calendar only while it is a plain count.
+- **A damaged calendar in an export doesn't stop the import**; a main calendar that isn't there does.
 
 ## Decision 2: existing universes get a calendar without noticing
 The migration makes one calendar, "Plain count", with the universe's own days per year, a 24-hour day, no months, and year 0 day 1 at second 0. It is the main calendar and every stored date gets its id. `calendar_year_days` disappears. "year 961" is still shown, read and typed the same way.

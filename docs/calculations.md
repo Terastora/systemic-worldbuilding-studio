@@ -46,7 +46,7 @@ A list of links can be narrowed or asked about. The letter before the comma stan
 ## Good to know
 
 - If a field that is needed is empty, the result is empty and says what it waits for. Ask with `has(…)` first to give another result instead: `has(entry._to) ? years(entry._from, entry._to) : years(entry._from, inYear(1100))`.
-- "About" means that a date gives only the year, so the result can be a little off.
+- "About" means that a date gives only the year or is uncertain, such as "circa 412", so the result can be a little off.
 - Results are never stored. In another timeline they are worked out from what that timeline has.
 - A field that a calculation uses can't be removed until the calculation is changed. If its key changes, the calculation changes with it.
 - A calculation can have 500 characters. What else is limited is in [KNOWN_ISSUES.md](../KNOWN_ISSUES.md), KI-044.
