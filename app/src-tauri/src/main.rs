@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use sws_core::{
     Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Copier, CoreError,
     CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink, ExportInfo,
-    FieldDef, FiledMatches, Filing, Folders, Graph, GraphQuery, HistoryInfo, LinkTarget, PastEntry,
-    Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry,
-    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
-    UnusedFiles, Upload,
+    FieldDef, FiledMatches, Filing, Folders, Framing, Graph, GraphQuery, HistoryInfo, LinkTarget,
+    PastEntry, Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision,
+    SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo,
+    UniverseSummary, UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -527,6 +527,21 @@ fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, Option<St
     session(&state).pictures()
 }
 
+#[tauri::command(async)]
+fn list_framings(state: State<'_, AppState>) -> Result<HashMap<String, Framing>, CoreError> {
+    session(&state).framings()
+}
+
+#[tauri::command(async)]
+fn set_framing(
+    state: State<'_, AppState>,
+    owner: String,
+    sha256: String,
+    framing: Framing,
+) -> Result<(), CoreError> {
+    session(&state).set_framing(&owner, &sha256, &framing)
+}
+
 /// The page sends the file itself, after one line of JSON: `[owner or entry id, file name]`.
 fn sent<'a>(request: &'a tauri::ipc::Request) -> Result<(String, String, &'a [u8]), CoreError> {
     let bad = || CoreError::Io("the file did not arrive".into());
@@ -922,6 +937,8 @@ fn main() {
             calendar_year_days,
             list_canon_statuses,
             list_pictures,
+            list_framings,
+            set_framing,
             set_picture,
             clear_picture,
             picture_data,

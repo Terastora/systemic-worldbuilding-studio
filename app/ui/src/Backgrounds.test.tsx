@@ -56,7 +56,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const settle = (ms = 40) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+const settle = (ms = 80) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 const universe = async () => {
   render(<App />);
   await settle();
@@ -186,20 +186,20 @@ test("the_menu_of_an_entry_has_lines_for_itself_and_for_its_type", async () => {
   expect(behind()).toEqual(["entry:ford"]);
 
   // Its picture is there already, so it isn't offered as background.
-  expect(menu()).toEqual(["Change picture…", "Remove its picture", `Choose a background for ${entry}…`, `Show the drawn map instead for ${entry}`, ...ofWar]);
+  expect(menu()).toEqual(["Change picture…", "Adjust position and size on cards and in lists…", "Adjust position and size at the top of the page…", "Remove its picture", `Choose a background for ${entry}…`, `Show the drawn map instead for ${entry}`, ...ofWar]);
   expect(now()).toBe("At the top of the page: its picture");
 
   stored["entry:ford"] = "maud";
   await choose(`Choose a background for ${war}…`);
   expect(stored["background:type:war"]).toBe("new");
   expect(menu()).toEqual([
-    "Change picture…", "Remove its picture", `Choose a background for ${entry}…`, `Use its picture as background for ${entry}`, `Show the drawn map instead for ${entry}`,
+    "Change picture…", "Adjust position and size on cards and in lists…", "Adjust position and size at the top of the page…", "Remove its picture", `Choose a background for ${entry}…`, `Use its picture as background for ${entry}`, `Show the drawn map instead for ${entry}`,
     `Change the background for ${war}…`, `Show the drawn map instead for ${war}`, `Stop using a background for ${war}`,
   ]);
   behind();
   await pick(`Use its picture as background for ${entry}`);
   expect(behind()).toEqual(["background:entry:ford"]);
-  expect(menu().slice(2, 5)).toEqual([`Change the background for ${entry}…`, `Show the drawn map instead for ${entry}`, "Go back to the background of War"]);
+  expect(menu().slice(4, 7)).toEqual([`Change the background for ${entry}…`, `Show the drawn map instead for ${entry}`, "Go back to the background of War"]);
   expect(now()).toBe("At the top of the page: a background of its own");
   await pick("Go back to the background of War");
   expect(behind()).toEqual(["background:type:war"]);
@@ -211,10 +211,10 @@ test("the_menu_of_an_entry_has_lines_for_itself_and_for_its_type", async () => {
 test("a_type_and_the_overview_have_their_own_lines", async () => {
   stored = { "type:war": "b", "background:universe": "h" };
   await universe();
-  expect(menu()).toEqual(["Choose a picture…", "Change the background for this page…", "Stop using a background for this page"]);
+  expect(menu()).toEqual(["Choose a picture…", "Adjust position and size at the top of the page…", "Change the background for this page…", "Stop using a background for this page"]);
   await openWar();
   const war = "all entries of War";
-  expect(menu()).toEqual(["Change picture…", "Remove its picture", `Choose a background for ${war}…`, `Use its picture as background for ${war}`, `Show the drawn map instead for ${war}`]);
+  expect(menu()).toEqual(["Change picture…", "Adjust position and size on cards and in lists…", "Adjust position and size at the top of the page…", "Remove its picture", `Choose a background for ${war}…`, `Use its picture as background for ${war}`, `Show the drawn map instead for ${war}`]);
   await pick(`Show the drawn map instead for ${war}`);
   expect(stored["background:type:war"]).toBeNull();
   expect(menu()).toContain(`Stop keeping the drawn map for ${war}`);

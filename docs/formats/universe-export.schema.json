@@ -853,7 +853,7 @@
           },
           "framing": {
             "type": "object",
-            "description": "The position in its frames: [x, y, zoom] under all, card, round, box or header; a missing one is as all. Empty: the usual crop."
+            "description": "How it stands in its frames: [x, y, size] under all, card, round, box or header; a missing card, round or box is as all. x and y from 0 (flush left, top) to 1 (right, bottom), size in times the one that just fills the frame, 0.05 to 4. Empty: the usual look."
           }
         },
         "required": [

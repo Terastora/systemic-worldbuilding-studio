@@ -10,7 +10,9 @@ use image::{
     metadata::Orientation,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use ts_rs::TS;
 
 use crate::{CoreError, Session, Universe};
 
@@ -20,6 +22,54 @@ const MAX_SIDE: u32 = 16_000;
 const MAX_DECODED: u64 = 512 * 1024 * 1024;
 /// Larger pictures are stored shrunk to this: enough for a page as wide as a 4K screen, and kind to the author's disk.
 pub(crate) const KEPT_SIDE: u32 = 3840;
+
+/// Across, down and size of a picture in a frame. The point this share (0 to 1) across and down the picture stands
+/// at the same share of the frame: 0 is flush left or top, 1 right or bottom, whether the picture is larger or
+/// smaller than the frame. The size is in times the one that just fills the frame.
+pub type Framed = [f64; 3];
+/// The smallest leaves a tall picture whole at the top of a wide page.
+const SIZES: std::ops::RangeInclusive<f64> = 0.05..=4.0;
+
+/// How the author placed a picture, by place; a missing one looks as the app draws it unasked.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, optional_fields)]
+pub struct Framing {
+    /// Cards, rounds and boxes that have no position of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all: Option<Framed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<Framed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<Framed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#box: Option<Framed>,
+    /// The top of a page. Its shape is another, so it never follows `all`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<Framed>,
+}
+
+impl Framing {
+    fn possible(&self) -> bool {
+        let places = [self.all, self.card, self.round, self.r#box, self.header];
+        places.into_iter().flatten().all(|[x, y, size]| {
+            (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) && SIZES.contains(&size)
+        })
+    }
+
+    fn text(&self) -> Result<String, CoreError> {
+        if !self.possible() {
+            return Err(refused("This position or size isn't possible"));
+        }
+        serde_json::to_string(self).map_err(|e| CoreError::Io(e.to_string()))
+    }
+
+    /// A damaged one counts as none: the page still opens.
+    fn read(text: &str) -> Self {
+        let read = serde_json::from_str(text).ok();
+        read.filter(Self::possible).unwrap_or_default()
+    }
+}
 
 /// A checked picture, ready to store. Making one can take a second, so it needs no universe (and no lock).
 pub struct Picture {
@@ -205,6 +255,14 @@ fn picture_of(conn: &Connection, owner: &str) -> Result<Option<(String, String)>
     Ok(found)
 }
 
+fn framings_of(conn: &Connection) -> Result<HashMap<String, Framing>, CoreError> {
+    let mut stmt = conn.prepare("SELECT owner, framing FROM picture WHERE framing <> '{}'")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get(0)?, Framing::read(&r.get::<_, String>(1)?)))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 impl Universe {
     pub(crate) fn folder(&self) -> PathBuf {
         PathBuf::from(self.info().path)
@@ -287,32 +345,57 @@ impl Universe {
         Ok(())
     }
 
+    /// Every picture the author placed: owner → how.
+    pub fn framings(&self) -> Result<HashMap<String, Framing>, CoreError> {
+        framings_of(&self.conn)
+    }
+
+    /// Places the owner's picture; `sha` is the one the author saw, so that another chosen meanwhile stays as it is.
+    pub fn set_framing(&self, owner: &str, sha: &str, framing: &Framing) -> Result<(), CoreError> {
+        let changed = self.conn.execute(
+            "UPDATE picture SET framing = ?3 WHERE owner = ?1 AND sha256 = ?2",
+            (owner, sha, framing.text()?),
+        )?;
+        match changed {
+            0 => Err(refused("Another picture was chosen meanwhile")),
+            _ => Ok(()),
+        }
+    }
+
     pub fn picture_file(&self, owner: &str) -> Result<PathBuf, CoreError> {
         let (sha, ext) =
             picture_of(&self.conn, owner)?.ok_or_else(|| CoreError::NotFound(owner.to_owned()))?;
         Ok(asset_path(&self.folder(), &sha, &ext))
     }
 
+    fn read_only(dir: &Path) -> Option<Connection> {
+        let db = dir.join("universe.sqlite");
+        Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+    }
+
     /// The picture of a universe that isn't open: only reads, and a folder it can't read has none.
     fn peek_picture(dir: &Path) -> Option<(String, String)> {
-        let db = dir.join("universe.sqlite");
-        let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        picture_of(&conn, "universe").ok()?
+        picture_of(&Self::read_only(dir)?, "universe").ok()?
+    }
+
+    /// How that picture is placed. One that isn't upgraded yet has no such column.
+    fn peek_framing(dir: &Path) -> Option<Framing> {
+        framings_of(&Self::read_only(dir)?).ok()?.remove("universe")
     }
 }
 
 /// The start page's picture belongs to the app, not to a universe: `start-<sha256>.<ext>` next to the
 /// recent list.
 const START: &str = "start-";
+/// How it is placed: its SHA-256 and the framing. For another picture it counts as none.
+const START_PLACED: &str = "startpicture.txt";
 
 /// The start page also shows universes that aren't open, as `dir:<folder>`.
 impl Session {
     pub fn pictures(&self) -> Result<HashMap<String, Option<String>>, CoreError> {
         let mut all = HashMap::new();
-        if let Some(file) = self.start_file()
-            && let Some(name) = file.file_stem().and_then(|s| s.to_str())
-        {
-            all.insert("start".to_owned(), Some(name[START.len()..].to_owned()));
+        if let Some(sha) = self.start_sha() {
+            all.insert("start".to_owned(), Some(sha));
         }
         if self.current().is_some() {
             all.extend(self.with_current(Universe::pictures)?);
@@ -324,6 +407,52 @@ impl Session {
             }
         }
         Ok(all)
+    }
+
+    /// As `pictures`: how those the author placed stand.
+    pub fn framings(&self) -> Result<HashMap<String, Framing>, CoreError> {
+        let mut all = HashMap::new();
+        if let Some(sha) = self.start_sha()
+            && let Ok(text) = std::fs::read_to_string(self.config_dir().join(START_PLACED))
+            && let Some((of, framing)) = text.split_once('\n')
+            && of == sha
+        {
+            all.insert("start".to_owned(), Framing::read(framing));
+        }
+        if self.current().is_some() {
+            all.extend(self.with_current(Universe::framings)?);
+        } else {
+            for row in self.list(true) {
+                if let Some(framing) = Universe::peek_framing(Path::new(&row.path)) {
+                    all.insert(format!("dir:{}", row.path), framing);
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    pub fn set_framing(
+        &mut self,
+        owner: &str,
+        sha: &str,
+        framing: &Framing,
+    ) -> Result<(), CoreError> {
+        if owner == "start" {
+            if self.start_sha().as_deref() != Some(sha) {
+                return Err(refused("Another picture was chosen meanwhile"));
+            }
+            let text = format!("{sha}\n{}", framing.text()?);
+            Ok(std::fs::write(self.config_dir().join(START_PLACED), text)?)
+        } else if let Some(dir) = owner.strip_prefix("dir:") {
+            self.with_universe(Path::new(dir), |u| u.set_framing("universe", sha, framing))
+        } else {
+            self.with_current(|u| u.set_framing(owner, sha, framing))
+        }
+    }
+
+    fn start_sha(&self) -> Option<String> {
+        let file = self.start_file()?;
+        Some(file.file_stem()?.to_str()?[START.len()..].to_owned())
     }
 
     pub fn set_picture(&mut self, owner: &str, picture: &Picture) -> Result<(), CoreError> {

@@ -7,7 +7,7 @@ use image::codecs::png::PngEncoder;
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage,
 };
-use sws_core::{CoreError, NoopSink, Picture, Session, Universe, Upload};
+use sws_core::{CoreError, Framing, NoopSink, Picture, Session, Universe, Upload};
 
 fn encode(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
     let mut out = Cursor::new(Vec::new());
@@ -380,6 +380,76 @@ fn a_background_can_be_the_drawn_map_and_hides_no_unused_file() {
     for owner in [&place, &salt, "universe"] {
         let refused = u.use_as_picture(owner, None);
         assert!(matches!(refused, Err(CoreError::Refused(_))), "{owner}");
+    }
+}
+
+#[test]
+fn a_position_and_size_is_checked_kept_and_read_even_if_damaged() {
+    let (_tmp, u, place, salt) = universe();
+    u.set_picture(&salt, &picture(1)).unwrap();
+    u.set_picture(&place, &picture(2)).unwrap();
+    assert!(u.framings().unwrap().is_empty());
+    let sha = u.pictures().unwrap()[&salt].clone().unwrap();
+    let at = |header| Framing {
+        header: Some(header),
+        ..Framing::default()
+    };
+    // Smaller than its frame, flush right.
+    u.set_framing(&salt, &sha, &at([1.0, 0.0, 0.2])).unwrap();
+    assert_eq!(
+        u.framings().unwrap(),
+        [(salt.clone(), at([1.0, 0.0, 0.2]))].into()
+    );
+    for bad in [
+        [-0.1, 0.0, 1.0],
+        [0.0, 1.1, 1.0],
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 4.1],
+        [f64::NAN, 0.0, 1.0],
+    ] {
+        assert!(u.set_framing(&salt, &sha, &at(bad)).is_err(), "{bad:?}");
+    }
+    // Not the picture the author saw; and the drawn map has no position.
+    assert!(u.set_framing(&place, &sha, &at([0.5; 3])).is_err());
+    assert!(u.set_framing("entry:nope", &sha, &at([0.5; 3])).is_err());
+    assert_eq!(u.framings().unwrap().len(), 1);
+    let dir = PathBuf::from(u.info().path);
+    let conn = rusqlite::Connection::open(dir.join("universe.sqlite")).unwrap();
+    for damaged in [
+        "[]",
+        r#"{"header": [9, 0, 1]}"#,
+        r#"{"hat": [0, 0, 1]}"#,
+        r#"{"all": 3}"#,
+    ] {
+        conn.execute("UPDATE picture SET framing = ?1", [damaged])
+            .unwrap();
+        assert_eq!(
+            u.framings().unwrap()[&salt],
+            Framing::default(),
+            "{damaged}"
+        );
+    }
+}
+
+#[test]
+fn the_start_page_and_universes_that_are_not_open_keep_positions_too() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut s = Session::new(tmp.path().join("config").join("recent.json"));
+    let made = s.create(tmp.path(), "Vael", None, &NoopSink).unwrap();
+    s.close(&NoopSink);
+    let dir = format!("dir:{}", made.path);
+    let framing = Framing {
+        all: Some([0.25, 0.75, 1.5]),
+        ..Framing::default()
+    };
+    for owner in ["start", &dir] {
+        s.set_picture(owner, &picture(1)).unwrap();
+        let sha = s.pictures().unwrap()[owner].clone().unwrap();
+        s.set_framing(owner, &sha, &framing).unwrap();
+        assert_eq!(s.framings().unwrap()[owner], framing);
+        assert!(s.set_framing(owner, "other", &framing).is_err());
+        s.set_picture(owner, &picture(2)).unwrap();
+        assert!(!s.framings().unwrap().contains_key(owner), "{owner}");
     }
 }
 

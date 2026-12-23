@@ -24,6 +24,7 @@ import type { FiledMatches } from "./bindings/FiledMatches";
 import type { Filing } from "./bindings/Filing";
 import type { Folder } from "./bindings/Folder";
 import type { Folders } from "./bindings/Folders";
+import type { Framing } from "./bindings/Framing";
 import type { Graph } from "./bindings/Graph";
 import type { GraphEdge } from "./bindings/GraphEdge";
 import type { GraphNode } from "./bindings/GraphNode";
@@ -49,7 +50,7 @@ import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
-export type { Attachment, AttachmentEdit, PastAttachment, UnusedFile };
+export type { Attachment, AttachmentEdit, Framing, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphQuery };
 
@@ -180,6 +181,10 @@ export const neighbourhood = (timeline: string, query: GraphQuery) => invoke<Gra
 
 // Pictures (#24), by owner; see pictures.tsx.
 export const listPictures = () => invoke<Record<string, string | null>>("list_pictures");
+/** How the author placed them; one that isn't here stands as the app draws it. */
+export const listFramings = () => invoke<Record<string, Framing>>("list_framings");
+/** `sha256`: the picture the author saw; another chosen meanwhile is left alone. */
+export const setFraming = (owner: string, sha256: string, framing: Framing) => write<void>("set_framing", { owner, sha256, framing });
 export const pictureData = (owner: string) => invoke<ArrayBuffer>("picture_data", { owner });
 export const clearPicture = (owner: string) => write<void>("clear_picture", { owner });
 export const unusedFiles = () => invoke<UnusedFiles>("unused_files");

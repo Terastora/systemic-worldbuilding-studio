@@ -1,7 +1,8 @@
 -- Backgrounds and the position of pictures (#24). A page's background is a picture of its own: the owners
 -- 'background:universe', 'background:type:<entity_type id>' and 'background:entry:<entity id>' in `picture`.
 -- One without a file (sha256 NULL) is the drawn map, chosen on purpose: nothing else is shown in its place.
--- framing: JSON, where a picture sits in its frames: {"all": [x, y, zoom], ...}; '{}' is the usual crop.
+-- framing: JSON, where a picture stands in its frames: {"all": [x, y, size], "card": ..., "round": ..., "box": ...,
+-- "header": ...}; '{}' is the usual look. See `Framing` in pictures.rs.
 -- in_box: 1 if the attached picture is shown in the entry's fact box.
 -- `picture` is made anew: SQLite can't take NOT NULL from a column. The triggers that name it go first and come back below.
 DROP TRIGGER picture_type_gone;

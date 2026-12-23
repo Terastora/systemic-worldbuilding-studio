@@ -1,18 +1,23 @@
-import { ImageOff, ImagePlus, ImageUp, Map as MapIcon, Undo2, Wallpaper } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Move as MoveIcon, ImageOff, ImagePlus, ImageUp, Map as MapIcon, Undo2, Wallpaper } from "lucide-react";
+import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { clearPicture, errorMessage, listPictures, setPicture, useAsPicture as makePicture } from "./api";
+import { AdjustCards, AdjustTop } from "./Adjust";
+import { clearPicture, errorMessage, type Framing, listFramings, listPictures, setFraming, setPicture, useAsPicture as makePicture } from "./api";
+import type { Framed } from "./drawing";
 import { named } from "./shown";
 import { T } from "./texts";
 
 /** Which picture each page and card shows, by owner: `start`, `dir:<folder>`, `universe`, `type:<id>`, `entry:<id>`; and which background a page has, by `background:` before that, `null` for the drawn map chosen on purpose. */
 let chosen: Record<string, string | null> = {};
+/** How the author placed them, by owner. */
+let framings: Record<string, Framing> = {};
 const listeners = new Set<() => void>();
-const show = (next: Record<string, string | null>) => {
+const show = (next: Record<string, string | null>, placed: Record<string, Framing>) => {
   chosen = next;
+  framings = placed;
   listeners.forEach((changed) => changed());
 };
-export const loadPictures = () => listPictures().then((all) => show(all ?? {}));
+export const loadPictures = () => Promise.all([listPictures(), listFramings()]).then(([all, placed]) => show(all ?? {}, placed ?? {}));
 
 const listen = (changed: () => void) => {
   listeners.add(changed);
@@ -20,6 +25,15 @@ const listen = (changed: () => void) => {
 };
 /** The picture's fingerprint, or undefined while the owner shows its drawn map. */
 export const usePicture = (owner: string): string | undefined => useSyncExternalStore(listen, () => chosen[owner] ?? undefined);
+/** The places a picture stands in; see `Framing` in the core. */
+export type Frame = "header" | "card" | "round" | "box";
+/** Where the author put it there: its own position, or that of all but the top of a page. */
+export const framedIn = (framing: Framing | undefined, frame: Frame): Framed | undefined => framing?.[frame] ?? (frame === "header" ? undefined : framing?.all);
+/** The same for an owner's picture. The answer stays the same object while the numbers do. */
+export function useFramed(owner: string, frame: Frame): Framed | undefined {
+  const text = useSyncExternalStore(listen, () => framedIn(framings[owner], frame)?.join(" "));
+  return useMemo(() => text?.split(" ").map(Number) as Framed | undefined, [text]);
+}
 /** The first of these owners that has a picture, or the drawn map chosen on purpose. */
 export const useFirst = (owners: string[]): string | undefined => useSyncExternalStore(listen, () => owners.find((o) => chosen[o] !== undefined));
 
@@ -48,6 +62,13 @@ export type Target = {
 };
 export type MenuItem = { label: string; icon: ReactNode; keys?: string; disabled?: boolean; run: () => void };
 
+/** The size of the owner's card on the screen, or what it is about. */
+function cardOf(owner: string): [number, number] {
+  const cards = [...document.querySelectorAll<HTMLElement>(`[data-picture="${CSS.escape(owner)}"] .terrain`)].filter((c) => !c.closest(".seal") && c.offsetWidth);
+  if (cards[0]) return [cards[0].offsetWidth, cards[0].offsetHeight];
+  return owner.startsWith("entry:") ? [176, 96] : owner.startsWith("type:") ? [210, 200] : [600, 190];
+}
+
 /** A type's name inside a line of the menu. */
 const short = (name: string) => (named(name).length > 32 ? `${named(name).slice(0, 31).replace(/\s+\S*$/, "")}…` : named(name));
 
@@ -64,12 +85,18 @@ export function PageMenu({
   page,
   items,
   typesOf,
+  top: shown,
+  actions,
   reload,
   onError,
 }: {
   page: Target;
   items: (at: Target, isCard: boolean) => MenuItem[][];
   typesOf?: (at: Target) => { type_id: string; name: string }[] | undefined;
+  /** What stands at the top of the page: whose picture, or the map with this seed. */
+  top?: { owner: string; seed: string; zoom: number };
+  /** Gives the list of commands what can be adjusted here. */
+  actions?: RefObject<(() => MenuItem[]) | null>;
   reload?: unknown;
   onError: (message: string | null) => void;
 }) {
@@ -79,23 +106,38 @@ export function PageMenu({
   const pageRef = useRef(page);
   pageRef.current = page;
   /** Whose picture the file being picked becomes. */
-  const target = useRef("");
+  const target = useRef({ owner: "", name: "" });
   const file = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const all = useSyncExternalStore(listen, () => chosen);
 
-  const run = (action: () => Promise<unknown>) => {
+  /** What is being placed; `cards` holds a card's size, without it the top of the page. */
+  const [adjusting, setAdjusting] = useState<{ owner: string; name: string; cards?: [number, number] } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** A picture just chosen, which may want adjusting. */
+  const [fresh, setFresh] = useState<{ owner: string; name: string } | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = setTimeout(() => setFresh(null), 10000);
+    return () => clearTimeout(timer);
+  }, [fresh]);
+
+  /** `offer`: whose picture this chooses, to be adjusted next. */
+  const run = (action: () => Promise<unknown>, offer?: { owner: string; name: string }) => {
     onError(null);
+    setFresh(null);
     setBusy(true);
     action()
       .then(loadPictures)
+      .then(() => offer && setFresh(offer))
       .catch((err) => onError(errorMessage(err)))
       .finally(() => setBusy(false));
   };
   useEffect(() => {
     loadPictures().catch((err) => onError(errorMessage(err)));
   }, [reload]);
-  useEffect(() => () => show({}), []);
+  useEffect(() => () => show({}, {}), []);
 
   const openAt = (at: Target, from: "card" | "page" | "button", x: number, y: number) => {
     // A right-click while the menu is open must not make the menu itself the place to return to.
@@ -136,8 +178,8 @@ export function PageMenu({
     opener.current?.focus();
   };
   const icon = { size: 15, "aria-hidden": true } as const;
-  const choose = (owner: string) => () => {
-    target.current = owner;
+  const choose = (owner: string, name: string) => () => {
+    target.current = { owner, name };
     file.current!.click();
   };
   /** What can be done with the background of `page`. `covers`: whether something shows without one; `back`: the words for going back to it; `take`: the picture it can be. */
@@ -145,14 +187,34 @@ export function PageMenu({
     const owner = backgroundOf(page);
     const now = all[owner];
     return [
-      { label: now ? T.pictures.changeBackground(whom) : T.pictures.chooseBackground(whom), icon: <Wallpaper {...icon} />, disabled: busy, run: choose(owner) },
-      ...(take && take !== now ? [{ label: T.pictures.asBackground(whom), icon: <ImageUp {...icon} />, disabled: busy, run: () => run(() => makePicture(owner, take)) }] : []),
+      { label: now ? T.pictures.changeBackground(whom) : T.pictures.chooseBackground(whom), icon: <Wallpaper {...icon} />, disabled: busy, run: choose(owner, whom) },
+      ...(take && take !== now ? [{ label: T.pictures.asBackground(whom), icon: <ImageUp {...icon} />, disabled: busy, run: () => run(() => makePicture(owner, take), { owner, name: whom }) }] : []),
       ...(covers && now !== null ? [{ label: T.pictures.showMap(whom), icon: <MapIcon {...icon} />, disabled: busy, run: () => run(() => makePicture(owner, null)) }] : []),
       ...(now !== undefined
         ? [{ label: back ?? (now ? T.pictures.noBackground(whom) : T.pictures.noMap(whom)), icon: <Undo2 {...icon} />, disabled: busy, run: () => run(() => clearPicture(owner)) }]
         : []),
     ];
   };
+  const adjustItem = (what: NonNullable<typeof adjusting>, label: string): MenuItem => ({
+    label,
+    icon: <MoveIcon {...icon} />,
+    disabled: busy,
+    run: () => (setFresh(null), setProblem(null), setAdjusting(what)),
+  });
+  /** Adjusting the picture at the top of the page that is open. */
+  const adjustTop = (): MenuItem[] => {
+    if (!shown || !all[shown.owner]) return [];
+    const of = /^background:type:(.*)/.exec(shown.owner)?.[1];
+    const type = of && typesOf?.(page)?.find((t) => t.type_id === of);
+    // One set for a type moves on the pages of all its entries.
+    return [adjustItem({ owner: shown.owner, name: type ? T.pictures.allOf(short(type.name)) : named(page.name) }, T.adjust.top)];
+  };
+  /** Adjusting a picture on cards and in rounds. */
+  const adjustCards = (owner: string, name: string): MenuItem[] =>
+    all[owner] && /^(entry|type|dir):/.test(owner) ? [adjustItem({ owner, name: named(name), cards: cardOf(owner) }, T.adjust.cards)] : [];
+  if (actions) actions.current = () => (page.bare ? [] : [...adjustTop(), ...adjustCards(page.owner, page.name)]);
+  /** What a click on the offer opens: the top of the page if the new picture stands there. */
+  const offered = fresh && [...(fresh.owner === shown?.owner ? adjustTop() : []), ...adjustCards(fresh.owner, fresh.name)][0];
   /** What the top of a page shows, in words, and the lines that change it. */
   const backgrounds = (at: Target): { now?: string; items: MenuItem[][] } => {
     const picture = all[at.owner];
@@ -177,11 +239,32 @@ export function PageMenu({
     };
   };
   const top = menu && !menu.bare && typesOf ? backgrounds(menu) : { items: [] };
+  const adjusted = ({ owner, name }: { owner: string; name: string }) => ({
+    owner,
+    name,
+    framing: framings[owner] ?? {},
+    saving,
+    problem,
+    onCancel: () => saving || setAdjusting(null),
+    onSave: (framing: Framing) => {
+      setSaving(true);
+      setProblem(null);
+      setFraming(owner, all[owner]!, framing)
+        .then(loadPictures)
+        // shortcut: the page has this long to draw it finely before the quick drawing over it goes; let `fill` tell if a slow computer shows the old place in between.
+        .then(() => new Promise((r) => setTimeout(r, 250)))
+        .then(() => setAdjusting(null))
+        .catch((err) => setProblem(errorMessage(err)))
+        .finally(() => setSaving(false));
+    },
+  });
   const groups: MenuItem[][] = menu
     ? [
         ...(menu.from === "button" ? [] : items(menu, menu.from === "card")),
         menu.bare ? [] : [
-          { label: all[menu.owner] ? T.pictures.change : T.pictures.choose, icon: <ImagePlus {...icon} />, disabled: busy, run: choose(menu.owner) },
+          { label: all[menu.owner] ? T.pictures.change : T.pictures.choose, icon: <ImagePlus {...icon} />, disabled: busy, run: choose(menu.owner, menu.name) },
+          ...adjustCards(menu.owner, menu.name),
+          ...(menu.owner === page.owner ? adjustTop() : []),
           ...(all[menu.owner] ? [{ label: typesOf ? T.pictures.remove : T.pictures.drawnMap, icon: typesOf ? <ImageOff {...icon} /> : <MapIcon {...icon} />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }] : []),
         ],
         ...top.items,
@@ -215,9 +298,22 @@ export function PageMenu({
         onChange={(e) => {
           const picked = e.target.files?.[0];
           e.target.value = "";
-          if (picked) run(() => setPicture(target.current, picked));
+          if (picked) run(() => setPicture(target.current.owner, picked), target.current);
         }}
       />
+      <p aria-live="polite" className={offered && !adjusting ? "toast" : "sr-only"}>
+        {offered && !adjusting && (
+          <>
+            <span>{T.adjust.chosen}</span>
+            <button type="button" className="ghost" onClick={offered.run}>
+              <MoveIcon size={14} aria-hidden="true" /> {T.adjust.offer}
+            </button>
+          </>
+        )}
+      </p>
+      {adjusting && all[adjusting.owner] && (adjusting.cards
+        ? <AdjustCards {...adjusted(adjusting)} map={{ seed: adjusting.owner.replace(/^\w+:/, ""), zoom: 85 }} shape={adjusting.cards} rounds={adjusting.owner.startsWith("entry:")} />
+        : <AdjustTop {...adjusted(adjusting)} map={shown!} />)}
       {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
       {menu && within(
         <div
