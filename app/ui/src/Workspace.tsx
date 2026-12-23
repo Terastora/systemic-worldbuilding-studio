@@ -1,4 +1,4 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus, ListTree, TableOfContents } from "lucide-react";
+import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus, ListTree, TableOfContents, ZoomIn } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
@@ -45,9 +45,9 @@ import FolderTree, { type FolderActions } from "./Folders";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
-import { DeleteDialog, EntryArticle, EntryDetails, jumpTo, RESULT, useEntryEditor } from "./EntryEditor";
+import { DeleteDialog, EntryArticle, EntryBox, EntryDetails, jumpTo, RESULT, useEntryEditor } from "./EntryEditor";
 import { type EntryView, Facts, useEntryView, ViewSwitch } from "./EntryViews";
-import { backgroundOf, type MenuItem, PageMenu, type Target, useFirst } from "./pictures";
+import { backgroundOf, type MenuItem, PageMenu, type Target, useFirst, usePicture } from "./pictures";
 import { SAVED_VIEW, useSavedViews } from "./SavedViews";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
@@ -178,7 +178,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   // in it stays. A move takes the focus, so it is given back.
   const [holder] = useState(() => Object.assign(document.createElement("div"), { className: "holder" }));
   const hold = useCallback((slot: HTMLElement | null) => void slot?.appendChild(holder), [holder]);
-  const held = holder.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  // The same for the fact box: in the panel, or over the text where the panel is under it.
+  const [boxHolder] = useState(() => Object.assign(document.createElement("div"), { className: "holder" }));
+  const holdBox = useCallback((slot: HTMLElement | null) => void slot?.appendChild(boxHolder), [boxHolder]);
+  const held = [holder, boxHolder].some((h) => h.contains(document.activeElement)) ? (document.activeElement as HTMLElement) : null;
   useLayoutEffect(() => held?.focus(), [narrow]);
   const shutDrawer = () => {
     setDrawer(false);
@@ -920,6 +923,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             open({ id, name: at.name });
           },
         });
+      if (here && isCard && ownPicture) own.push({ label: T.files.viewOwn, icon: <ZoomIn size={15} aria-hidden="true" />, run: () => fileActions.current?.view?.(ownPicture, "") });
       if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => inArticle(() => fileActions.current?.choose?.()) });
       if (here && !isCard) own.push({ label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, keys: shortcuts.view, icon: entryView === "facts" ? <BookOpen size={15} aria-hidden="true" /> : <ListTree size={15} aria-hidden="true" />, run: turnView });
       if (here && !isCard && contents.current) own.push({ label: T.contents.go, keys: shortcuts.contents, icon: <TableOfContents size={15} aria-hidden="true" />, run: contents.current.go });
@@ -986,6 +990,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
   const activeCategory = active.startsWith(TYPE) ? categories?.find((c) => TYPE + c.type_id === active) : undefined;
 
+  /** Whether the fact box stands beside or over the text. In the facts view it is the page itself. */
+  const boxed = paneled && showDetails && !!entry && entryView === "article";
+  const ownPicture = usePicture(`entry:${active}`);
   const details = paneled && showDetails && (
     <aside className={`details${narrow ? " below" : ""}`} aria-label={T.common.details}>
       <div className="sheet">
@@ -995,7 +1002,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <p className="side-empty">{T.workspace.countHere(activeCategory.count)}</p>
           </>
         ) : (
-          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} apart={entryView === "facts"} onJump={(id) => inArticle(() => jumpTo(id))} onEditType={editType} />
+          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} box={boxed && !narrow && <div className="holder" ref={holdBox} />} onJump={(id) => inArticle(() => jumpTo(id))} />
         )}
       </div>
     </aside>
@@ -1330,7 +1337,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               crumbs={<Crumbs universe={universe.name} types={categories} entry={entry} name={ed.draft?.name ?? entry.name} onUniverse={() => open(overview)} onType={openCategory} />}
               views={<ViewSwitch view={entryView} onView={leaveTextFor} />}
               contents={contents}
-              facts={entryView === "facts" ? <Facts ed={ed} onOpen={open} onEditType={editType} /> : undefined}
+              facts={entryView === "facts" ? <Facts ed={ed} list={files.list(entry.id)} files={fileActions} onOpen={open} onEditType={editType} /> : undefined}
+              box={boxed && narrow && <div className="holder" ref={holdBox} />}
               onTies={() => openTies(entry)}
               pictures={{
                 list: files.list(entry.id),
@@ -1342,7 +1350,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                 onSay: say,
               }}
             >
-              {ed.draft && entryView === "article" && (
+              {ed.draft && (
                 <Attachments
                   key={`files|${timeline}|${ed.draft.id}`}
                   files={files}
@@ -1350,6 +1358,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   timeline={timeline}
                   canon={(timelines.find((t) => t.id === timeline)?.parent_id ?? null) === null}
                   editing={ed.editing}
+                  shown={entryView === "article"}
+                  onShow={() => flushSync(() => setEntryView("article"))}
                   open={!ed.draft.archived}
                   actions={fileActions}
                   text={ed.draft.body_md}
@@ -1393,6 +1403,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
 
       {!narrow && <div className="holder" ref={hold} />}
       {createPortal(details, holder)}
+      {boxed && createPortal(<EntryBox ed={ed} list={files.list(entry.id)} files={fileActions} head={!narrow} onOpen={open} onEditType={editType} />, boxHolder)}
       {showHistory && ed.draft && (
         <EntryHistory
           ed={ed}

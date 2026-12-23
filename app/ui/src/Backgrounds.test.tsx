@@ -11,7 +11,7 @@ const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 1
 const type = (type_id: string, name: string, parent_type_id: string | null = null) => ({ type_id, key: type_id, name, parent_type_id, count: 1 });
 const ford = {
   id: "ford", type_id: "war", type_name: "War", name: "Two Fords", summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
-  linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [{ sha256: "weir", name: "weir.png", caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380 }],
+  linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [{ sha256: "weir", name: "weir.png", caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {} }],
 };
 let warName: string;
 let stored: Record<string, string | null>;

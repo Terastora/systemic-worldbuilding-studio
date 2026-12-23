@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 7
+      "const": 8
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -116,7 +116,7 @@
           },
           "schema_json": {
             "type": "object",
-            "description": "The fields this type defines, in \"fields\". A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export."
+            "description": "The fields this type defines, in \"fields\"; \"group\" is the heading a field stands under in the fact box. A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export."
           },
           "schema_version": {
             "type": "integer"
@@ -334,6 +334,14 @@
           },
           "updated_at": {
             "type": "string"
+          },
+          "box_caption": {
+            "type": "string",
+            "description": "The text under the pictures of the fact box, in Markdown. Empty: the captions of the pictures."
+          },
+          "author_notes": {
+            "type": "string",
+            "description": "For later; always empty."
           }
         },
         "required": [
@@ -354,7 +362,9 @@
           "perspective_id",
           "source_ref",
           "tombstone",
-          "updated_at"
+          "updated_at",
+          "box_caption",
+          "author_notes"
         ],
         "additionalProperties": false
       }

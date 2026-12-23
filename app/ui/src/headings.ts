@@ -6,7 +6,7 @@ export function readLines(root: HTMLElement): { lines: Line[]; worth: boolean } 
   const lines: Line[] = [];
   const times = new Map<string, number>();
   const above: { level: number; line: Line }[] = [];
-  for (const el of root.querySelectorAll<HTMLElement>(".doc :is(h1, h2, h3, h4, h5, h6), [data-part]")) {
+  for (const el of root.querySelectorAll<HTMLElement>(".doc:not(.small) :is(h1, h2, h3, h4, h5, h6), [data-part]")) {
     const part = "part" in el.dataset;
     const text = (part ? el.getAttribute("aria-label") : el.textContent)?.trim();
     if (!text || el.closest("blockquote")) continue; // A quoted heading is part of what is quoted.
@@ -21,6 +21,6 @@ export function readLines(root: HTMLElement): { lines: Line[]; worth: boolean } 
     above.push({ level, line });
   }
   // The parts alone count only where the text isn't there to be read.
-  const noText = !root.querySelector(".doc") && root.querySelector(".body-source, .facts-sheet");
+  const noText = !root.querySelector(".doc:not(.small)") && root.querySelector(".body-source, .facts-sheet");
   return { lines, worth: lines.filter((l) => !l.part || noText).length >= 3 };
 }

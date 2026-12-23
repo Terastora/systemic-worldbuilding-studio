@@ -209,7 +209,8 @@ fn a_file_holds_the_head_the_article_and_the_relationships() {
         {"id": "b", "key": "liege", "label": "Liege", "kind": "reference"},
         {"id": "c", "key": "born", "label": "Reign", "kind": "date"},
         {"id": "d", "key": "tall", "label": "rank", "kind": "boolean"},
-        {"id": "e", "key": "motto", "label": "Rank", "kind": "text"}]);
+        {"id": "e", "key": "motto", "label": "Rank", "kind": "text"},
+        {"id": "f", "key": "deeds", "label": "Deeds", "kind": "rich_text", "group": "In war"}]);
     let fields: Vec<_> = serde_json::from_value(fields).unwrap();
     w.u.apply_type_change(&w.ty, &fields, 1).unwrap();
     let nasty = "He said \"no\"\n---\ntitle: 'x' \\ \u{1b}\u{85}\u{2028}";
@@ -223,10 +224,12 @@ fn a_file_holds_the_head_the_article_and_the_relationships() {
             )),
             attributes: Some(
                 serde_json::json!({"rank": "k", "liege": osric, "tall": true, "motto": nasty,
+                    "deeds": format!("- beside [him](swu://entity/{osric})"),
                     "born": {"from": {"entered": "year 3", "ticks": 730}}})
                 .to_string(),
             ),
             dates_meta: Some(r#"{"from": {"entered": "year 2", "ticks": 365}}"#.into()),
+            box_caption: Some(format!("With [Osric](swu://entity/{osric})")),
             ..Default::default()
         },
     );
@@ -236,8 +239,8 @@ fn a_file_holds_the_head_the_article_and_the_relationships() {
     let text = w.read("Robin Vail.md");
     let to = "Kings %26 queens %231/Osric.md";
     for part in [
-        "---\ntitle: \"Robin Vail\"\ntype: \"Characters\"\nstatus: \"Draft\"\nfrom: \"year 2\"\nfields:\n  \"Rank\": \"Knight\"\n  \"Liege\": \"Osric\"\n",
-        "  \"Reign\": {\"from\":\"year 3\"}\n  \"rank\": true\n  \"Rank (2)\": \"He said \\\"no\\\"\\n---\\ntitle: 'x' \\\\ \\u001b\\u0085\\u2028\"\n---\n",
+        "---\ntitle: \"Robin Vail\"\ntype: \"Characters\"\nstatus: \"Draft\"\nfrom: \"year 2\"\ncaption: \"With [Osric](<Kings %26 queens %231/Osric.md>)\"\nfields:\n  \"Rank\": \"Knight\"\n  \"Liege\": \"Osric\"\n",
+        "  \"Reign\": {\"from\":\"year 3\"}\n  \"rank\": true\n  \"Rank (2)\": \"He said \\\"no\\\"\\n---\\ntitle: 'x' \\\\ \\u001b\\u0085\\u2028\"\n  \"Deeds\": \"- beside [him](<Kings %26 queens %231/Osric.md>)\"\n---\n",
         "\n# Robin Vail\n\nA \\*knight\\*\n\nServes ",
         &format!("[the *king*](<{to}>), not [Gone](swu://entity/{gone}) or [w](https://e.x)."),
         &format!("[r][x] [Osric](<{to}>) `[c](swu://entity/{osric})`\n\n[x]: <{to}>\n"),

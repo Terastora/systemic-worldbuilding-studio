@@ -34,6 +34,9 @@ pub struct EntryPatch {
     #[serde(default)]
     #[ts(optional)]
     pub dates_meta: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub box_caption: Option<String>,
 }
 
 /// An entry as saved, with what breaks its type's rules (saved anyway: nothing typed is lost).
@@ -138,8 +141,8 @@ pub(crate) fn referrers_sql() -> String {
     format!(
         "SELECT DISTINCT other, coalesce({NAME}, other), via FROM (
            SELECT coalesce(v.entity_id, 'entity_version ' || r.source_id) AS other,
-                  CASE r.kind WHEN 'field' THEN 'field ' || r.field_key WHEN 'body_link' THEN 'link in the text'
-                              ELSE r.kind END AS via
+                  CASE r.kind WHEN 'field' THEN iif(r.field_key = '', 'caption of the fact box', 'field ' || r.field_key)
+                              WHEN 'body_link' THEN 'link in the text' ELSE r.kind END AS via
            FROM reference r LEFT JOIN entity_version v ON v.vid = CAST(r.source_id AS INTEGER)
            WHERE r.target_id = :id AND +r.source_kind = 'entity_version' AND v.entity_id IS NOT :id
            UNION ALL
@@ -166,11 +169,51 @@ pub(crate) fn referrers_sql() -> String {
     )
 }
 
-/// The stored texts that link to entity `:id`, with their timelines.
+/// The stored texts that link to entity `:id`, with their timelines and where they are: `body_md`, `box_caption` or
+/// `$.<field key>`.
 pub(crate) fn linking_texts_sql() -> String {
-    "SELECT v.vid, v.timeline_id, v.body_md FROM reference r JOIN entity_version v ON v.vid = CAST(r.source_id AS INTEGER)
-     WHERE r.target_id = :id AND +r.source_kind = 'entity_version' AND r.kind = 'body_link'"
+    "SELECT v.vid, v.timeline_id, CASE WHEN r.kind = 'body_link' THEN 'body_md' WHEN r.field_key = '' THEN 'box_caption'
+                 ELSE '$.' || r.field_key END,
+            CASE WHEN r.kind = 'body_link' THEN v.body_md WHEN r.field_key = '' THEN v.box_caption
+                 ELSE coalesce(v.attributes ->> r.field_key, '') END
+     FROM reference r JOIN entity_version v ON v.vid = CAST(r.source_id AS INTEGER)
+     WHERE r.target_id = :id AND +r.source_kind = 'entity_version' AND r.kind IN ('body_link', 'field')"
         .into()
+}
+
+/// Puts the links in fields of several lines into the index: until schema 12 and export format 8 only those in
+/// articles were there.
+pub(crate) fn index_text_fields(conn: &Connection) -> Result<(), CoreError> {
+    let mut texts = conn.prepare(
+        "WITH RECURSIVE above(type_id, id) AS (
+           SELECT id, id FROM entity_type
+           UNION SELECT a.type_id, t.parent_type_id FROM above a JOIN entity_type t ON t.id = a.id
+             WHERE t.parent_type_id IS NOT NULL)
+         SELECT v.vid, a.key, a.value
+         FROM entity_version v JOIN entity e ON e.id = v.entity_id JOIN above u ON u.type_id = e.type_id
+           JOIN entity_type t ON t.id = u.id, json_each(t.schema_json, '$.fields') f, json_each(v.attributes) a
+         WHERE instr(v.attributes, 'swu://entity/') AND f.value ->> 'kind' = 'rich_text'
+           AND a.key = f.value ->> 'key' AND a.type = 'text'",
+    )?;
+    let texts: Vec<(i64, String, String)> = texts
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (vid, key, text) in texts {
+        for target in links::targets(&text) {
+            add_field_link(conn, vid, &target, &key)?;
+        }
+    }
+    Ok(())
+}
+
+/// Nothing if there is no such entry.
+fn add_field_link(conn: &Connection, vid: i64, target: &str, key: &str) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO reference(source_kind, source_id, target_id, kind, field_key)
+         SELECT 'entity_version', ?1, id, 'field', ?3 FROM entity WHERE id = ?2",
+        params![vid.to_string(), target, key],
+    )?;
+    Ok(())
 }
 
 /// After version `vid` of entity `id` took a new name: link text that was the old name follows it, in every
@@ -182,27 +225,31 @@ fn rename_links(
     old: &str,
     new: &str,
 ) -> Result<(), CoreError> {
-    let texts: Vec<(i64, String, String)> = tx
+    let texts: Vec<(i64, String, String, String)> = tx
         .prepare(&linking_texts_sql())?
         .query_map(named_params! {":id": id}, |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            let text = r.get_ref(3)?.as_str().unwrap_or_default().into(); // a number has no links
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, text))
         })?
         .collect::<Result<_, _>>()?;
     let mut shows = tx.prepare(&resolved(
         Fact::Entity,
         "x.entity_id = :id AND x.vid = :vid",
     ))?;
-    for (source, timeline, body) in texts {
-        let renamed = links::relabel(&body, |target, label| {
+    for (source, timeline, place, text) in texts {
+        let renamed = links::relabel(&text, |target, label| {
             (target == id && label == old).then(|| new.to_string())
         });
-        if let Some(body) = renamed
+        if let Some(text) = renamed
             && shows.exists(named_params! {":tl": timeline, ":id": id, ":vid": vid})?
         {
             tx.execute(
-                "UPDATE entity_version SET body_md = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                "UPDATE entity_version SET body_md = iif(?2 = 'body_md', ?3, body_md),
+                   box_caption = iif(?2 = 'box_caption', ?3, box_caption),
+                   attributes = iif(?2 LIKE '$.%', json_set(attributes, ?2, ?3), attributes),
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                  WHERE vid = ?1",
-                params![source, body],
+                params![source, place, text],
             )?;
         }
     }
@@ -308,10 +355,9 @@ impl Universe {
         }
         let mut problems = Vec::new();
         // What this timeline showed, link names included, is what its own version starts from.
-        let inherited_body = if shown_in == timeline {
-            None
-        } else {
-            self.entry(timeline, id)?.map(|e| e.body_md)
+        let shown = match shown_in == timeline {
+            true => None,
+            false => self.entry(timeline, id)?,
         };
 
         let vid = if shown_in == timeline {
@@ -319,9 +365,10 @@ impl Universe {
         } else {
             tx.execute(
                 "INSERT INTO entity_version(entity_id, timeline_id, name, summary, body_md, attributes, schema_version,
-                   canon_status, exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi, dates_meta, perspective_id, source_ref)
+                   canon_status, exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi, dates_meta, perspective_id, source_ref,
+                   author_notes)
                  SELECT entity_id, ?2, name, summary, body_md, attributes, schema_version, canon_status, exists_from_lo,
-                   exists_from_hi, exists_to_lo, exists_to_hi, dates_meta, perspective_id, source_ref
+                   exists_from_hi, exists_to_lo, exists_to_hi, dates_meta, perspective_id, source_ref, author_notes
                  FROM entity_version WHERE vid = ?1",
                 params![vid, timeline],
             )?;
@@ -338,18 +385,24 @@ impl Universe {
             "UPDATE entity_version SET name = coalesce(?2, name), summary = coalesce(?3, summary),
                body_md = coalesce(?4, body_md), attributes = coalesce(?5, attributes),
                canon_status = coalesce(?6, canon_status), schema_version = ?7,
+               box_caption = coalesce(?8, box_caption),
                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
              WHERE vid = ?1",
             params![
                 vid,
                 patch.name.as_deref().map(str::trim),
                 patch.summary,
-                patch.body_md.as_ref().or(inherited_body.as_ref()),
+                patch
+                    .body_md
+                    .as_ref()
+                    .or(shown.as_ref().map(|e| &e.body_md)),
                 attributes
                     .as_ref()
-                    .map(|a| Value::Object(a.clone()).to_string()),
+                    .map(|a| Value::Object(a.clone()).to_string())
+                    .or(shown.as_ref().map(|e| e.attributes.clone())),
                 patch.canon_status,
                 ty.schema_version,
+                (patch.box_caption.as_ref()).or(shown.as_ref().map(|e| &e.box_caption)),
             ],
         )?;
         if let (Some(text), Some(d)) = (&patch.dates_meta, &dates) {
@@ -407,32 +460,33 @@ impl Universe {
         {
             rename_links(tx, id, vid, &old_name, new)?;
         }
-        // Field references mirror the link values, so backlinks and protected deletion stay right.
-        let stored: String = tx.query_row(
-            "SELECT attributes FROM entity_version WHERE vid = ?1",
+        // Field references mirror the links in fields and the caption, so backlinks and protected deletion stay right.
+        let (stored, caption): (String, String) = tx.query_row(
+            "SELECT attributes, box_caption FROM entity_version WHERE vid = ?1",
             [vid],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let stored = json_object(&stored, "attributes")?;
         tx.execute(
             "DELETE FROM reference WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind = 'field'",
             [vid.to_string()],
         )?;
-        let links = fields
-            .iter()
-            .filter(|f| matches!(f.kind, FieldKind::Reference | FieldKind::ReferenceList));
-        for f in links {
-            let targets: Vec<&str> = match stored.get(&f.key) {
-                Some(Value::String(s)) => vec![s.as_str()],
-                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
-                _ => vec![],
+        let mut found = vec![("", links::targets(&caption))];
+        for f in &fields {
+            let targets = match (f.kind, stored.get(&f.key)) {
+                (FieldKind::RichText, Some(Value::String(text))) => links::targets(text),
+                (FieldKind::Reference, Some(Value::String(id))) => vec![id.clone()],
+                (FieldKind::ReferenceList, Some(Value::Array(ids))) => {
+                    let ids = ids.iter().filter_map(Value::as_str);
+                    ids.map(String::from).collect()
+                }
+                _ => continue,
             };
+            found.push((&f.key, targets));
+        }
+        for (key, targets) in found {
             for t in targets {
-                tx.execute(
-                    "INSERT OR IGNORE INTO reference(source_kind, source_id, target_id, kind, field_key)
-                     SELECT 'entity_version', ?1, id, 'field', ?3 FROM entity WHERE id = ?2",
-                    params![vid.to_string(), t, f.key],
-                )?;
+                add_field_link(tx, vid, &t, key)?;
             }
         }
 

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sws_core::{
-    AttachmentEdit, CoreError, NoopSink, Picture, Session, Universe, Upload, export, import,
-    read_picture, validate,
+    AttachmentEdit, CoreError, Framing, NoopSink, Picture, Session, Universe, Upload, export,
+    import, read_picture, validate,
 };
 
 const PDF: &[u8] = b"%PDF-1.7 the ledger of Saltmarch";
@@ -77,6 +77,8 @@ fn edits(list: &[(&str, &str)]) -> Vec<AttachmentEdit> {
     let edit = |(sha256, caption): &(&str, &str)| AttachmentEdit {
         sha256: sha256.to_string(),
         caption: caption.to_string(),
+        in_box: false,
+        framing: Framing::default(),
     };
     list.iter().map(edit).collect()
 }

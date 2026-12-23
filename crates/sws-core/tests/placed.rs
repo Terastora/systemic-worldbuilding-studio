@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use sws_core::{
-    AttachmentEdit, EntryPatch, SearchQuery, Universe, Upload, copy_entries, export, import,
-    validate,
+    AttachmentEdit, EntryPatch, Framing, SearchQuery, Universe, Upload, copy_entries, export,
+    import, validate,
 };
 
 struct World {
@@ -129,6 +129,8 @@ fn the_text_files_name_the_picture_in_a_readable_line() {
     let list = [AttachmentEdit {
         sha256: sha.clone(),
         caption: "The *old* quay".into(),
+        in_box: false,
+        framing: Framing::default(),
     }];
     w.u.set_attachments(&w.salt, std::slice::from_ref(&sha), &list)
         .unwrap();

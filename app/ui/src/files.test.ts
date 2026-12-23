@@ -7,7 +7,7 @@ import { useFiles } from "./files";
 let lists: Record<string, Attachment[]>;
 let holds: Record<string, Promise<void>>;
 let refuse: Record<string, unknown>;
-const file = (sha256: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name: `${sha256}.png`, caption: "", picture: true, kind: "PNG", bytes: 1, width: 4, height: 3, ...more });
+const file = (sha256: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name: `${sha256}.png`, caption: "", picture: true, kind: "PNG", bytes: 1, width: 4, height: 3, in_box: false, framing: {}, ...more });
 const calls: string[] = [];
 const invoke = vi.fn(async (cmd: string, args: Record<string, unknown> | Uint8Array) => {
   if (cmd === "attach") {

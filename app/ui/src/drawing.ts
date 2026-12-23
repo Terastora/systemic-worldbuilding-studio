@@ -2,8 +2,8 @@
 import { assetData } from "./api";
 import { drawTerrain, PALETTES } from "./drawTerrain";
 
-/** `header`: the top of a page. `card`: a card. `round`: a seal in a list or on a chart, always filled unasked. `tile`: the gallery. `whole`: the large view. */
-export type How = "header" | "card" | "round" | "tile" | "whole";
+/** `header`: the top of a page. `card`: a card. `round`: a seal in a list or on a chart, always filled unasked. `box`: the fact box. `tile`: the gallery. `whole`: the large view. */
+export type How = "header" | "card" | "round" | "box" | "tile" | "whole";
 /** Across, down, size: see `Framed` in the core's pictures.rs. */
 export type Framed = [number, number, number];
 type Size = { width: number; height: number };

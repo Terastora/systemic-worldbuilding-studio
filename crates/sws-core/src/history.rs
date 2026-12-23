@@ -11,7 +11,9 @@ use ts_rs::TS;
 
 use crate::relationships::comparable;
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, EntryPatch, FieldDef, FieldKind, PastAttachment, SavedEntry, Universe};
+use crate::{
+    CoreError, EntryPatch, FieldDef, FieldKind, Framing, PastAttachment, SavedEntry, Universe,
+};
 
 /// Rows this close together (seconds) come from one save.
 const ONE_SAVE: f64 = 0.5;
@@ -38,6 +40,7 @@ pub struct PastEntry {
     pub canon_label: String,
     pub attributes: String,
     pub dates_meta: String,
+    pub box_caption: String,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
     /// Pictures and files, in their order then.
@@ -80,8 +83,8 @@ struct State {
     from_start: bool,
     aliases: BTreeSet<String>,
     tags: BTreeSet<String>,
-    /// SHA-256 → position, name and caption.
-    attachments: BTreeMap<String, (i64, String, String)>,
+    /// SHA-256 → position and the rest; whether its file is gone isn't looked up here.
+    attachments: BTreeMap<String, (i64, PastAttachment)>,
     archived: bool,
     /// The relationship the last row was about, if it was about one, and how it left it.
     relationship: Option<(String, Option<Map<String, Value>>)>,
@@ -100,19 +103,18 @@ impl State {
         }
     }
 
-    /// SHA-256, name and caption of the attachments, in their order.
-    fn attached(&self) -> Vec<(&String, &String, &String)> {
-        let mut all: Vec<_> = self.attachments.iter().collect();
-        all.sort_by_key(|(sha, (position, ..))| (*position, *sha));
-        all.into_iter()
-            .map(|(sha, (_, name, caption))| (sha, name, caption))
-            .collect()
+    /// The attachments in their order.
+    fn attached(&self) -> Vec<&PastAttachment> {
+        let mut all: Vec<_> = self.attachments.values().collect();
+        all.sort_by_key(|(position, a)| (*position, &a.sha256));
+        all.into_iter().map(|(_, a)| a).collect()
     }
 
     /// Adds one row of entity `id`.
     fn add(&mut self, row: &Logged, written: Written, id: &str) {
         let (op, mut logged) = (written.op, written.state);
-        let position = logged.get("position").and_then(Value::as_i64);
+        let number = |key| logged.get(key).and_then(Value::as_i64).unwrap_or_default();
+        let (position, in_box) = (number("position"), number("in_box") == 1);
         let mut take = |key: &str| match logged.remove(key) {
             Some(Value::String(s)) => Some(s),
             _ => None,
@@ -137,8 +139,15 @@ impl State {
                     "delete" => _ = self.attachments.remove(&sha),
                     _ => {
                         let mut text = |key| take(key).unwrap_or_default();
-                        let now = (position.unwrap_or_default(), text("name"), text("caption"));
-                        self.attachments.insert(sha, now);
+                        let now = PastAttachment {
+                            sha256: sha.clone(),
+                            name: text("name"),
+                            caption: text("caption"),
+                            in_box,
+                            framing: Framing::read(&text("framing")),
+                            gone: false,
+                        };
+                        self.attachments.insert(sha, (position, now));
                     }
                 }
             }
@@ -305,12 +314,10 @@ impl Universe {
             .query_map([ids], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         let mut attachments = vec![];
-        for (sha, name, caption) in state.attached() {
+        for a in state.attached() {
             attachments.push(PastAttachment {
-                sha256: sha.clone(),
-                name: name.clone(),
-                caption: caption.clone(),
-                gone: self.stored(sha)?.is_none(),
+                gone: self.stored(&a.sha256)?.is_none(),
+                ..a.clone()
             });
         }
         let (attributes, worked_out_now) =
@@ -323,6 +330,7 @@ impl Universe {
             canon_status: status,
             attributes: Value::Object(attributes).to_string(),
             dates_meta: Value::Object(state.object("dates_meta")).to_string(),
+            box_caption: state.text("box_caption").into(),
             archived: state.archived,
             aliases: state.aliases.into_iter().collect(),
             tags,
@@ -379,12 +387,17 @@ impl Universe {
         let (wanted, gone): (Vec<_>, Vec<_>) = past.attachments.iter().partition(back);
         let files_gone: Vec<String> = gone.into_iter().map(|a| a.name.clone()).collect();
         if wanted != now.attachments.iter().collect::<Vec<_>>() {
-            let list = wanted.into_iter().cloned();
-            let list: Vec<_> = list.map(|a| (a.sha256, a.name, a.caption)).collect();
+            let list: Vec<_> = wanted.into_iter().cloned().collect();
             self.write_attachments(id, &list)?;
         }
         let text = |e: &PastEntry| {
-            let parts = [&e.name, &e.summary, &e.body_md, &e.canon_status];
+            let parts = [
+                &e.name,
+                &e.summary,
+                &e.body_md,
+                &e.canon_status,
+                &e.box_caption,
+            ];
             let json = [&e.attributes, &e.dates_meta];
             (parts.map(String::clone), json.map(String::clone))
         };
@@ -408,6 +421,7 @@ impl Universe {
                 attributes: Some(past.attributes),
                 canon_status: Some(past.canon_status),
                 dates_meta: Some(past.dates_meta),
+                box_caption: Some(past.box_caption),
             },
         )?;
         tx.commit()?;
@@ -705,6 +719,7 @@ fn changes(
         ("summary", "Summary"),
         ("body_md", "Article"),
         ("canon_status", "Canon status"),
+        ("box_caption", "Caption of the fact box"),
     ] {
         if old.text(key) != new.text(key) {
             out.push(label.into());
