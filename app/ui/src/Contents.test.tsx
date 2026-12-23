@@ -59,7 +59,7 @@ beforeEach(() => {
   invoke.mockReset();
   const entry = () => ({
     id: "fords", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: body, canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [],
-    archived: false, own_version: true, aliases: [], tags: [], attachments: [{ sha256: "cc", name: "ledger.pdf", caption: "", picture: false, kind: "PDF", bytes: 3, width: 0, height: 0 }],
+    archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [{ sha256: "cc", name: "ledger.pdf", caption: "", picture: false, kind: "PDF", bytes: 3, width: 0, height: 0 }],
   });
   invoke.mockImplementation(async (cmd: string) => ({
     list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "war", key: "war", name: "War", count: 1, parent_type_id: null }],

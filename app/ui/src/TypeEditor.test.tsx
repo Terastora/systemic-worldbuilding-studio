@@ -42,13 +42,15 @@ beforeEach(() => {
     child_count: 0,
   };
   invoke.mockReset();
-  invoke.mockImplementation((cmd: string) => {
+  invoke.mockImplementation((cmd: string, args?: { fields: FieldDef[] }) => {
     const answers: Record<string, unknown> = {
       get_type: info,
+      with_new_key: args?.fields,
+      list_link_targets: [{ id: "varn", name: "House Varn" }, { id: "fen", name: "" }],
       preview_type_change: [{ description: "Add field 'Rank' (rank)", entries_affected: 0 }],
       apply_type_change: { ...info, schema_version: 5 },
       list_entries: [{ id: "ilse", name: "Ilse", summary: "" }],
-      get_entry: { attributes: '{"title": "Queen", "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
+      get_entry: { id: "e1", name: "Edda", calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "" }], attributes: '{"title": "Queen", "house": "varn", "allies": ["fen", "varn", "lost"], "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
     };
     return Promise.resolve(answers[cmd]);
   });
@@ -56,6 +58,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const props = { typeId: "chars", timeline: "canon", types, onChanged: vi.fn(), onDeleted: vi.fn() };
+const typeKey = (key: string) => {
+  fireEvent.change(screen.getByLabelText("Key"), { target: { value: key } });
+  fireEvent.blur(screen.getByLabelText("Key"));
+};
 const fieldList = () => screen.getByRole("list", { name: "Fields" });
 const sentFields = () => (invoke.mock.calls.find((c) => c[0] === "apply_type_change")![1] as { fields: FieldDef[] }).fields;
 
@@ -166,7 +172,7 @@ test("the_preview_keeps_a_renamed_fields_value_and_reloads_after_apply", async (
   const preview = await screen.findByRole("complementary", { name: "Preview" });
   await within(preview).findByText("Queen");
   fireEvent.click(within(fieldList()).getByRole("button", { name: "Title" }));
-  fireEvent.change(screen.getByLabelText("Key"), { target: { value: "rank" } });
+  typeKey("rank");
   expect(within(preview).getByText("Queen")).toBeTruthy();
   const entryLoads = () => invoke.mock.calls.filter((c) => c[0] === "get_entry").length;
   const before = entryLoads();
@@ -178,7 +184,7 @@ test("the_preview_keeps_a_renamed_fields_value_and_reloads_after_apply", async (
 test("a_key_typed_by_hand_stops_following_the_label", async () => {
   render(<TypeEditor {...props} />);
   fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
-  fireEvent.change(screen.getByLabelText("Key"), { target: { value: "custom" } });
+  typeKey("custom");
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Rank" } });
   expect((screen.getByLabelText("Key") as HTMLInputElement).value).toBe("custom");
 });
@@ -236,4 +242,13 @@ test("a_refused_review_is_brought_into_view_and_focused", async () => {
   await screen.findByRole("alert");
   expect(scroll.mock.contexts).toContain(screen.getByRole("alert"));
   expect(document.activeElement).toBe(screen.getByLabelText("Label"));
+});
+
+test("the_preview_names_linked_entries", async () => {
+  info = { ...info, fields: [...info.fields, f("allies", { kind: "reference_list" }), f("rival", { kind: "reference" })] };
+  render(<TypeEditor {...props} />);
+  const preview = await screen.findByRole("complementary", { name: "Preview" });
+  await within(preview).findByText("House Varn");
+  expect(within(preview).getByText("(no name), House Varn, an entry that is archived or no longer exists")).toBeTruthy();
+  expect(within(preview).getByText("Rival").parentElement!.textContent).toBe("Rival—");
 });

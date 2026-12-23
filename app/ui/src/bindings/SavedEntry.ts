@@ -13,4 +13,8 @@ relationships_changed: boolean,
 /**
  * The names of files a restore had to leave out, because they were deleted since.
  */
-files_gone: Array<string>, };
+files_gone: Array<string>, 
+/**
+ * The labels of fields a restore had a value for, but which are worked out now.
+ */
+worked_out_now: Array<string>, };

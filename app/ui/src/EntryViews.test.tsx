@@ -20,7 +20,7 @@ beforeEach(() => {
   maud = {
     id: "maud", type_id: "noble", type_name: "Noble", name: "Maud", summary: "Queen for twenty years", body_md: "She rode north.", canon_status: "canon", canon_label: "Canon",
     attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968","ticks":353320}}', linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], links: [], archived: false, own_version: true,
-    aliases: ["Owl"], tags: ["coast"], attachments: [{ sha256: "aa", name: "maud.png", caption: "", picture: true, kind: "PNG", bytes: 9, width: 10, height: 10 }],
+    aliases: ["Owl"], tags: ["coast"], calculated: [], attachments: [{ sha256: "aa", name: "maud.png", caption: "", picture: true, kind: "PNG", bytes: 9, width: 10, height: 10 }],
   };
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: { id?: string; patch?: Record<string, string> } = {}) => {
@@ -85,6 +85,20 @@ const refuses = vi.spyOn(MarkdownSerializer.prototype, "serialize").mockImplemen
   act(() => void editor.commands.undo());
   await click(button("Facts"));
   expect(button("Facts").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a_result_stands_with_the_fields_in_both_views", async () => {
+  maud.calculated = [{ key: "epithet", shown: "about 46", needs: [], how: "" }];
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: object) => {
+    const answer = await plain(cmd, args);
+    return cmd === "get_type" ? { ...answer, fields: [{ ...field("epithet", "Age"), kind: "calculated" }] } : answer;
+  });
+  await openMaud();
+  expect(details().getByText("about 46")).toBeTruthy();
+  await click(button("Facts"));
+  expect(facts().getByText("about 46")).toBeTruthy();
+  expect(details().queryByText("about 46")).toBeNull();
 });
 
 test("a_field_changed_in_the_facts_is_saved_once_and_shows_in_the_article", async () => {

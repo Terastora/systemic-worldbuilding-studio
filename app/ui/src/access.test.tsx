@@ -20,7 +20,7 @@ const person = {
 const ilse = {
   id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "Queen", canon_status: "canon", canon_label: "Canon", archived: false, own_version: true, aliases: ["Owl"], tags: ["coast"],
   body_md: "## Youth\n\nBorn in [Saltmarch](swu://entity/salt).\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] one",
-  attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
+  calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
   attachments: [
     { sha256: "aa", name: "harbour.png", caption: "The harbour", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380 },
@@ -28,7 +28,7 @@ const ilse = {
     { sha256: "cc", name: "ledger.pdf", caption: "Tolls", picture: false, kind: "PDF", bytes: 3e6, width: 0, height: 0 },
   ],
 };
-const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [], attachments: [] };
+const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [], attachments: [], calculated: [] };
 const kinds = [{
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "", inverse_past: "", by_field: { field: "f-rank", words: {} } },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,

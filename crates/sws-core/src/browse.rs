@@ -7,8 +7,10 @@ use rusqlite::{OptionalExtension, named_params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::calculated::Source;
+use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
-use crate::{Attachment, CoreError, Universe, links};
+use crate::{Attachment, Calculated, CoreError, Universe, links};
 
 /// An entity type with how many entries are visible in the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -67,6 +69,8 @@ pub struct Entry {
     pub tags: Vec<String>,
     /// Pictures and files, in the author's order.
     pub attachments: Vec<Attachment>,
+    /// The type's calculated fields, worked out now. Never stored.
+    pub calculated: Vec<Calculated>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -188,6 +192,7 @@ impl Universe {
                     aliases: Vec::new(),
                     tags: Vec::new(),
                     attachments: Vec::new(),
+                    calculated: Vec::new(),
                 };
                 Ok((entry, r.get::<_, String>(12)?))
             })
@@ -232,6 +237,13 @@ impl Universe {
             "SELECT t.name FROM entity_tag et JOIN tag t ON t.id = et.tag_id WHERE et.entity_id = ?1 ORDER BY t.name COLLATE NOCASE",
         )?;
         entry.attachments = self.attachments(id)?;
+        let of = Source {
+            type_id: &entry.type_id,
+            name: &entry.name,
+            values: &object(&entry.attributes),
+            dates: &object(&entry.dates_meta),
+        };
+        entry.calculated = self.calculated(timeline, of)?;
         Ok(Some(entry))
     }
 

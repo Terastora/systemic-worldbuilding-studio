@@ -145,7 +145,7 @@ erDiagram
     {"key": "polity_form", "type": "enum",
      "values": ["empire", "federation", "city_state", "tribal", "nomadic", "corporate", "stateless"],
      "allow_custom": true},
-    {"key": "density", "type": "calculated", "expression": "entity.population / entity.area.value"}
+    {"key": "age", "kind": "calculated", "calculation": {"expression": "years(entry._from, entry._to)"}}
   ],
   "validation": [
     {"expression": "!has(entity.population) || entity.population >= 0", "severity": "error"}
@@ -155,11 +155,11 @@ erDiagram
 
 - `temporal: true` allows dated `assertion` rows for the field.
 - `date` fields store the same interval-plus-entered-form structure as fact columns: `{"lo": …, "hi": …, "calendar": "…", "entered": "…", "precision": "…"}`.
-- **Calculated fields** are evaluated against the *resolved* state, so in an as-of view or an alternate timeline they use that view's values. They are never stored. Aggregates over related entities (count, sum over a relationship type) are provided as a small set of built-in expression functions implemented by the core, not by CEL graph access (M3).
+- **Calculated fields** (implemented, #23: `calculated.rs`, the language in `expression.rs`) are evaluated against the *resolved* state, so in an alternate timeline (and later in an as-of view) they use that view's values. Results are never stored: only `calculation` is, with `expression` and, for the editor, `chosen` (`recipe` and `blanks`, the ready-made sentence it was made with; it counts only while it still gives exactly the text of `expression`). An expression sees the entry's own name, dates and fields, other calculated fields of the type and its parents, and one link further the name, dates and plain fields of linked entries. After every change to types all calculations are checked in the same transaction, and one that breaks undoes the change; one that was already broken (an import) doesn't stand in the way. Aggregates over relationships (count, sum over a relationship type) are planned as built-in functions implemented by the core, not by CEL graph access (M3).
 
 ## Schema evolution
 
-**Database format (implemented, #6).** The per-universe database carries `universe_meta.schema_version`. Migrations are numbered SQL files embedded in `sws-core`, forward-only, one transaction per step. Opening an older universe first copies it to `backups/pre-migration-v<old>-<UTC time>.sqlite` (`VACUUM INTO`); a newer version is refused untouched. Version 2 adds the core tables above plus `dates_meta` (the author's entered date form) on `entity_version`, `relationship` and `assertion`. Version 6 (#21) adds the name, wording and limits of kinds of relationship, `status` and `notes` of relationships, and indexes for their history. Version 7 adds the folders. Version 8 adds the attachments (#24). Version 9 adds the saved views (#22). Timeline resolution lives in one function (`sws-core` `resolve`), and query-plan tests at 10k entities / 100k relationships fail on any full scan, any sweep through a timeline index, or any AUTOMATIC index on a stored table; the in-query timeline chain (a few rows) may use one, and the whole-timeline listing may scan its own table because its answer is that table, and so may listing a kind that every relationship has.
+**Database format (implemented, #6).** The per-universe database carries `universe_meta.schema_version`. Migrations are numbered SQL files embedded in `sws-core`, forward-only, one transaction per step. Opening an older universe first copies it to `backups/pre-migration-v<old>-<UTC time>.sqlite` (`VACUUM INTO`); a newer version is refused untouched. Version 2 adds the core tables above plus `dates_meta` (the author's entered date form) on `entity_version`, `relationship` and `assertion`. Version 6 (#21) adds the name, wording and limits of kinds of relationship, `status` and `notes` of relationships, and indexes for their history. Version 7 adds the folders. Version 8 adds the attachments (#24). Version 9 adds the saved views (#22). Version 10 changes no table: types can have calculated fields (#23), and an older app has to say that it needs an update instead of calling such a type damaged. Timeline resolution lives in one function (`sws-core` `resolve`), and query-plan tests at 10k entities / 100k relationships fail on any full scan, any sweep through a timeline index, or any AUTOMATIC index on a stored table; the in-query timeline chain (a few rows) may use one, and the whole-timeline listing may scan its own table because its answer is that table, and so may listing a kind that every relationship has.
 
 **Type schemas.** Type schemas are versioned. Each `entity_version` records the `schema_version` it satisfies. A schema change is a **declarative migration** (add, rename or remove a field; change its type with a conversion; split or merge enum values; move a field to a parent or child type). It is previewed with counts and samples, applied in one transaction after an automatic backup, and recorded in the revision log.
 
@@ -167,7 +167,7 @@ A field rename or removal must update **everything keyed by field key**:
 - `entity_version.attributes` of the type and of every child type that inherits the field
 - `assertion.field_key` rows
 - expression indexes on the field
-- CEL expressions in calculated fields, validation rules and simulation rules
+- CEL expressions in calculated fields (implemented, `write_schema`), validation rules and simulation rules
 - saved queries and map layer filters
 - reference rows with that `field_key`
 - type schemas of child types

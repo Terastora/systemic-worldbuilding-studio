@@ -24,7 +24,7 @@ document.elementFromPoint = () => null;
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 8, created_at: "2026-12-21T00:00:00Z", archived: false };
 const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, ...more });
 const entry = (id: string, name: string, attachments: Attachment[] = []) => ({
-  id, type_id: "place", type_name: "Places", name, summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
+  id, type_id: "place", type_name: "Places", name, summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
   linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
 });
 const HARBOUR = () => [file("h", "harbour.png", { caption: "The harbour" }), file("p", "ledger.pdf", { picture: false, kind: "PDF", caption: "Tolls" }), file("m", "arms.png")];

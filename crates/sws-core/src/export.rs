@@ -22,7 +22,7 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 5;
+const FORMAT_VERSION: u32 = 6;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
@@ -206,6 +206,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
     let name = settings.get("name").ok_or_else(|| missing("name"))?;
     if !settings.contains_key("id") || !settings.contains_key("created_at") {
         return Err(missing("id or created_at"));
+    }
+    if let Some(days) = settings.get("calendar_year_days") {
+        crate::types::read_year_days(days).map_err(|e| refused(e.to_string()))?;
     }
     let mut lists = vec![];
     for (list, table, _) in LISTS {

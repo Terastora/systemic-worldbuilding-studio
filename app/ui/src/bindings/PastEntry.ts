@@ -8,4 +8,8 @@ export type PastEntry = { name: string, summary: string, body_md: string, canon_
 /**
  * Pictures and files, in their order then.
  */
-attachments: Array<PastAttachment>, archived: boolean, };
+attachments: Array<PastAttachment>, archived: boolean, 
+/**
+ * The labels of fields that had a value then and are worked out now.
+ */
+worked_out_now: Array<string>, };

@@ -22,12 +22,16 @@ use ts_rs::TS;
 use crate::EnumOption;
 use crate::types::{whole_years, year_of, year_start};
 
+mod say;
+pub use say::Phrase;
+
 const CHARACTERS: usize = 500;
 const BRACKETS: usize = 16;
 const DEPTH: usize = 32;
 const STEPS: u64 = 10_000;
-// More in tests: a slow and busy machine must not mix it up with the limit on steps.
-const TIME: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 50 });
+const TIME: Duration = Duration::from_millis(50 * UNOPTIMISED);
+/// More without optimisation: a slow and busy machine must not mix it up with the limit on steps.
+pub(crate) const UNOPTIMISED: u64 = if cfg!(debug_assertions) { 40 } else { 1 };
 const LINKED: usize = 1_000;
 const TEXT: usize = 2_000;
 const RESULT: usize = 10_000;
@@ -48,11 +52,13 @@ pub(crate) enum Sort {
 }
 
 /// What an entry offers: key → label and sort.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Shape {
     /// The type's name ("Person"), for messages.
     pub what: String,
     pub names: BTreeMap<String, (String, Sort)>,
+    /// Keys it has but doesn't offer → what to say about them.
+    pub refused: BTreeMap<String, String>,
 }
 
 /// A value. What an entry doesn't have is left out of its map.
@@ -118,17 +124,7 @@ struct Place {
 
 impl Expression {
     pub(crate) fn check(source: &str, entry: &Shape) -> Result<Expression, Vec<Mistake>> {
-        let mut c = Checker {
-            source,
-            entry,
-            tokens: Vec::new(),
-            closing: HashMap::new(),
-            info: SourceInfo::default(),
-            loops: Vec::new(),
-            uses: Vec::new(),
-            places: Vec::new(),
-            mistakes: Vec::new(),
-        };
+        let mut c = Checker::new(source, entry);
         // A panic here would poison the session's lock, and the app would need a restart.
         let checked =
             catch_unwind(AssertUnwindSafe(|| c.check())).unwrap_or_else(|_| c.unreadable(0));
@@ -147,6 +143,17 @@ impl Expression {
             }),
             _ => Err(c.mistakes),
         }
+    }
+
+    /// Whether it is just the time between two dates that are filled in.
+    pub(crate) fn is_span(&self) -> bool {
+        let Expr::Call(c) = &self.tree.expr else {
+            return false;
+        };
+        [YEARS, DAYS].contains(&c.func_name.as_str())
+            && c.args[1..]
+                .iter()
+                .all(|a| matches!(a.expr, Expr::Select(_)))
     }
 
     pub(crate) fn result(&self) -> &Sort {
@@ -252,7 +259,7 @@ impl Expression {
                 return Outcome::Needs(labels);
             }
             Err(ExecutionError::Interrupted | ExecutionError::IterationBudgetExceeded { .. }) => {
-                return Outcome::Failed("This has too much to go through.".into());
+                return Outcome::Failed(TOO_MUCH.into());
             }
             _ => return Outcome::Failed(UNKNOWN.into()),
         };
@@ -263,6 +270,43 @@ impl Expression {
     }
 }
 
+/// Whether a text has this key anywhere, also in one that can't be read.
+pub(crate) fn has_key(source: &str, key: &str) -> bool {
+    let nothing = Shape::default();
+    let mut c = Checker::new(source, &nothing);
+    if longer(source, CHARACTERS) {
+        return false;
+    }
+    c.scan();
+    let text = |t: &Token| source[t.start..t.end].trim_matches(['"', '\'']) == key;
+    c.tokens.iter().any(text)
+}
+
+/// The keys that stand after `entry` in a text, whether it is right or not: what must be known before it is checked.
+pub(crate) fn mentions(source: &str) -> Vec<String> {
+    let nothing = Shape::default();
+    let mut c = Checker::new(source, &nothing);
+    if longer(source, CHARACTERS) {
+        return Vec::new();
+    }
+    c.scan();
+    let text = |t: &Token| &source[t.start..t.end];
+    let mut keys = Vec::new();
+    for three in c.tokens.windows(3) {
+        let key = match (text(&three[0]), text(&three[1])) {
+            ("entry", ".") => text(&three[2]),
+            ("entry", "[") => text(&three[2]).trim_matches(['"', '\'']),
+            _ => continue,
+        };
+        if !keys.iter().any(|k| k == key) {
+            keys.push(key.to_string());
+        }
+    }
+    keys
+}
+
+/// Perhaps not on a faster computer.
+pub(crate) const TOO_MUCH: &str = "This has too much to go through.";
 const UNKNOWN: &str = "This couldn't be worked out.";
 const TOO_LARGE: &str = "The number is too large.";
 
@@ -406,7 +450,7 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn member(key: &str) -> String {
+pub(crate) fn member(key: &str) -> String {
     match RESERVED.contains(&key) {
         true => format!("[\"{key}\"]"),
         false => format!(".{key}"),
@@ -462,7 +506,21 @@ struct Checker<'a> {
     mistakes: Vec<Mistake>,
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
+    fn new(source: &'a str, entry: &'a Shape) -> Self {
+        Checker {
+            source,
+            entry,
+            tokens: Vec::new(),
+            closing: HashMap::new(),
+            info: SourceInfo::default(),
+            loops: Vec::new(),
+            uses: Vec::new(),
+            places: Vec::new(),
+            mistakes: Vec::new(),
+        }
+    }
+
     fn check(&mut self) -> Option<Node> {
         let all = self.source.len();
         if self.source.trim().is_empty() {
@@ -1228,6 +1286,9 @@ impl Checker<'_> {
                 let (start, instead) = self.other_key(token, right);
                 return self.mistake_instead(start, end, message, Some(instead));
             }
+            if let Some(why) = shape.refused.get(key) {
+                return self.mistake(name.start, end, why.clone());
+            }
             if is_date_field(shape) {
                 let message = format!("{} has only .from and .to.", of.label);
                 return self.mistake(start, end, message);
@@ -1324,8 +1385,19 @@ impl Checker<'_> {
                     );
                     return self.mistake(a.start, a.end, message);
                 }
-                let own = if *word == "sum" { SUM } else { COUNT };
-                (Sort::Number, call(own, vec![a.tree]))
+                let tree = match self.entry.names.get(&a.path[0]) {
+                    // The field too: with nothing in it there is no sum, but if a filter leaves nothing it is 0.
+                    Some((label, _)) if *word == "sum" => {
+                        let list = node(Expr::Select(SelectExpr {
+                            operand: Box::new(ident(ENTRY)),
+                            field: a.path[0].clone(),
+                            test: false,
+                        }));
+                        call(SUM, vec![a.tree, list, text(label)])
+                    }
+                    _ => call(COUNT, vec![a.tree]),
+                };
+                (Sort::Number, tree)
             }
             ("years" | "days", [a, b]) => {
                 let a = self.walk(a).and_then(|a| self.expect(a, &Sort::Date, word));
@@ -1692,7 +1764,7 @@ static ENV: LazyLock<Arc<Env>> = LazyLock::new(|| {
         (PLAIN, 1, plain),
         (HAS, 2, has),
         (COUNT, 1, count),
-        (SUM, 1, sum),
+        (SUM, 3, sum),
         (RECKON, 3, reckon),
         (COMPARE, 4, compare),
         (YEARS, 3, |args| between(args, whole_years)),
@@ -1735,24 +1807,33 @@ fn plain<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
 
 fn has<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     let of = args[0].as_indexer().ok_or_else(|| failed(UNKNOWN))?;
-    let missing = matches!(
-        of.get(args[1].as_ref()),
-        Err(ExecutionError::FunctionError { function, .. }) if function == MISSING
-    );
+    let missing = match of.get(args[1].as_ref()) {
+        Err(ExecutionError::FunctionError { function, .. }) => function == MISSING,
+        Ok(value) => value
+            .downcast_ref::<CelList>()
+            .is_some_and(|list| list.inner().is_empty()),
+        Err(_) => false,
+    };
     Ok(CowVal::owned(CelBool::from(!missing)))
 }
 
-fn items<'a, 'v>(args: &'a Args<'_, 'v>) -> Result<&'a [Box<dyn Val + 'v>], ExecutionError> {
-    let list = args[0].downcast_ref::<CelList>();
+fn items<'a, 'v>(
+    args: &'a Args<'_, 'v>,
+    i: usize,
+) -> Result<&'a [Box<dyn Val + 'v>], ExecutionError> {
+    let list = args[i].downcast_ref::<CelList>();
     Ok(list.ok_or_else(|| failed(UNKNOWN))?.inner())
 }
 
 fn count<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
-    decimal(items(&args)?.len() as f64)
+    decimal(items(&args, 0)?.len() as f64)
 }
 
 fn sum<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
-    let numbers = items(&args)?
+    if items(&args, 1)?.is_empty() {
+        return Err(ExecutionError::function_error(MISSING, sign(&args, 2)?));
+    }
+    let numbers = items(&args, 0)?
         .iter()
         .filter_map(|n| n.downcast_ref::<CelDouble>());
     decimal(numbers.map(|n| *n.inner()).sum())
@@ -1937,6 +2018,7 @@ impl<'a> Row<'a> {
         }
         match datum.and_then(|d| value(d, sort, &label)) {
             Some(value) => value,
+            None if matches!(sort, Sort::List(_)) => Ok(Box::new(CelList::from(Vec::new()))),
             None => Err(ExecutionError::function_error(MISSING, label())),
         }
     }

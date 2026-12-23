@@ -227,7 +227,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 5);
+    assert_eq!(again["format_version"], 6);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -358,6 +358,16 @@ fn an_export_from_before_format_5_has_no_saved_views() {
     assert_eq!(again, before);
 }
 
+/// Formats 5 and 6 only allow more; a file in format 4 has everything it needs.
+#[test]
+fn an_export_in_format_4_is_read() {
+    let (tmp, dir) = universe();
+    let made = export(&dir, None, false).unwrap();
+    let text = json(&made.path).replace("\"format_version\": 6", "\"format_version\": 4");
+    std::fs::write(Path::new(&made.path).join("universe.json"), text).unwrap();
+    import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
+}
+
 /// An undo right after an import must not take away what came with it.
 #[test]
 fn an_import_without_history_is_one_save() {
@@ -413,7 +423,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     };
     refuse(&good[..good.len() / 2], "can't be read");
     refuse(
-        &good.replace("\"format_version\": 5", "\"format_version\": 6"),
+        &good.replace("\"format_version\": 6", "\"format_version\": 7"),
         "newer version",
     );
     refuse(

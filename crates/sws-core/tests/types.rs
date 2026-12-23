@@ -20,6 +20,7 @@ fn field(key: &str, kind: FieldKind) -> FieldDef {
         pattern: None,
         options: vec![],
         target_type: None,
+        calculation: None,
     }
 }
 

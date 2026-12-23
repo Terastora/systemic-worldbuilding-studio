@@ -42,6 +42,7 @@ const ilse: Entry = {
   aliases: [],
   tags: [],
   attachments: [],
+  calculated: [],
 };
 const salt: Entry = { ...ilse, id: "salt", type_id: "place", type_name: "Places", name: "Saltmarch", summary: "A drowned kingdom", body_md: "", attributes: "{}", dates_meta: "{}", linked_from: [] };
 

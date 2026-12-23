@@ -240,6 +240,7 @@ fn queries() -> Vec<(&'static str, String)> {
         ("entries with their folders", crate::folders::filed_sql(crate::browse::SUMMARY_COLUMNS)),
         ("attachments of an entry", crate::attachments::LIST_SQL.into()),
         ("live link targets", crate::browse::links_sql()),
+        ("entries a calculation reads", crate::calculated::linked_sql()),
         ("find entries", crate::browse::find_sql(false)),
         ("find entries of some types", crate::browse::find_sql(true)),
         ("search by words", crate::search::candidates_sql(&[":q"])),

@@ -89,7 +89,7 @@ export default function Search({
     if (!type) return;
     let live = true;
     getType(type)
-      .then((t) => live && setFields([...t.inherited.map((i) => i.field), ...t.fields].filter((f) => f.indexed)))
+      .then((t) => live && setFields([...t.inherited.map((i) => i.field), ...t.fields].filter((f) => f.indexed && f.kind !== "calculated")))
       .catch(fail);
     return () => {
       live = false;

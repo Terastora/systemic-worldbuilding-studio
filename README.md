@@ -42,7 +42,7 @@ Fully functional without generative AI or any online service · local-first data
 | [Review log](docs/m0/review-log.md) | Independent review findings and how each was handled |
 | [Verification log](docs/m0/verification-log.md) | Commands and results behind version/status claims |
 
-Also: [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [KNOWN_ISSUES.md](KNOWN_ISSUES.md)
+Also: [Writing a calculation](docs/calculations.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [KNOWN_ISSUES.md](KNOWN_ISSUES.md)
 
 ## Running the M0 checks
 

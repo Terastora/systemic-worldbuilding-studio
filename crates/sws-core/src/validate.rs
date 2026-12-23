@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
@@ -12,7 +13,10 @@ use crate::archive::copy_hashed;
 use crate::export::asset_paths;
 use crate::migrate::{self, SCHEMA_VERSION};
 use crate::universe::DB_FILE;
-use crate::{CoreError, FieldDef, Universe};
+use crate::{CoreError, FieldDef, FieldKind, Universe};
+
+/// For the calculations of all entries together. Each has limits of its own, but there may be very many.
+const CALCULATING: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Validation {
@@ -24,6 +28,8 @@ pub struct Validation {
     pub entries_checked: u32,
     /// Pictures and attached files.
     pub pictures_checked: u32,
+    /// Entries whose calculated fields there was no time left to check.
+    pub calculations_not_checked: u32,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -142,6 +148,13 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
         match serde_json::from_str::<Value>(&attributes) {
             Ok(values) if values.is_object() => {
                 if let Some(fields) = fields.get(&type_id) {
+                    for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
+                        let value = values.get(&f.key).filter(|v| !v.is_null() && *v != "");
+                        problems.extend(value.map(|v| {
+                            let label = &f.label;
+                            format!("{label} is worked out, but a value is stored under it too, which isn't shown: {v}")
+                        }));
+                    }
                     match universe.field_errors(fields, &values) {
                         Ok(errors) => problems.extend(errors.into_iter().map(|e| e.message)),
                         Err(e) => found.damage.push(format!("{name} ({id}): {e}")),
@@ -160,6 +173,22 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
                 timeline: timeline.clone(),
                 problem,
             }));
+    }
+
+    match universe.unreadable_calculations() {
+        Ok(why) => found.damage.extend(why),
+        Err(e) => found
+            .damage
+            .push(format!("the calculations can't be read: {e}")),
+    }
+    match universe.calculation_problems(Instant::now() + CALCULATING) {
+        Ok((problems, _, left)) => {
+            found.entry_problems.extend(problems);
+            found.calculations_not_checked = left;
+        }
+        Err(e) => found
+            .damage
+            .push(format!("the calculations can't be checked: {e}")),
     }
 
     match crate::folders::circles(&tx) {

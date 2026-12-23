@@ -636,3 +636,20 @@ A release build of `c9a9aad` with its own identifier and a scratch universe, dar
 | 7 | New kind of relationship; a kind's page; the line in a window 480 px wide | Pass (looked at) |
 
 Not run by hand: dragging an entry from the folders onto the relationships (tried only in a separate browser with made-up data), changing a kind that is in use, the light theme, Linux, a screen reader.
+
+## 2026-12-23: calculated fields (issue #23), Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and a scratch universe, dark mode, 1400×900 unless said otherwise, driven with real key presses through the web view's debugging port. The build also held the branch with adjustable pictures; the code of the calculated fields is the same.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Edit type, add a field, kind "Calculated" | Pass: "Whole years from From to To" is filled in, with results for five entries at once ("about 58", "empty: To isn't filled in") |
+| 2 | Name it, review, apply, open an entry | Pass: 52 beside the dates; the button beside it says how it was worked out |
+| 3 | Write it by hand with a mistake (`entry._toe`) | Pass: "Noble has no field called “_toe”." |
+| 4 | Correct it (`years(entry._from, entry._to) + 1`) | Pass: "Whole years from From to To plus 1.", results follow |
+| 5 | A second field that uses the first (`entry.age / 2`) | Pass: 26.5 on the entry's page |
+| 6 | Type `age (o` as a key, leave the box | Pass: refused in words, the old key is back (it blanked the app before the review) |
+| 7 | Type another key and click "Review and apply" straight from the box | Pass: the second field's calculation follows by itself |
+| 8 | 480 px wide | Pass (looked at) |
+
+Found and fixed: the list of changes named only the new key when the calculation had changed too (covered by `a_new_key_does_not_hide_what_else_changed`; not repeated by hand). Not run by hand: the light theme, Linux, a screen reader, a universe with hundreds of linked entries.

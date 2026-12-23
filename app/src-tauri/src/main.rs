@@ -9,12 +9,12 @@ use std::sync::{LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use sws_core::{
-    Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Copier, CoreError,
-    CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink, ExportInfo,
-    FieldDef, FiledMatches, Filing, Folders, Graph, GraphPreset, GraphQuery, HistoryInfo,
-    LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch, RelationshipType,
-    Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo,
-    UniverseInfo, UniverseSummary, UnusedFiles, Upload,
+    Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked, Copier,
+    CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink,
+    Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Graph, GraphPreset, GraphQuery,
+    HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch,
+    RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo,
+    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -755,6 +755,38 @@ fn preview_type_change(
 }
 
 #[tauri::command(async)]
+fn check_calculation(
+    state: State<'_, AppState>,
+    timeline: String,
+    type_id: String,
+    fields: Vec<FieldDef>,
+    field_id: String,
+) -> Result<Checked, CoreError> {
+    session(&state).with_current(|u| u.check_calculation(&timeline, &type_id, &fields, &field_id))
+}
+
+#[tauri::command(async)]
+fn with_new_key(
+    state: State<'_, AppState>,
+    type_id: String,
+    fields: Vec<FieldDef>,
+    field_id: String,
+    key: String,
+) -> Result<Vec<FieldDef>, CoreError> {
+    session(&state).with_current(|u| u.with_new_key(&type_id, &fields, &field_id, &key))
+}
+
+#[tauri::command(async)]
+fn explain_calculation(
+    state: State<'_, AppState>,
+    timeline: String,
+    id: String,
+    key: String,
+) -> Result<Explained, CoreError> {
+    session(&state).with_current(|u| u.explain_calculation(&timeline, &id, &key))
+}
+
+#[tauri::command(async)]
 fn apply_type_change(
     state: State<'_, AppState>,
     id: String,
@@ -894,6 +926,9 @@ fn main() {
             delete_type,
             preview_type_change,
             apply_type_change,
+            check_calculation,
+            explain_calculation,
+            with_new_key,
             create_entry,
             update_entry,
             set_aliases,

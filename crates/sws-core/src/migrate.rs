@@ -17,6 +17,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (7, include_str!("../migrations/0007_folders.sql")),
     (8, include_str!("../migrations/0008_attachments.sql")),
     (9, include_str!("../migrations/0009_saved_queries.sql")),
+    (10, include_str!("../migrations/0010_calculated_fields.sql")),
 ];
 
 /// The newest schema version this build can read and write.
@@ -95,4 +96,28 @@ pub(crate) fn snapshot(conn: &Connection, to: &Path, version: u32) -> Result<(),
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MIGRATIONS;
+
+    /// A universe that was upgraded past a missing version would never get it.
+    #[test]
+    fn no_version_is_missing() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/migrations");
+        let files = std::fs::read_dir(folder).unwrap();
+        let mut files: Vec<u32> = files
+            .map(|f| {
+                f.unwrap().file_name().to_string_lossy()[..4]
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        files.sort();
+        let versions: Vec<u32> = MIGRATIONS.iter().map(|(v, _)| *v).collect();
+        assert_eq!(versions, files, "each file is in the list, in order");
+        let all: Vec<u32> = (1..=versions.len() as u32).collect();
+        assert_eq!(versions, all);
+    }
 }
