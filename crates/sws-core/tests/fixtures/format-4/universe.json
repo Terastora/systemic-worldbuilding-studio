@@ -55,14 +55,12 @@
 "validation_issues": [
 ],
 "assets": [
-{"sha256": "48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655", "ext": "png", "filename": "map.png", "bytes": 137, "width": 8, "height": 6} ,
 {"sha256": "83c0cc8e8ef518bb3b937d6c487f6aacd3d82df7a4ab5c96e2845d6f99d9305c", "ext": "png", "filename": "ida 1.png", "bytes": 136, "width": 8, "height": 6} ,
-{"sha256": "86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b", "ext": "bin", "filename": "ledger.pdf", "bytes": 8, "width": 0, "height": 0} ,
+{"sha256": "9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28", "ext": "bin", "filename": "Letter.pdf", "bytes": 15, "width": 0, "height": 0} ,
 {"sha256": "aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301", "ext": "png", "filename": "ida 2.png", "bytes": 137, "width": 8, "height": 6}
 ],
 "attachments": [
-{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655", "name": "map.png", "caption": "The coast", "position": 1} ,
-{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b", "name": "ledger.pdf", "caption": "", "position": 0}
+{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28", "name": "Letter.pdf", "caption": "to Wren", "position": 0}
 ],
 "pictures": [
 {"owner": "entry:01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301"}
@@ -100,11 +98,8 @@
 {"seq": 51, "record_kind": "picture", "record_key": "entry:01a29ea3-62b8-73b8-abb8-7149246f9245", "op": "insert", "state": {"owner":"entry:01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"83c0cc8e8ef518bb3b937d6c487f6aacd3d82df7a4ab5c96e2845d6f99d9305c"}, "changed_at": "2026-12-22T22:23:08.503Z"} ,
 {"seq": 52, "record_kind": "asset", "record_key": "aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301", "op": "insert", "state": {"sha256":"aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301","ext":"png","filename":"ida 2.png","bytes":137,"width":8,"height":6}, "changed_at": "2026-12-22T22:23:08.512Z"} ,
 {"seq": 53, "record_kind": "picture", "record_key": "entry:01a29ea3-62b8-73b8-abb8-7149246f9245", "op": "update", "state": {"owner":"entry:01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301"}, "changed_at": "2026-12-22T22:23:08.512Z"} ,
-{"seq": 54, "record_kind": "asset", "record_key": "48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655", "op": "insert", "state": {"sha256":"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655","ext":"png","filename":"map.png","bytes":137,"width":8,"height":6}, "changed_at": "2026-12-23T08:08:51.352Z"} ,
-{"seq": 55, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655","name":"map.png","caption":"","position":0}, "changed_at": "2026-12-23T08:08:51.353Z"} ,
-{"seq": 56, "record_kind": "asset", "record_key": "86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b", "op": "insert", "state": {"sha256":"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b","ext":"bin","filename":"ledger.pdf","bytes":8,"width":0,"height":0}, "changed_at": "2026-12-23T08:08:51.362Z"} ,
-{"seq": 57, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b","name":"ledger.pdf","caption":"","position":1}, "changed_at": "2026-12-23T08:08:51.362Z"} ,
-{"seq": 58, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b\"]", "op": "update", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b","name":"ledger.pdf","caption":"","position":0}, "changed_at": "2026-12-23T08:08:51.367Z"} ,
-{"seq": 59, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655\"]", "op": "update", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655","name":"map.png","caption":"The coast","position":1}, "changed_at": "2026-12-23T08:08:51.367Z"}
+{"seq": 54, "record_kind": "asset", "record_key": "9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28", "op": "insert", "state": {"sha256":"9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28","ext":"bin","filename":"Letter.pdf","bytes":15,"width":0,"height":0}, "changed_at": "2026-12-23T03:38:02.722Z"} ,
+{"seq": 55, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28","name":"Letter.pdf","caption":"","position":0}, "changed_at": "2026-12-23T03:38:02.722Z"} ,
+{"seq": 56, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28\"]", "op": "update", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"9b7ffeaae4edce68785b59f4f0d71ea2a26368dd13243c9a616fb762661def28","name":"Letter.pdf","caption":"to Wren","position":0}, "changed_at": "2026-12-23T03:38:02.726Z"}
 ]
 }

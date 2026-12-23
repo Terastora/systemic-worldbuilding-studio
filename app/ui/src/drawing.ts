@@ -1,8 +1,9 @@
 // Every picture and drawn map on the screen is drawn here, in the screen's own pixels: anything else is blurred.
+import { assetData } from "./api";
 import { drawTerrain, PALETTES } from "./drawTerrain";
 
-/** `header`: the top of a page. `card`: cards and rounds. `tile`: the gallery. `whole`: the large view. */
-export type How = "header" | "card" | "tile" | "whole";
+/** `header`: the top of a page. `card`: a card. `round`: a seal in a list or on a chart, always filled unasked. `tile`: the gallery. `whole`: the large view. */
+export type How = "header" | "card" | "round" | "tile" | "whole";
 /** Across, down, size: see `Framed` in the core's pictures.rs. */
 export type Framed = [number, number, number];
 type Size = { width: number; height: number };
@@ -25,7 +26,7 @@ export function place(how: How, { width, height }: Size, w: number, h: number, s
   // Beside the map, it grows no more than it must to be as high as the header.
   const high = Math.max(1, h / height);
   if (own && high > MOST_ENLARGED) return null;
-  const scale = how === "whole" ? Math.min(1, w / width, h / height) : Math.min(fill, own ? high : MOST_ENLARGED);
+  const scale = how === "whole" ? Math.min(1, w / width, h / height) : Math.min(fill, how === "round" ? Infinity : own ? high : MOST_ENLARGED);
   const [pw, ph] = [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
   // Cropped, more of the top is kept: that is where faces and skylines are.
   const top = ph > h && how !== "tile" ? 0.35 : 0.5;
@@ -231,6 +232,9 @@ async function layer({ sha, read }: Picture, how: How, set: Framed | undefined, 
   if (made !== undefined) keep(key, made);
   return made;
 }
+
+/** A picture in `side` × `side` pixels, for a drawing of its own; `set`: as the author placed it in rounds. Undefined: not wanted any more. */
+export const square = async (sha: string, side: number, wanted: () => boolean, set?: Framed) => (await layer({ sha, read: () => assetData(sha) }, "round", set, side, side, wanted))?.canvas;
 
 type Drawn = { seed: string; zoom: number; theme: "dark" | "light"; how: How; picture?: Picture; set?: Framed; list?: boolean; told?: (shows: "picture" | "map" | "bad") => void };
 

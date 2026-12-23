@@ -45,6 +45,13 @@ test("the_same_ties_make_the_same_picture_and_no_two_entries_touch", () => {
     }
 });
 
+test("an_entry_is_hit_where_its_picture_is_and_not_where_none_is_drawn", () => {
+  const plan = layout(tree(1, () => 3), 1);
+  const at = (k: number, x: number) => hit(plan, new Map(), { k, x: 0, y: 0 }, x, 0, () => true);
+  expect(at(1, 30)).toEqual({ node: "n0" });
+  expect(at(0.3, 14)).toBeNull();
+});
+
 test("five_hundred_entries_are_laid_out_at_once", () => {
   const g = tree(3, (n) => (n === 0 ? 46 : 11));
   expect(g.nodes).toHaveLength(500);

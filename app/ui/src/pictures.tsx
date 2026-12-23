@@ -23,6 +23,9 @@ const listen = (changed: () => void) => {
   listeners.add(changed);
   return () => void listeners.delete(changed);
 };
+/** All of them, by owner; and how the author placed them. */
+export const usePictures = () => useSyncExternalStore(listen, () => chosen);
+export const useFramings = () => useSyncExternalStore(listen, () => framings);
 /** The picture's fingerprint, or undefined while the owner shows its drawn map. */
 export const usePicture = (owner: string): string | undefined => useSyncExternalStore(listen, () => chosen[owner] ?? undefined);
 /** The places a picture stands in; see `Framing` in the core. */
@@ -265,7 +268,7 @@ export function PageMenu({
           { label: all[menu.owner] ? T.pictures.change : T.pictures.choose, icon: <ImagePlus {...icon} />, disabled: busy, run: choose(menu.owner, menu.name) },
           ...adjustCards(menu.owner, menu.name),
           ...(menu.owner === page.owner ? adjustTop() : []),
-          ...(all[menu.owner] ? [{ label: typesOf ? T.pictures.remove : T.pictures.drawnMap, icon: typesOf ? <ImageOff {...icon} /> : <MapIcon {...icon} />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }] : []),
+          ...(all[menu.owner] ? [{ label: menu.ties ? T.ties.markAgain : typesOf ? T.pictures.remove : T.pictures.drawnMap, icon: typesOf ? <ImageOff {...icon} /> : <MapIcon {...icon} />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }] : []),
         ],
         ...top.items,
       ].filter((group) => group.length > 0)

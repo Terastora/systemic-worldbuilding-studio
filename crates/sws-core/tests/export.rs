@@ -71,6 +71,8 @@ note'),
         INSERT INTO entity_folder(entity_id, folder_id) VALUES ('{ash}', 'f1');
         UPDATE picture SET framing = '{{"all": [0.50, 1, 2]}}' WHERE owner = 'universe';
         UPDATE attachment SET framing = '{{"all": [0.1, 0.2, 1.5]}}', in_box = 1;
+        INSERT INTO saved_query(id, kind, name, body)
+          VALUES ('q1', 'graph', 'The "Crown"', '{{"depth": 2,  "kinds": ["rt", "gone"], "archived": false, "unsure": true}}');
         INSERT INTO validation_issue VALUES ('f1', 'r', 'canon', 'info', '["{salt}"]', 'open', '');
         UPDATE entity SET archived_at = '2026-12-22T00:00:00Z' WHERE id = '{ash}';"#
     ))
@@ -295,7 +297,7 @@ fn an_export_from_before_format_3_has_no_folders() {
     let made = export(dir, None, true).unwrap();
     let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
     let again_lists = again.as_object_mut().unwrap();
-    for list in ["folders", "entity_folders", "attachments"] {
+    for list in ["folders", "entity_folders", "attachments", "saved_queries"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
     without_framing(again_lists);
@@ -329,11 +331,38 @@ fn an_export_from_before_format_4_has_nothing_attached() {
     let made = export(dir, None, true).unwrap();
     let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
     let again_lists = again.as_object_mut().unwrap();
+    for list in ["attachments", "saved_queries"] {
+        assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
+    }
+    without_framing(again_lists);
+    again_lists["format_version"] = 3.into();
+    assert_eq!(again, before);
+}
+
+/// The fixture is a real export from before format 5, with its history and an attached file.
+#[test]
+fn an_export_from_before_format_5_has_no_saved_views() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4");
+    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    assert_eq!(before["format_version"], 4);
+    let tmp = tempfile::tempdir().unwrap();
+    let info = import(&old, tmp.path()).unwrap();
+    let dir = Path::new(&info.path);
     assert_eq!(
-        again_lists.remove("attachments"),
+        sws_core::validate(dir).unwrap().damage,
+        Vec::<String>::new()
+    );
+    let u = Universe::open(dir).unwrap();
+    assert_eq!(u.graph_presets().unwrap(), []);
+    let made = export(dir, None, true).unwrap();
+    assert_eq!(made.pictures, 3);
+    let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
+    let again_lists = again.as_object_mut().unwrap();
+    assert_eq!(
+        again_lists.remove("saved_queries"),
         Some(serde_json::json!([]))
     );
-    again_lists["format_version"] = 3.into();
+    again_lists["format_version"] = 4.into();
     without_framing(again_lists);
     assert_eq!(again, before);
 }
@@ -355,7 +384,7 @@ fn without_framing(lists: &mut serde_json::Map<String, Value>) {
 /// The fixture is a real export from before format 7, with its history, a page picture and attachments.
 #[test]
 fn an_export_from_before_format_7_has_nothing_moved_or_marked() {
-    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4");
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4-pictures");
     let before: Value = serde_json::from_str(&json(&old)).unwrap();
     assert_eq!(before["format_version"], 4);
     let tmp = tempfile::tempdir().unwrap();
@@ -378,6 +407,10 @@ fn an_export_from_before_format_7_has_nothing_moved_or_marked() {
     let again_lists = again.as_object_mut().unwrap();
     again_lists["format_version"] = 4.into();
     without_framing(again_lists);
+    assert_eq!(
+        again_lists.remove("saved_queries"),
+        Some(serde_json::json!([]))
+    );
     assert_eq!(again, before);
     let known: Vec<String> = had.iter().map(|a| a.sha256.clone()).collect();
     u.set_attachments(&ida, &known, &[]).unwrap();
@@ -438,7 +471,10 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         assert!(error.to_string().contains(why), "{error}");
         assert_eq!(std::fs::read_dir(&into).map_or(0, |d| d.count()), 0);
     };
-    refuse(&good[..good.len() / 2], "can't be read");
+    refuse(
+        &good[..good.find("\"format_version\"").unwrap()],
+        "can't be read",
+    );
     refuse(
         &good.replace("\"format_version\": 7", "\"format_version\": 8"),
         "newer version",
@@ -471,6 +507,10 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         "refers to one",
     );
 
+    refuse(
+        &good.replace("\"saved_queries\": [", "\"flags\": ["),
+        "'saved_queries' is missing",
+    );
     refuse(
         &good.replace("\"folders\": [", "\"flags\": ["),
         "'folders' is missing",

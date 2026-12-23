@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { type Framing, pictureData } from "./api";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { blank, decoded, drawnMap, type Framed, framedAs, type How, LARGEST, melt, MOST_ENLARGED, moved, place, resized, smallest, watchPixels } from "./drawing";
-import { framedIn, type Frame } from "./pictures";
+import { framedIn } from "./pictures";
 import { T } from "./texts";
 import { useTheme } from "./theme";
 
@@ -280,13 +280,13 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
   const [px, setPx] = useState<Pixels | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const image = useImage(owner);
-  const frame: Frame = where === "round" ? "round" : "card";
+  const frame = where === "round" ? "round" : "card";
   // While both move together, a place with a position of its own must not hide what is being moved.
   const ratio = window.devicePixelRatio || 1;
   const [across, down] = frame === "round" ? [1, 1] : shape;
   // Unplaced it stands here as it does in the real place, whose size decides how far a small one is enlarged.
   const real = frame === "round" ? ROUND : shape[0];
-  const base = image && image !== "bad" ? framedAs("card", image, real * ratio, (real * ratio * down) / across) : undefined;
+  const base = image && image !== "bad" ? framedAs(frame, image, real * ratio, (real * ratio * down) / across) : undefined;
   const framed = (where === "all" ? draft.all : framedIn(draft, frame)) ?? base;
   const move: Move = (change) =>
     image && image !== "bad" && px && setDraft((d) => {
@@ -323,7 +323,7 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
               aria-label={T.adjust.surface}
               aria-describedby="adjust-how"
             >
-              <Live key={frame} image={image} how="card" framed={framed} map={map} onSize={setPx} />
+              <Live key={frame} image={image} how={frame} framed={framed} map={map} onSize={setPx} />
             </div>
           </div>
           {rounds && (
@@ -338,7 +338,7 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
                   </span>
                   {w !== "all" && (
                     <span className={w === "round" ? "seal" : "adjust-real"} style={w === "card" ? { width: shape[0], aspectRatio: `${shape[0]} / ${shape[1]}` } : undefined}>
-                      <Live image={image} how="card" framed={framedIn(draft, w)} map={map} />
+                      <Live image={image} how={w} framed={framedIn(draft, w)} map={map} />
                     </span>
                   )}
                 </label>
@@ -348,7 +348,7 @@ export function AdjustCards({ owner, framing, map, name, saving, problem, onCanc
         </div>
         <p id="adjust-how">{T.adjust.how}</p>
         <Controls
-          how="card"
+          how={frame}
           less={px ? (real * ratio) / px.w : 1}
           {...{ image, framed, px, move, saving, problem, onCancel }}
           onReset={() => setDraft(({ header }) => (header ? { header } : {}))}

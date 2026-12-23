@@ -75,7 +75,7 @@ beforeEach(() => {
       past_entry: { ...ilse, name: "Ilse", body_md: "Old." }, find_entries: [], preview_type_change: [{ description: "Rename motto", entries_affected: 1 }],
       search: { hits: [{ id: "salt", name: "Saltmarch", type_name: "People", canon_label: "Canon", alias: null, excerpt: "" }], more: false },
       delete_entry: { deleted: !refused, referrers: [{ id: "salt", name: "Saltmarch", via: "home" }] },
-      neighbourhood: ties, relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
+      neighbourhood: ties, graph_presets: [{ id: "v1", name: "Bloodlines", depth: 3, kinds: ["gone"], archived: false, unsure: true, broken: false }, { id: "v2", name: "Worn", depth: 1, kinds: [], archived: false, unsure: false, broken: true }], relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
       update_entry: { entry: ilse, problems: [{ key: "motto", message: "motto is required" }] },
     }[cmd];
   });
@@ -172,6 +172,8 @@ const screens: Record<string, () => Promise<unknown>> = {
     expect(screen.getByRole("complementary", { name: "Chosen" })).toBeTruthy();
   },
   "the ties as a list": async () => (await openIlse(), await use(button("Show as a chart")), await use(button("List"))),
+  "the saved views of a chart": async () => (await openIlse(), await use(button("Show as a chart")), await use(button("Saved views"))),
+  "saving a view of a chart": async () => (await openIlse(), await use(button("Show as a chart")), await use(button("Saved views")), await use(screen.getByRole("menuitem", { name: "Save this view…" }))),
   "the menu on a chart of ties": async () => (await openIlse(), await use(button("Show as a chart")), fireEvent.contextMenu(document.querySelector(".ties-at")!)),
   "an entry in a narrow window": async () => (atWidth(900), await openIlse()),
   "the sidebar drawer": async () => (atWidth(500), await universe(), await use(button("Sidebar"))),

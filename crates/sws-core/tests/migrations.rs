@@ -452,10 +452,10 @@ fn make_v5(dir: &Path) {
     .unwrap();
 }
 
-/// Every row of every table as column = value, but for `skip`.
-/// These came to tables that were there before; the test of version 8 looks at what they hold.
+/// These came to tables that were there before; the test of version 9 looks at what they hold.
 const NEW_IN_11: [&str; 3] = ["picture.framing", "attachment.framing", "attachment.in_box"];
 
+/// Every row of every table as column = value, but for `skip`.
 fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
     let mut all = vec![];
     let tables: Vec<String> = conn
@@ -484,7 +484,9 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
             count += 1;
         }
         assert!(
-            count > 0 || ["folder", "entity_folder", "attachment"].contains(&table.as_str()),
+            count > 0
+                || ["folder", "entity_folder", "attachment", "saved_query"]
+                    .contains(&table.as_str()),
             "this test needs a row in {table}"
         );
     }
@@ -753,6 +755,48 @@ fn a_v7_universe_keeps_every_row_and_has_nothing_attached() {
     assert_eq!(lost, ["sqlite_sequence", "universe_meta"]);
 }
 
+fn make_v8(dir: &Path) {
+    make_v7(dir);
+    let conn = db(dir);
+    conn.execute_batch(include_str!("../migrations/0008_attachments.sql"))
+        .unwrap();
+    conn.execute_batch("UPDATE universe_meta SET value = '8' WHERE key = 'schema_version'")
+        .unwrap();
+}
+
+#[test]
+fn a_v8_universe_keeps_every_row_and_has_no_saved_views() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v8(tmp.path());
+    let before = everything(tmp.path());
+    // The migration's last statement fails: nothing changes, and it can be tried again.
+    let conn = db(tmp.path());
+    let in_the_way =
+        "CREATE TRIGGER saved_query_rev_del AFTER DELETE ON entity BEGIN SELECT 1; END";
+    conn.execute_batch(in_the_way).unwrap();
+    assert!(Universe::open(tmp.path()).is_err());
+    assert!(!has_table(&conn, "saved_query"));
+    conn.execute_batch("DROP TRIGGER saved_query_rev_del")
+        .unwrap();
+    assert_eq!(everything(tmp.path()), before);
+
+    let u = Universe::open(tmp.path()).unwrap();
+    assert_eq!(u.info().schema_version, SCHEMA_VERSION);
+    assert_eq!(u.graph_presets().unwrap(), []);
+    drop(u);
+    let after = everything(tmp.path());
+    let lost = before.0.iter().filter(|r| !after.0.contains(r));
+    let lost: Vec<_> = lost.map(|r| r.split(' ').next().unwrap()).collect();
+    assert_eq!(lost, ["sqlite_sequence", "universe_meta"]);
+    let backups = std::fs::read_dir(tmp.path().join("backups")).unwrap();
+    let names = backups.map(|f| f.unwrap().file_name().into_string().unwrap());
+    assert!(
+        names
+            .into_iter()
+            .all(|n| n.starts_with("pre-migration-v8-"))
+    );
+}
+
 #[test]
 fn an_article_with_thousands_of_links_is_saved_quickly() {
     let tmp = tempfile::tempdir().unwrap();
@@ -770,14 +814,14 @@ fn an_article_with_thousands_of_links_is_saved_quickly() {
     assert!(start.elapsed().as_secs_f64() < 3.0, "{:?}", start.elapsed());
 }
 
-fn make_v8(dir: &Path) {
-    make_v7(dir);
+fn make_v9(dir: &Path) {
+    make_v8(dir);
     let conn = db(dir);
-    conn.execute_batch(include_str!("../migrations/0008_attachments.sql"))
+    conn.execute_batch(include_str!("../migrations/0009_saved_queries.sql"))
         .unwrap();
     let (a, b) = ("a".repeat(64), "b".repeat(64));
     conn.execute_batch(&format!(
-        "UPDATE universe_meta SET value = '8' WHERE key = 'schema_version';
+        "UPDATE universe_meta SET value = '9' WHERE key = 'schema_version';
          INSERT INTO asset VALUES ('{a}', 'png', 'a.png', 1, 1, 1), ('{b}', 'png', 'b.png', 1, 1, 1);
          DELETE FROM picture;
          INSERT INTO picture(owner, sha256) VALUES ('universe', '{a}'), ('entry:a', '{a}');
@@ -787,9 +831,9 @@ fn make_v8(dir: &Path) {
 }
 
 #[test]
-fn a_v8_universe_keeps_its_pictures_and_can_have_backgrounds() {
+fn a_v9_universe_keeps_its_pictures_and_can_have_backgrounds() {
     let tmp = tempfile::tempdir().unwrap();
-    make_v8(tmp.path());
+    make_v9(tmp.path());
     let before = everything(tmp.path());
     // The migration's last step fails: nothing changes, and it can be tried again.
     let conn = db(tmp.path());
@@ -803,7 +847,7 @@ fn a_v8_universe_keeps_its_pictures_and_can_have_backgrounds() {
     conn.execute_batch("DROP TRIGGER picture_entry_gone")
         .unwrap();
     assert!(Universe::open(tmp.path()).is_err());
-    assert_eq!(meta(&conn, "schema_version"), "8");
+    assert_eq!(meta(&conn, "schema_version"), "9");
     conn.execute_batch(&trigger).unwrap();
     assert_eq!(everything(tmp.path()), before);
 
@@ -816,7 +860,7 @@ fn a_v8_universe_keeps_its_pictures_and_can_have_backgrounds() {
     std::fs::write(&list, recent.to_string()).unwrap();
     let pictures = Session::new(list).pictures().unwrap();
     assert_eq!(pictures.values().next(), Some(&Some("a".repeat(64))));
-    assert_eq!(meta(&conn, "schema_version"), "8");
+    assert_eq!(meta(&conn, "schema_version"), "9");
 
     let u = Universe::open(tmp.path()).unwrap();
     assert_eq!(u.info().schema_version, SCHEMA_VERSION);
@@ -841,7 +885,7 @@ fn a_v8_universe_keeps_its_pictures_and_can_have_backgrounds() {
     let backup = std::fs::read_dir(tmp.path().join("backups"))
         .unwrap()
         .map(|f| f.unwrap().path())
-        .find(|p| p.to_string_lossy().contains("pre-migration-v8"))
+        .find(|p| p.to_string_lossy().contains("pre-migration-v9"))
         .unwrap();
     assert_eq!(all_rows(&Connection::open(backup).unwrap(), &[]), before.0);
 

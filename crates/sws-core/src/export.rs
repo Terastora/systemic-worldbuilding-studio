@@ -48,6 +48,7 @@ const LISTS: &[(&str, &str, &str)] = &[
     ("assets", "asset", "sha256"),
     ("attachments", "attachment", "entity_id, sha256"),
     ("pictures", "picture", "owner"),
+    ("saved_queries", "saved_query", "id"),
     (HISTORY, "revision", "seq"),
 ];
 const HISTORY: &str = "revisions";
@@ -85,6 +86,7 @@ const JSON: &[&str] = &[
     "value",
     "subject_ids",
     "state",
+    "body",
 ];
 const YES_NO: &[&str] = &[
     "counts_as_fact",
@@ -214,6 +216,7 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             None if *list == HISTORY => {}
             None if version < 3 && matches!(*list, "folders" | "entity_folders") => {}
             None if version < 4 && *list == "attachments" => {}
+            None if version < 5 && *list == "saved_queries" => {}
             None => return Err(missing(list)),
         }
     }
@@ -259,6 +262,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             return Err(refused(why));
         }
         if let Some(why) = crate::attachments::not_allowed(&tx)? {
+            return Err(refused(why));
+        }
+        if let Some(why) = crate::relationships::presets::not_allowed(&tx)?.pop() {
             return Err(refused(why));
         }
         tx.commit()

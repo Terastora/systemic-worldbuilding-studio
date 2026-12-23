@@ -2,7 +2,7 @@
 
 `cargo bench -p sws-core --bench scale` builds a made-up universe (the same every time: 10,000 entries in 500 folders, 100,000 relationships, 50,000 assertions), measures the core with it and fails when a median passes its limit. It takes about three minutes, one of them for the first copy to files. CI runs it on Windows and Linux; the table is on the run's page and in its `speed-…` files.
 
-After `--`: `--entries <N>` for another size (500 or more, without limits), `--keep <DIR>` to keep the universe in a new or empty folder, `--out <FILE>` for the results as JSON. Use full paths.
+After `--`: `--entries <N>` for another size (500 or more, without limits), `--keep <DIR>` to keep the universe in a new or empty folder, `--out <FILE>` for the results as JSON. Use full paths. A universe to open in the app for the chart of ties: `--entries 2000 --keep <DIR>`; in it "Person 0" has 500 entries around it at 2 steps, the most the chart shows.
 
 | What | Target (M0 proposal, section 13) | Limit in CI | Windows 11, 2026-12-22 |
 |---|--:|--:|--:|

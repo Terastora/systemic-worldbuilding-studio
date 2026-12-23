@@ -17,12 +17,12 @@ export default function Terrain({ owner, seed, zoom = 250, header, round }: { ow
         seed,
         zoom,
         theme,
-        how: header ? "header" : "card",
+        how: header ? "header" : round ? "round" : "card",
         set,
         picture: sha ? { sha, read: () => pictureData(owner) } : undefined,
         told: (shows) => setShaded(shows === "picture"),
       }),
-    [owner, sha, set, seed, zoom, theme, header],
+    [owner, sha, set, seed, zoom, theme, header, round],
   );
   return (
     <>

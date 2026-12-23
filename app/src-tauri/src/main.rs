@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use sws_core::{
     Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Copier, CoreError,
     CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink, ExportInfo,
-    FieldDef, FiledMatches, Filing, Folders, Framing, Graph, GraphQuery, HistoryInfo, LinkTarget,
-    PastEntry, Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision,
-    SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo,
-    UniverseSummary, UnusedFiles, Upload,
+    FieldDef, FiledMatches, Filing, Folders, Framing, Graph, GraphPreset, GraphQuery, HistoryInfo,
+    LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch, RelationshipType,
+    Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo,
+    UniverseInfo, UniverseSummary, UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -432,6 +432,24 @@ fn neighbourhood(
     query: GraphQuery,
 ) -> Result<Graph, CoreError> {
     session(&state).with_current(|u| u.neighbourhood(&timeline, &query))
+}
+
+#[tauri::command(async)]
+fn graph_presets(state: State<'_, AppState>) -> Result<Vec<GraphPreset>, CoreError> {
+    session(&state).with_current(|u| u.graph_presets())
+}
+
+#[tauri::command(async)]
+fn save_graph_preset(
+    state: State<'_, AppState>,
+    preset: GraphPreset,
+) -> Result<GraphPreset, CoreError> {
+    session(&state).with_current(|u| u.save_graph_preset(&preset))
+}
+
+#[tauri::command(async)]
+fn delete_graph_preset(state: State<'_, AppState>, id: String) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.delete_graph_preset(&id))
 }
 
 #[tauri::command(async)]
@@ -924,6 +942,9 @@ fn main() {
             remove_relationship,
             inherit_relationship,
             neighbourhood,
+            graph_presets,
+            save_graph_preset,
+            delete_graph_preset,
             search,
             list_tags,
             entry_history,
