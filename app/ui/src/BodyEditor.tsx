@@ -9,7 +9,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/r
 import { Bold, ExternalLink, Heading2, Heading3, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
-import { converter, entityHref, entityId, escapeLabel, extensions, lineBefore, type Loaded, pictureMarkdown } from "./markdown";
+import { converter, entityHref, entityId, escapeLabel, extensions, lineBefore, type Loaded, pictureMarkdown, smallExtensions } from "./markdown";
 import { Picture, withLook } from "./placed";
 import { PictureArea, type Pictures, ShownPicture } from "./PlacedPicture";
 import { FIRST } from "./placing";
@@ -77,6 +77,30 @@ export default function BodyEditor(props: Props) {
   );
 }
 
+type SmallProps = Pick<Props, "value" | "editing" | "timeline" | "links" | "onChange" | "onBlur" | "onProblem"> & {
+  /** Without it links are only marked. */
+  onOpen?: Props["onOpen"];
+  /** What the box is called, and what else is said of it. */
+  attrs: Record<string, string>;
+  /** Only one line. */
+  line?: boolean;
+  /** Stands in the empty box. */
+  hint?: string;
+};
+/** A few lines of formatted text in a page's facts: the article's editor without its tools. */
+export function SmallText({ attrs, line, hint, ...props }: SmallProps) {
+  const { value, editing, onChange, onBlur } = props;
+  /** The text that formatting would change or hide. It stays plain, while it is typed in too. */
+  const [plain, setPlain] = useState<string | null>(null);
+  if (plain !== null && editing) return <textarea {...attrs} rows={3} value={value} onKeyDown={(e) => line && e.key === "Enter" && e.preventDefault()} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} />;
+  if (plain === value) return <span className="as-typed">{value}</span>;
+  return (
+    <div className="small-text" data-hint={editing && !value ? hint : undefined}>
+      <VisualEditor {...props} small={{ attrs, line }} onUnreadable={() => setPlain(value)} />
+    </div>
+  );
+}
+
 /** Marks links as openable, leading nowhere here, or web addresses (which the app never opens). */
 function linkDecorations(state: DocState, find: (id: string) => LinkTarget | undefined, editing: boolean) {
   const found: Decoration[] = [];
@@ -106,7 +130,7 @@ function typedLink(editor: Editor): Omit<Finding, "rect"> | null {
   return m && { from: $from.start() + m.index, to: $from.pos, query: m[2], typed: m[1] as "[[" | "@" };
 }
 
-function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, onProblem, pictures, switcher, onUnreadable }: Props & { switcher: ReactNode; onUnreadable: () => void }) {
+function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpen, onProblem, pictures, switcher, small, onUnreadable }: Omit<Props, "source" | "onSource" | "pictures" | "onOpen"> & { onOpen?: Props["onOpen"]; pictures?: Pictures; switcher?: ReactNode; small?: Pick<SmallProps, "attrs" | "line">; onUnreadable: () => void }) {
   const loaded = useRef<{ from: Loaded; originals: readonly Editor["state"]["doc"][]; text: string } | null>(null);
   // Entries linked since the last save, which `links` doesn't list yet.
   const picked = useRef(new Map<string, LinkTarget>());
@@ -125,15 +149,19 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     setFinding((f) => (typing || f?.typed ? { ...typed, rect } : f));
   };
   const editor = useEditor({
-    extensions: shownExtensions,
+    extensions: small ? smallExtensions : shownExtensions,
     editable: editing,
     injectCSS: false,
     editorProps: {
-      attributes: { class: "doc", "aria-label": T.body.body, role: editing ? "textbox" : "document" },
-      decorations: (state) => linkDecorations(state, find, editing),
+      attributes: {
+        class: `doc${small ? " small" : ""}`,
+        ...(small ? editing && { ...small.attrs, role: "textbox" } : { "aria-label": T.body.body, role: editing ? "textbox" : "document" }),
+      },
+      decorations: (state) => linkDecorations(state, find, editing || !onOpen),
       handleKeyDown: (_view, e) => {
         if (keys.current?.(e)) return true;
         if (e.key === "Escape") setLink(null);
+        if (e.key === "Enter" && small?.line) return true;
         // A Markdown heading or table cell is a single line.
         if (e.key === "Enter" && (e.shiftKey || e.ctrlKey) && (editor.isActive("heading") || editor.isActive("table"))) return true;
         if (e.key === "Enter" && nextRow(editor)) return true;
@@ -231,34 +259,36 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
     const id = entityId(href);
     const target = id ? find(id) : undefined;
     if (follow) {
-      if (target) onOpen({ id: target.id, name: target.name });
+      if (target) onOpen?.({ id: target.id, name: target.name });
     } else setLink({ href, pos: editor.view.posAtDOM(el, 0), rect: el.getBoundingClientRect(), byKey });
   };
   const linkTarget = link && (entityId(link.href) ? find(entityId(link.href)!) : undefined);
 
+  const content = (
+    <EditorContent
+      editor={editor}
+      className={editing && !small ? "body-editor" : undefined}
+      onClick={(e) => {
+        const el = (e.target as Element).closest("[data-href]");
+        if (el) activate(el, !editing || e.ctrlKey || e.metaKey);
+        else setLink(null);
+      }}
+      onKeyDown={(e) => {
+        const el = !editing && e.key === "Enter" && (e.target as Element).closest("[data-href]");
+        if (el) activate(el, true);
+      }}
+    />
+  );
+
   return (
     <>
-      {editing && (
+      {editing && !small && (
         <div className="editor-bar">
           <Tools editor={editor} onLink={startLink} />
           {switcher}
         </div>
       )}
-      <PictureArea editor={editor} editing={editing} pictures={pictures}>
-      <EditorContent
-        editor={editor}
-        className={editing ? "body-editor" : undefined}
-        onClick={(e) => {
-          const el = (e.target as Element).closest("[data-href]");
-          if (el) activate(el, !editing || e.ctrlKey || e.metaKey);
-          else setLink(null);
-        }}
-        onKeyDown={(e) => {
-          const el = !editing && e.key === "Enter" && (e.target as Element).closest("[data-href]");
-          if (el) activate(el, true);
-        }}
-      />
-      </PictureArea>
+      {pictures ? <PictureArea editor={editor} editing={editing} pictures={pictures}>{content}</PictureArea> : content}
       {finding && (
         <Finder key={finding.typed ?? "selection"} finding={finding} timeline={timeline} keys={keys} onPick={pick} onClose={closeFinder} />
       )}
@@ -274,7 +304,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
           {linkTarget ? (
             <>
               <strong>{nameOf(linkTarget)}</strong> <small>{linkTarget.type_name}</small>
-              <button type="button" className="ghost" autoFocus title={T.body.linkOpens} onClick={() => onOpen({ id: linkTarget.id, name: linkTarget.name })}>
+              <button type="button" className="ghost" autoFocus title={T.body.linkOpens} onClick={() => onOpen?.({ id: linkTarget.id, name: linkTarget.name })}>
                 <ExternalLink size={14} aria-hidden="true" /> {T.common.open}
               </button>
             </>
@@ -456,6 +486,14 @@ function Popup({ rect, onClose, className, children }: { rect: Rect; onClose: (e
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // Lifted above the page: the glass of a panel would else be what "fixed" is measured from. Set here and not as an
+  // attribute, which would hide it while its field takes the focus.
+  useLayoutEffect(() => {
+    const at = ref.current!;
+    if (!at.showPopover) return;
+    at.popover = "manual";
+    at.showPopover();
+  }, []);
   useEffect(() => {
     const scrolled = (e: Event) => !ref.current?.contains(e.target as globalThis.Node) && close.current(false);
     window.addEventListener("scroll", scrolled, true);

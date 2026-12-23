@@ -13,7 +13,7 @@ document.elementFromPoint = () => null;
 vi.stubGlobal("createImageBitmap", async () => ({ width: 600, height: 400, close: () => {} }));
 
 const [A, B, NEW, LOST] = ["a", "b", "c", "d"].map((c) => c.repeat(64));
-const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 600, height: 400, ...more });
+const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 600, height: 400, in_box: false, framing: {}, ...more });
 const pic = (sha: string, title = "right 40%", caption = "") => `![${caption}](swu://asset/${sha} "${title}")`;
 let entry: Record<string, unknown> & { body_md: string; attachments: Attachment[] };
 let n = 0;
@@ -26,7 +26,7 @@ beforeEach(() => {
   stored = null;
   entry = {
     id: "", type_id: "place", type_name: "Places", name: "Carrowmere", summary: "", calculated: [], body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
-    linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [file(A, "harbour.png", { caption: "The harbour" }), file(B, "arms.png")],
+    linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [file(A, "harbour.png", { caption: "The harbour" }), file(B, "arms.png")],
   };
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> | Uint8Array = {}) => {
@@ -209,6 +209,22 @@ test("the_keys_move_resize_and_take_out_and_typing_goes_on_below", async () => {
   press("Backspace");
   expect(await saved()).toBe("New\n\nOne\n\nTwo");
   expect(gallery().getAllByRole("button", { name: /View large/ }).length).toBe(2);
+});
+
+test("the_bar_stands_over_the_picture_and_under_it_where_there_is_no_room", async () => {
+  await start(`${pic(A)}\n\nOne`);
+  let top = 500;
+  const rect = Element.prototype.getBoundingClientRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.matches(".placed")) return { top } as DOMRect;
+    return this.matches(".editor-bar") ? ({ bottom: 120 } as DOMRect) : rect.call(this);
+  });
+  await pick();
+  const under = () => screen.getByRole("toolbar", { name: "This picture" }).classList.contains("under");
+  expect(under()).toBe(false);
+  top = 121;
+  fireEvent.scroll(document.querySelector(".page")!);
+  expect(under()).toBe(true);
 });
 
 test("the_bar_changes_side_and_caption_each_a_step_of_undo", async () => {

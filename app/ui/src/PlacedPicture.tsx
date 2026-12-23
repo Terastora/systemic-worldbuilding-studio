@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { type ReactNodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, Captions, ImageMinus, Minus, MoveDown, MoveUp, Plus, StretchHorizontal } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Attachment, assetData } from "./api";
 import { DRAWN, type FileActions } from "./Attachments";
 import { decoded } from "./drawing";
@@ -36,7 +36,7 @@ const ICONS = { left: AlignHorizontalJustifyStart, middle: AlignHorizontalJustif
 const lookText = ({ side, width }: Look) => (side === "full" ? T.placed.sides[side] : T.placed.look(T.placed.sides[side], width));
 
 /** Width to height of a stored picture, looked up in the file if the entry doesn't have it; null: it isn't stored any more. */
-function useRatio(sha: string, kept: Attachment | undefined): number | null | undefined {
+export function useRatio(sha: string, kept: Attachment | undefined): number | null | undefined {
   const [found, setFound] = useState<number | null>();
   const known = !!kept?.width;
   useEffect(() => {
@@ -76,6 +76,21 @@ function PictureInText({ editor, node, selected, getPos, view }: ReactNodeViewPr
   const [live, setLive] = useState<number | null>(null);
   const box = useRef<HTMLElement>(null);
   const words = useRef<HTMLTextAreaElement>(null);
+  const barShown = editing && selected && live === null;
+  const bar = useRef<HTMLSpanElement>(null);
+  /** The bar stands over the picture; under it where the editor's tools or the window's edge are in the way. */
+  const [under, setUnder] = useState(false);
+  useLayoutEffect(() => {
+    const page = box.current?.closest(".page");
+    if (!barShown || !page) return;
+    const measure = () => {
+      const edge = page.querySelector(".editor-bar")?.getBoundingClientRect().bottom ?? page.getBoundingClientRect().top;
+      setUnder(box.current!.getBoundingClientRect().top - bar.current!.offsetHeight - 8 < edge);
+    };
+    measure();
+    page.addEventListener("scroll", measure);
+    return () => page.removeEventListener("scroll", measure);
+  }, [barShown]);
   const look = lookOf(title);
   const shown: Look = live === null ? look : { side: look.side === "full" ? "middle" : look.side, width: live };
   const own = captionOf(alt);
@@ -158,8 +173,8 @@ function PictureInText({ editor, node, selected, getPos, view }: ReactNodeViewPr
           <button type="button" className="look" aria-label={T.files.viewNamed(name)} onClick={() => files.current?.view?.(sha, own)} />
         </Plate>
       )}
-      {editing && selected && live === null && (
-        <span className="popup picture-bar" role="toolbar" aria-label={T.placed.bar} onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => e.key === "Escape" && view.focus()}>
+      {barShown && (
+        <span ref={bar} className={`popup picture-bar${under ? " under" : ""}`} role="toolbar" aria-label={T.placed.bar} onMouseDown={(e) => e.preventDefault()} onKeyDown={(e) => e.key === "Escape" && view.focus()}>
           {SIDES.map((side) => tool(T.placed.sides[side], T.placed.sides[side], ICONS[side], does(() => setLook(view, at(), { side })), look.side === side))}
           {tool(T.placed.caption, T.placed.captionHow, Captions, () => words.current?.focus())}
           {tool(T.placed.takeOut, T.placed.takeOutHow, ImageMinus, () => (takeOut(view, at()), view.focus()))}

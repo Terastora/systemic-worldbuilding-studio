@@ -294,6 +294,9 @@ export default function EntryHistory({
   );
 }
 
+/** Formatted text in one line: the words of its links, not where they lead. */
+const plain = (text: string) => text.replace(/\[((?:\\.|[^\]\\])*)\]\([^)]*\)/g, "$1");
+
 /** What differs besides the article: label, now, then. */
 function compareValues(then: PastEntry, now: Entry, ed: Editor): [string, string, string][] {
   const dates = (e: PastEntry | Entry, end: string) => (parse(e.dates_meta)[end] as { entered?: string } | undefined)?.entered ?? "";
@@ -304,8 +307,11 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor): [string, string
       if (v === undefined || v === null) return "";
       if (Array.isArray(v)) return v.map(words).join(", ");
       if (typeof v === "boolean") return v ? T.common.yes : T.common.no;
-      const target = ed.targets[key]?.find((t) => t.id === v);
-      return f?.options.find((o) => o.key === v)?.label ?? (target ? named(target.name) : show(v));
+      if (f?.kind === "reference" || f?.kind === "reference_list") {
+        const to = ed.linked(String(v));
+        return to ? named(to.name) : T.entry.goneLink;
+      }
+      return f?.options.find((o) => o.key === v)?.label ?? plain(show(v));
     };
     return [f?.label ?? key, words(is[key]), words(was[key])];
   });
@@ -317,14 +323,15 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor): [string, string
     [T.common.from, dates(now, "from"), dates(then, "from")],
     [T.common.to, dates(now, "to"), dates(then, "to")],
     ...fields,
+    [T.views.boxCaption, plain(now.box_caption), plain(then.box_caption)],
     [T.history.otherNames, list(now.aliases), list(then.aliases)],
     [T.common.tags, list(now.tags), list(then.tags)],
   ];
   const changed = all.filter(([, a, b]) => a !== b);
   // Compared by what they are: two files can have the same name. What is gone for good stays out.
   const kept = then.attachments.filter((a) => !a.gone || now.attachments.some((x) => x.sha256 === a.sha256));
-  const [here, there] = [now.attachments, kept].map((files) => files.map((a) => [a.sha256, a.name, a.caption]));
-  const words = (files: string[][]) => files.map(([, name, caption]) => (caption ? `${name} (${caption})` : name)).join(", ");
+  const [here, there] = [now.attachments, kept].map((files) => files.map((a) => ({ sha: a.sha256, name: a.name, told: [a.caption, a.in_box && T.files.inBox, a.framing.all && T.adjust.stands(a.framing.all)].filter(Boolean) })));
+  const words = (files: typeof here) => files.map(({ name, told }) => (told.length ? `${name} (${told.join("; ")})` : name)).join(", ");
   if (JSON.stringify(here) !== JSON.stringify(there)) changed.push([T.files.change, words(here), words(there)]);
   return changed;
 }

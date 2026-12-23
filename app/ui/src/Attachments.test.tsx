@@ -22,10 +22,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 // The test browser has no layout: a drop is nowhere in the text.
 document.elementFromPoint = () => null;
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 8, created_at: "2026-12-21T00:00:00Z", archived: false };
-const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, ...more });
+const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {}, ...more });
 const entry = (id: string, name: string, attachments: Attachment[] = []) => ({
   id, type_id: "place", type_name: "Places", name, summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
-  linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
+  linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
 });
 const HARBOUR = () => [file("h", "harbour.png", { caption: "The harbour" }), file("p", "ledger.pdf", { picture: false, kind: "PDF", caption: "Tolls" }), file("m", "arms.png")];
 let world: Record<string, ReturnType<typeof entry>>;
@@ -57,7 +57,7 @@ beforeEach(() => {
     const a = args as { id: string; list: AttachmentEdit[]; seq: number; files: string[]; patch: object };
     if (cmd === "set_attachments") {
       if (refusal) throw refusal;
-      world[a.id] = { ...world[a.id], attachments: a.list.map((x) => ({ ...world[a.id].attachments.find((y) => y.sha256 === x.sha256)!, caption: x.caption })) };
+      world[a.id] = { ...world[a.id], attachments: a.list.map((x) => ({ ...world[a.id].attachments.find((y) => y.sha256 === x.sha256)!, ...x })) };
       keepSave(a.id, ["Pictures and files"]);
       return world[a.id].attachments;
     }
@@ -75,7 +75,7 @@ beforeEach(() => {
     return {
       list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "place", key: "place", name: "Places", count: 2 }],
       list_entries: Object.values(world), get_entry: world[a.id], list_pictures: {}, calendar_year_days: 365, save_copy: "C:/Downloads/harbour.png",
-      entry_history: saves, past_entry: { ...saves[0].state, attachments: [{ sha256: "h", name: "harbour.png", caption: "Old words", gone: false }, { sha256: "z", name: "lost.png", caption: "", gone: true }] },
+      entry_history: saves, past_entry: { ...saves[0].state, attachments: [{ sha256: "h", name: "harbour.png", caption: "Old words", in_box: false, framing: {}, gone: false }, { sha256: "z", name: "lost.png", caption: "", in_box: false, framing: {}, gone: true }] },
       unused_files: { count: unused.length, bytes: 7e6, files: unused },
     }[cmd];
   });
@@ -160,11 +160,11 @@ test("the_large_view_goes_on_with_the_arrow_keys_and_gives_the_focus_back", asyn
 
 test("the_menus_list_everything_that_can_be_done", async () => {
   await start();
-  const picture = ["View large", "Save a copy", "Edit caption", "Place in the text", "Use as the entry's picture", "Use as background", "Move earlier", "Move later", "Remove from this entry"];
+  const picture = ["View large", "Save a copy", "Show in the fact box", "Edit caption", "Place in the text", "Use as the entry's picture", "Use as background", "Move earlier", "Move later", "Remove from this entry"];
   expect(menu(button("View large: The harbour"))).toEqual(picture);
   expect(screen.getByRole("menuitem", { name: /Move earlier/ }).getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|in the text|entry's picture|background/.test(x)));
+  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|fact box|in the text|entry's picture|background/.test(x)));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   menu(button("View large: arms.png"));
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Use as the entry's picture" })));

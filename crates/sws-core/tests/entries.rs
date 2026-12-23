@@ -18,6 +18,7 @@ fn field(key: &str, kind: FieldKind) -> FieldDef {
         pattern: None,
         options: vec![],
         target_type: None,
+        group: String::new(),
         calculation: None,
     }
 }

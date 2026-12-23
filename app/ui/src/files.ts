@@ -16,7 +16,7 @@ type State = { name: string; timeline: string; list: Attachment[]; edits: Edit[]
 const SAVE_DELAY = 500;
 const RETRY_DELAY = 3000;
 const none: State = { name: "", timeline: "", list: [], edits: [], added: 0, notes: [], problem: null, saved: false };
-const same = (a: Attachment[], b: Attachment[]) => a.length === b.length && a.every((x, i) => x.sha256 === b[i].sha256 && x.caption === b[i].caption);
+const same = (a: Attachment[], b: Attachment[]) => a.length === b.length && a.every((x, i) => x.sha256 === b[i].sha256 && x.caption === b[i].caption && x.in_box === b[i].in_box && JSON.stringify(x.framing) === JSON.stringify(b[i].framing));
 
 type On = {
   /** A write begins. */
@@ -107,7 +107,7 @@ function newFiles(render: () => void, on: () => On) {
           const next = s.edits.findIndex((e, i) => i > 0 && (after || e.after));
           const batch = next < 0 ? s.edits : s.edits.slice(0, next);
           const wanted = batch.reduce((list, e) => e.to(list), now);
-          const list = same(wanted, now) ? now : await setAttachments(id, now.map((a) => a.sha256), wanted.map(({ sha256, caption }) => ({ sha256, caption })));
+          const list = same(wanted, now) ? now : await setAttachments(id, now.map((a) => a.sha256), wanted.map(({ sha256, caption, in_box, framing }) => ({ sha256, caption, in_box, framing })));
           s.edits = s.edits.slice(batch.length);
           s.saved = true;
           put(id, list);
@@ -180,11 +180,16 @@ function newFiles(render: () => void, on: () => On) {
       render();
     },
     caption: (timeline: string, id: string, sha: string, caption: string) => edit(timeline, id, (list) => list.map((a) => (a.sha256 === sha ? { ...a, caption } : a))),
-    /** Pictures and files are shown apart, so each goes past its own kind. */
-    move: (timeline: string, id: string, sha: string, by: 1 | -1) =>
+    /** Whether a picture stands in the fact box, or where in its frame there. */
+    show: (timeline: string, id: string, sha: string, how: Partial<Pick<Attachment, "in_box" | "framing">>) => {
+      edit(timeline, id, (list) => list.map((a) => (a.sha256 === sha ? { ...a, ...how } : a)));
+      void save(id);
+    },
+    /** Pictures and files are shown apart, so each goes past its own kind; `inBox`: past the next in the fact box. */
+    move: (timeline: string, id: string, sha: string, by: 1 | -1, inBox = false) =>
       edit(timeline, id, (list) => {
         const what = list.find((a) => a.sha256 === sha);
-        const kind = list.filter((a) => a.picture === what?.picture);
+        const kind = list.filter((a) => a.picture === what?.picture && (a.in_box || !inBox));
         const past = what && kind[kind.indexOf(what) + by];
         if (!past) return list;
         const rest = list.filter((a) => a !== what);
@@ -193,7 +198,7 @@ function newFiles(render: () => void, on: () => On) {
       }),
     /** Adds a picture that is stored already, as it is known from another entry. */
     keep: (timeline: string, id: string, sha256: string) => {
-      const it: Attachment = { sha256, name: "", caption: "", picture: true, kind: "", bytes: 0, width: 0, height: 0 };
+      const it: Attachment = { sha256, name: "", caption: "", picture: true, kind: "", bytes: 0, width: 0, height: 0, in_box: false, framing: {} };
       edit(timeline, id, (list) => (list.some((a) => a.sha256 === sha256) ? list : [...list, it]));
       void save(id);
     },

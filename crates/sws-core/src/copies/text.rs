@@ -23,6 +23,7 @@ pub(super) struct Page {
     body: String,
     values: Map<String, Value>,
     dates: Map<String, Value>,
+    caption: String,
     status: String,
     type_id: String,
     type_name: String,
@@ -53,7 +54,7 @@ pub(super) fn pages(
                  WHERE entity_id = x.entity_id),
                 (SELECT json_group_array(g.name ORDER BY g.name COLLATE NOCASE, g.name)
                  FROM entity_tag et JOIN tag g ON g.id = et.tag_id WHERE et.entity_id = x.entity_id),
-                e.archived_at IS NOT NULL
+                e.archived_at IS NOT NULL, x.box_caption
          FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
          ORDER BY x.entity_id",
         resolved(Fact::Entity, "1")
@@ -76,6 +77,7 @@ pub(super) fn pages(
             body: text(3)?,
             values: object(&text(4)?),
             dates: object(&text(5)?),
+            caption: text(13)?,
             status: text(6)?,
             type_id: text(7)?,
             type_name: text(8)?,
@@ -167,14 +169,16 @@ impl<'a> Writer<'a> {
                 out += &format!("{end}: {}\n", yaml(date));
             }
         }
-        out += &self.head_fields(fields, &page.values);
+        if !page.caption.trim().is_empty() {
+            out += &format!("caption: {}\n", yaml(&self.led(place, &page.caption)));
+        }
+        out += &self.head_fields(place, fields, &page.values);
         out += &self.calculated(page, old);
         out += &format!("---\n\n# {}\n", self.name(&page.name));
         if !page.summary.trim().is_empty() {
             out += &format!("\n{}\n", escape(page.summary.trim()));
         }
         if !page.body.trim().is_empty() {
-            let to = |id: &str| Some((self.name(self.names.get(id)?), self.address(place, id)?));
             // The pictures themselves are not among these files.
             let body = without_pictures(&page.body, |sha, caption| {
                 let kept = self.captions.get(&(page.id.clone(), sha.into()));
@@ -184,7 +188,7 @@ impl<'a> Writer<'a> {
                     None => "*Picture*".into(),
                 }
             });
-            let body = readdress(&body, to).unwrap_or(body);
+            let body = self.led(place, &body);
             let body = body.trim_end();
             out += &format!("\n{body}\n{}", missing_fence(body));
         }
@@ -198,9 +202,15 @@ impl<'a> Writer<'a> {
         Ok(out)
     }
 
-    fn head_fields(&self, fields: &[FieldDef], values: &Map<String, Value>) -> String {
+    /// The text with its links leading to the files of the entries.
+    fn led(&self, place: &str, text: &str) -> String {
+        let to = |id: &str| Some((self.name(self.names.get(id)?), self.address(place, id)?));
+        readdress(text, to).unwrap_or_else(|| text.into())
+    }
+
+    fn head_fields(&self, place: &str, fields: &[FieldDef], values: &Map<String, Value>) -> String {
         let fields = fields.iter().filter(|f| f.kind != FieldKind::Calculated);
-        let values = fields.filter_map(|f| Some((f, self.value(f, values.get(&f.key)?))));
+        let values = fields.filter_map(|f| Some((f, self.value(place, f, values.get(&f.key)?))));
         section("fields", values.filter(|(_, v)| !is_empty(v)))
     }
 
@@ -226,8 +236,9 @@ impl<'a> Writer<'a> {
     }
 
     /// A field's value as the author knows it: names and labels, not ids and keys.
-    fn value(&self, f: &FieldDef, value: &Value) -> Value {
+    fn value(&self, place: &str, f: &FieldDef, value: &Value) -> Value {
         match (f.kind, value) {
+            (FieldKind::RichText, Value::String(text)) => json!(self.led(place, text)),
             (FieldKind::Enum, Value::String(key)) => {
                 let option = f.options.iter().find(|o| o.key == *key);
                 json!(option.map_or(key, |o| &o.label))

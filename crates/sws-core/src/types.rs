@@ -60,6 +60,10 @@ pub struct FieldDef {
     /// A reference's allowed type (that type or its descendants); `None` allows any entry.
     #[serde(default)]
     pub target_type: Option<String>,
+    /// The heading of the fact box it stands under; empty for none. Fields with the same one stand together.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(optional, as = "Option<String>")]
+    pub group: String,
     /// Of a calculated field only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -154,7 +158,11 @@ pub(crate) fn key_used(key: &str) -> CoreError {
 
 /// Without what is left over from another sort of field, which the editor keeps while the author tries sorts.
 pub(crate) fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
-    let fields = fields.iter().cloned().map(|f| match f.kind {
+    let trimmed = fields.iter().map(|f| FieldDef {
+        group: f.group.trim().into(),
+        ..f.clone()
+    });
+    let fields = trimmed.map(|f| match f.kind {
         FieldKind::Calculated => FieldDef {
             required: false,
             indexed: false,
@@ -456,8 +464,23 @@ impl Universe {
         let fields = &tidy(fields);
         let info = self.check_change(id, fields, base_version)?;
         let told = self.try_schema(&info, fields)?;
-        let old: HashMap<&str, &FieldDef> =
-            info.fields.iter().map(|f| (f.id.as_str(), f)).collect();
+        // Headings have one line for all fields.
+        let plain = |fields: &[FieldDef]| -> Vec<FieldDef> {
+            let without = |f: &FieldDef| FieldDef {
+                group: String::new(),
+                ..f.clone()
+            };
+            fields.iter().map(without).collect()
+        };
+        let headings: HashMap<&str, &str> =
+            (info.fields.iter().map(|f| (&*f.id, &*f.group))).collect();
+        let heading_changed = (fields.iter()).any(|f| {
+            headings
+                .get(&*f.id)
+                .is_some_and(|heading| *heading != f.group)
+        });
+        let (was, fields) = (plain(&info.fields), &plain(fields));
+        let old: HashMap<&str, &FieldDef> = was.iter().map(|f| (f.id.as_str(), f)).collect();
         let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
         let mut ops = Vec::new();
         for f in fields {
@@ -526,6 +549,12 @@ impl Universe {
                 .collect();
             kept_old != kept_new
         };
+        if heading_changed {
+            ops.push(ChangeOp {
+                description: "Change the headings".into(),
+                entries_affected: 0,
+            });
+        }
         if order_changed {
             ops.push(ChangeOp {
                 description: "Reorder fields".into(),

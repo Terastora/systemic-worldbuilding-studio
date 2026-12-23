@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, named_params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use crate::calculated::Source;
@@ -59,9 +60,13 @@ pub struct Entry {
     pub canon_label: String,
     pub attributes: String,
     pub dates_meta: String,
+    /// The text under the pictures of the fact box, in Markdown.
+    pub box_caption: String,
     pub linked_from: Vec<EntrySummary>,
-    /// The entries its text links to that are live in this timeline; any other link leads nowhere here.
+    /// The entries its texts and fields link to that are live in this timeline.
     pub links: Vec<LinkTarget>,
+    /// Those that are archived. Any other link leads nowhere here.
+    pub archived_links: Vec<LinkTarget>,
     pub archived: bool,
     /// Whether the timeline holds its own version (false: it shows one inherited from a parent timeline).
     pub own_version: bool,
@@ -95,14 +100,19 @@ const TYPE_NAME: &str =
 
 pub(crate) const BY_IDS: &str = "x.entity_id IN (SELECT value FROM json_each(:ids))";
 
-/// The live entries among the `:ids` JSON array.
-pub(crate) fn links_sql() -> String {
-    let filter = format!("{LIVE} AND {BY_IDS}");
+/// The live entries among the `:ids` JSON array, or the archived ones.
+pub(crate) fn links_sql(archived: bool) -> String {
+    let not = if archived { "NOT" } else { "" };
+    let filter = format!("{not} ({LIVE}) AND {BY_IDS}");
     format!(
         "SELECT {SUMMARY_COLUMNS}, {TYPE_NAME} FROM ({}) q",
         resolved(Fact::Entity, &filter)
     )
 }
+
+/// Field and target of every link in the fields of version `?1`; the caption's have no field.
+pub(crate) const FIELD_LINKS_SQL: &str = "SELECT field_key, target_id FROM reference
+    WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind = 'field'";
 
 /// Entries matching the full-text query `:q`; names that start with `:text` come first. With `typed`, only
 /// types in the `:types` JSON array.
@@ -166,7 +176,8 @@ impl Universe {
     pub fn entry(&self, timeline: &str, id: &str) -> Result<Option<Entry>, CoreError> {
         let sql = format!(
             "SELECT x.entity_id, e.type_id, t.name, x.name, x.summary, x.body_md, x.canon_status, s.label,
-                    x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl, x.timeline_id
+                    x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl, x.box_caption,
+                    x.timeline_id, x.vid
              FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
              JOIN canon_status s ON s.key = x.canon_status",
             resolved(Fact::Entity, "x.entity_id = :id")
@@ -185,8 +196,10 @@ impl Universe {
                     canon_label: r.get(7)?,
                     attributes: r.get(8)?,
                     dates_meta: r.get(9)?,
+                    box_caption: r.get(12)?,
                     linked_from: Vec::new(),
                     links: Vec::new(),
+                    archived_links: Vec::new(),
                     archived: r.get(10)?,
                     own_version: r.get(11)?,
                     aliases: Vec::new(),
@@ -194,25 +207,46 @@ impl Universe {
                     attachments: Vec::new(),
                     calculated: Vec::new(),
                 };
-                Ok((entry, r.get::<_, String>(12)?))
+                Ok((entry, r.get::<_, String>(13)?, r.get::<_, i64>(14)?))
             })
             .optional()?;
-        let Some((mut entry, stored_in)) = entry else {
+        let Some((mut entry, stored_in, vid)) = entry else {
             return Ok(None);
         };
-        let targets = links::targets(&entry.body_md);
+        // The links of its fields and of the caption, by the field they are in.
+        let mut stmt = self.conn.prepare(FIELD_LINKS_SQL)?;
+        let of_fields = stmt.query_map([vid.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let of_fields: Vec<(String, String)> = of_fields.collect::<Result<_, _>>()?;
+        let mut targets = links::targets(&entry.body_md);
+        targets.extend(of_fields.iter().map(|(_, id)| id.clone()));
         if !targets.is_empty() {
             let ids = serde_json::to_string(&targets).unwrap_or_default();
-            entry.links =
-                self.link_list(&links_sql(), named_params! {":tl": timeline, ":ids": ids})?;
+            let of = named_params! {":tl": timeline, ":ids": ids};
+            entry.links = self.link_list(&links_sql(false), of)?;
+            entry.archived_links = self.link_list(&links_sql(true), of)?;
             if stored_in != timeline {
                 // Text inherited from a parent timeline names its links as this timeline does.
                 let (there, here) = (self.names(&stored_in, &ids)?, self.names(timeline, &ids)?);
-                let renamed = links::relabel(&entry.body_md, |id, label| {
-                    let new = here.get(id).filter(|n| !n.is_empty() && *n != label)?;
-                    (there.get(id)? == label).then(|| new.clone())
-                });
-                entry.body_md = renamed.unwrap_or(entry.body_md);
+                let relabel = |text: &str| {
+                    links::relabel(text, |id, label| {
+                        let new = here.get(id).filter(|n| !n.is_empty() && *n != label)?;
+                        (there.get(id)? == label).then(|| new.clone())
+                    })
+                };
+                entry.body_md = relabel(&entry.body_md).unwrap_or(entry.body_md);
+                entry.box_caption = relabel(&entry.box_caption).unwrap_or(entry.box_caption);
+                let mut values = object(&entry.attributes);
+                let mut changed = false;
+                for (key, _) in &of_fields {
+                    if let Some(Value::String(text)) = values.get_mut(key)
+                        && let Some(new) = relabel(text)
+                    {
+                        (*text, changed) = (new, true);
+                    }
+                }
+                if changed {
+                    entry.attributes = Value::Object(values).to_string();
+                }
             }
         }
         // Only the linker's version resolved in this timeline counts: reference.source_id holds that version's vid.

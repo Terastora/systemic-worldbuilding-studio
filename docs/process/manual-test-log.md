@@ -687,3 +687,28 @@ A release build with its own identifier and a scratch universe, dark mode, 1400Ã
 | 9 | "Stop keeping the drawn map for all entries of Noble" | Pass: the entry's own picture is at the top again |
 
 Not run by hand: choosing a picture file as a background through the file window, pinching and two fingers on a touchpad, high contrast, the light theme, Linux, a screen reader.
+
+## 2026-12-24: fact box, Windows 11 Pro 10.0.26300
+
+A release build of `ab22608` with its own identifier and a scratch universe of schema version 11, dark mode, 1400Ã—900 unless said otherwise, with real mouse and key events through the web view's debugging port.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open the older universe, open an entry | Pass: upgraded, the box stands beside the article with the dates and fields |
+| 2 | Add three pictures, right-click each, "Show in the fact box" | Pass: one wide, two below it |
+| 3 | Write a caption, type `[[Edda`, Enter | Pass: the finder stands under the caption, the link is stored and counted |
+| 4 | Right-click a picture in the box, "Take out of the fact box", Ctrl+Z | Pass: two, then three again |
+| 5 | Facts | Pass: the same box and rows |
+| 6 | 480 px wide | Pass: the box stands above the text |
+| 7 | Edit the type, "Add heading", type a name | Pass: it says that a heading needs a field under it |
+
+Found and fixed: the button on a picture said "In the fact box" also when it was not. Not run by hand: export and import, adjusting a picture in the box, renaming a linked entry, a heading kept in a type and shown on an entry, the light theme, Linux, a screen reader.
+
+After the review, a release build of `9fad1fc` and a universe of schema version 11 whose "Rich text" fields held line breaks, a link typed by hand, `5 * 3` and `<unknown>`; what was stored was read from the database and its change log:
+
+| # | Step | Result |
+|---|---|---|
+| 8 | Open it, read the entry | Pass: a backup was made; the breaks and the link show, `<unknown>` stands as typed |
+| 9 | Edit, go through the fields, leave them | Pass: nothing was written |
+| 10 | Add "!" at the end of each | Pass: only the "!" was added |
+| 11 | Rename the linked entry, never saved since the upgrade | Pass: its name in the field followed |

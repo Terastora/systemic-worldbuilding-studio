@@ -1,7 +1,7 @@
 import { getSchema } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { expect, test } from "vitest";
-import { converter, entityId, escapeLabel, extensions } from "./markdown";
+import { converter, entityId, escapeLabel, extensions, smallExtensions } from "./markdown";
 
 const schema = getSchema(extensions);
 const md = converter(schema);
@@ -309,3 +309,50 @@ test("anything_written_in_the_editor_reads_back_with_its_text", () => {
     expect(text, out).toEqual(doc.children.map(shown));
   }
 }, 60_000);
+
+/** Several lines of a field, as written after `more` was typed at the end. */
+const written = (text: string, more: string) => {
+  const small = converter(getSchema(smallExtensions));
+  const l = small.load(text);
+  const last = l.doc.lastChild!;
+  const end = last.type.name === "paragraph" ? last.copy(last.content.addToEnd(last.type.schema.text(more))) : last;
+  return small.save(l.doc.copy(l.doc.content.replaceChild(l.doc.childCount - 1, end)), l, l.doc.children);
+};
+
+test("lines_typed_in_a_field_stay_lines_and_only_what_is_typed_changes", () => {
+  for (const text of [
+    "Born in Vail.\nKing from 1014.\nDied at sea.",
+    "Born in Vail.\r\nDied at sea.",
+    "5 * 3, a_b_c and [none]\n#1 no, <- this",
+    "One\n\n\nTwo\nThree",
+    "*Both*\nof [them](swu://entity/1)\nleft",
+  ])
+    expect(written(text, "!")).toBe(`${text}!`);
+  const small = converter(getSchema(smallExtensions));
+  expect(small.load("a\nb").doc.firstChild!.child(1).type.name).toBe("hardBreak");
+  // The article reads it as Markdown does.
+  expect(md.load("a\nb").doc.firstChild!.textContent).toBe("a b");
+});
+
+test("a_line_that_would_read_as_a_list_or_a_heading_stays_a_line", () => {
+  const small = converter(getSchema(smallExtensions));
+  const { paragraph, hardBreak } = small.load("x").doc.type.schema.nodes;
+  for (const second of ["- b", "1. b", "# b", "---", "> b", "<b>"]) {
+    const block = paragraph.create(null, [paragraph.schema.text("a"), hardBreak.create(), paragraph.schema.text(second)]);
+    const again = small.load(small.write(block)).doc;
+    expect(again.childCount).toBe(1);
+    expect(again.firstChild!.eq(block)).toBe(true);
+  }
+  const two = paragraph.create(null, [paragraph.schema.text("a"), hardBreak.create(), hardBreak.create(), paragraph.schema.text("b")]);
+  expect(small.load(small.write(two)).doc.firstChild!.eq(two)).toBe(true);
+});
+
+test("a_field_refuses_what_it_could_not_show_as_it_was_typed", () => {
+  const small = converter(getSchema(smallExtensions));
+  for (const text of [
+    "Father: <unknown>, see notes", "Rank: <none>", "[1]: Annals", "- [ ] a\n- b", "# Title", "Title\n---", "> quote", "| a |\n| - |", "    four", "***", "```\nx",
+    "![x](https://e.x/y.png)", `![x](swu://asset/${"a".repeat(64)})`, "12. May: crowned\n15. May: died",
+  ])
+    expect(() => small.load(text), text).toThrow();
+  expect(() => small.load("12. a\n13. b")).not.toThrow();
+});

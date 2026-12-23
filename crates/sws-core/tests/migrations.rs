@@ -452,8 +452,14 @@ fn make_v5(dir: &Path) {
     .unwrap();
 }
 
-/// These came to tables that were there before; the test of version 9 looks at what they hold.
-const NEW_IN_11: [&str; 3] = ["picture.framing", "attachment.framing", "attachment.in_box"];
+/// These came to tables that were there before; the tests of versions 10 and 11 look at what they hold.
+const NEW_SINCE_11: [&str; 5] = [
+    "picture.framing",
+    "attachment.framing",
+    "attachment.in_box",
+    "entity_version.box_caption",
+    "entity_version.author_notes",
+];
 
 /// Every row of every table as column = value, but for `skip`.
 fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
@@ -476,7 +482,7 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
             let mut line = table.clone();
             for (i, column) in columns.iter().enumerate() {
                 let name = format!("{table}.{column}");
-                if !skip.contains(&&*name) && !NEW_IN_11.contains(&&*name) {
+                if !skip.contains(&&*name) && !NEW_SINCE_11.contains(&&*name) {
                     line += &format!(" {column}={:?}", row.get_ref(i).unwrap());
                 }
             }
@@ -907,4 +913,64 @@ fn a_v10_universe_keeps_its_pictures_and_can_have_backgrounds() {
     assert_eq!((attachment.len(), picture.len()), (1, 1));
     assert!(attachment[0].contains(r#""in_box":1"#) && attachment[0].contains(r#""framing":"#));
     assert!(picture[0].contains("[0,1,2]"), "{picture:?}");
+}
+
+#[test]
+fn a_v11_universe_keeps_every_row_and_has_no_captions() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v10(tmp.path());
+    let conn = db(tmp.path());
+    conn.execute_batch(include_str!("../migrations/0011_backgrounds.sql"))
+        .unwrap();
+    conn.execute_batch(
+        r#"UPDATE universe_meta SET value = '11' WHERE key = 'schema_version';
+           INSERT INTO entity_type(id, key, name, parent_type_id, schema_json) VALUES
+             ('up', 'up', 'Up', NULL, '{"fields": [{"key": "deeds", "kind": "rich_text"}, {"key": "note", "kind": "text"}]}'),
+             ('down', 'down', 'Down', 'up', '{}');
+           INSERT INTO entity(id, type_id) VALUES ('z', 'down');
+           INSERT INTO entity_version(vid, entity_id, timeline_id, name, attributes) VALUES (900, 'z', 'canon', 'Z',
+             '{"deeds": "took [B](swu://entity/b), not `[A](swu://entity/a)` nor [C](swu://entity/gone)", "note": "[A](swu://entity/a)"}');"#,
+    )
+    .unwrap();
+    let before = everything(tmp.path());
+    // The migration's last step fails: nothing changes, and it can be tried again.
+    let named = "SELECT sql FROM sqlite_schema WHERE name = 'entity_version_rev_del'";
+    let trigger: String = conn.query_row(named, [], |r| r.get(0)).unwrap();
+    conn.execute_batch("DROP TRIGGER entity_version_rev_del")
+        .unwrap();
+    assert!(Universe::open(tmp.path()).is_err());
+    assert_eq!(meta(&conn, "schema_version"), "11");
+    conn.execute_batch(&trigger).unwrap();
+    assert_eq!(everything(tmp.path()), before);
+
+    let versions = count(&conn, "SELECT count(*) FROM entity_version");
+    drop(Universe::open(tmp.path()).unwrap());
+    let empty = "SELECT count(*) FROM entity_version WHERE box_caption = '' AND author_notes = ''";
+    assert_eq!(count(&conn, empty), versions);
+    // Links in fields of several lines weren't in the index before.
+    let found = "SELECT group_concat(target_id || ' ' || kind || ' ' || field_key) FROM reference WHERE source_id = '900'";
+    let found: String = conn.query_row(found, [], |r| r.get(0)).unwrap();
+    assert_eq!(found, "b field deeds");
+
+    // The log knows the new columns, and an update that changes nothing isn't in it.
+    conn.execute_batch(
+        "UPDATE entity_version SET box_caption = 'c', author_notes = 'n' WHERE vid = 1;
+         UPDATE entity_version SET box_caption = 'c' WHERE vid = 1;
+         DELETE FROM entity_version WHERE vid = 1;",
+    )
+    .unwrap();
+    let logged: Vec<String> = conn
+        .prepare("SELECT op || state FROM revision WHERE record_kind = 'entity_version' ORDER BY seq DESC LIMIT 2")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(logged[0].starts_with("delete") && logged[1].starts_with("update"));
+    for state in &logged {
+        assert!(
+            state.contains(r#""box_caption":"c","author_notes":"n""#),
+            "{state}"
+        );
+    }
 }
