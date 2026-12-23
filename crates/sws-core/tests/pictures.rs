@@ -3,6 +3,7 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+use image::codecs::png::PngEncoder;
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage,
 };
@@ -141,11 +142,11 @@ fn a_picture_that_claims_too_many_pixels_is_refused_before_it_is_decoded() {
 fn large_pictures_are_stored_smaller_and_keep_transparency() {
     let (_tmp, u, place, salt) = universe();
     let photo = encode(RgbImage::new(4000, 1000).into(), ImageFormat::Jpeg);
-    let glass = RgbaImage::from_pixel(1000, 3000, Rgba([9, 9, 9, 0]));
+    let glass = RgbaImage::from_pixel(1000, 4000, Rgba([9, 9, 9, 0]));
     let glass = encode(glass.into(), ImageFormat::Png);
     for (owner, bytes, size, ext) in [
-        (&place, photo, (2560, 640), "jpg"),
-        (&salt, glass, (853, 2560), "png"),
+        (&place, photo, (3840, 960), "jpg"),
+        (&salt, glass, (960, 3840), "png"),
     ] {
         u.set_picture(owner, &Picture::read("big", &bytes).unwrap())
             .unwrap();
@@ -163,7 +164,7 @@ fn a_photo_with_a_note_to_turn_it_has_the_size_it_is_shown_in() {
     let (_tmp, u, _, salt) = universe();
     let id = &salt["entry:".len()..];
     let quarter = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
-    for (width, shown) in [(40, (10, 40)), (4000, (640, 2560))] {
+    for (width, shown) in [(40, (10, 40)), (4000, (960, 3840))] {
         let mut photo = Cursor::new(Vec::new());
         let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut photo);
         encoder.set_exif_metadata(quarter.to_vec()).unwrap();
@@ -186,9 +187,9 @@ fn a_shrunk_picture_keeps_its_colours_and_an_opaque_one_never_becomes_a_png() {
     let mut profile = vec![0u8; 128];
     profile[16..20].copy_from_slice(b"RGB ");
     let mut photo = Cursor::new(Vec::new());
-    let mut encoder = image::codecs::png::PngEncoder::new(&mut photo);
+    let mut encoder = PngEncoder::new(&mut photo);
     encoder.set_icc_profile(profile.clone()).unwrap();
-    RgbaImage::from_pixel(3000, 300, Rgba([9, 90, 9, 255]))
+    RgbaImage::from_pixel(4000, 400, Rgba([9, 90, 9, 255]))
         .write_with_encoder(encoder)
         .unwrap();
     let (_tmp, u, ..) = universe();
@@ -199,6 +200,31 @@ fn a_shrunk_picture_keeps_its_colours_and_an_opaque_one_never_becomes_a_png() {
     let reader = image::ImageReader::open(&file).unwrap();
     let mut kept = reader.into_decoder().unwrap();
     assert_eq!(kept.icc_profile().unwrap(), Some(profile));
+    let kept = DynamicImage::from_decoder(kept).unwrap().to_rgb8();
+    let near = |a: u8, b: u8| a.abs_diff(b) < 4;
+    assert!(
+        kept.pixels()
+            .all(|p| near(p[0], 9) && near(p[1], 90) && near(p[2], 9))
+    );
+}
+
+#[test]
+fn a_picture_of_3840_pixels_is_kept_byte_for_byte_and_one_more_is_shrunk() {
+    let (_tmp, u, place, _) = universe();
+    for (width, height, same) in [
+        (3840, 20, true),
+        (20, 3840, true),
+        (3841, 20, false),
+        (20, 3841, false),
+    ] {
+        let given = png(7, width, height);
+        u.set_picture(&place, &Picture::read("a.png", &given).unwrap())
+            .unwrap();
+        let kept = std::fs::read(u.picture_file(&place).unwrap()).unwrap();
+        assert_eq!(kept == given, same, "{width} x {height}");
+        let kept = image::load_from_memory(&kept).unwrap();
+        assert_eq!(kept.width().max(kept.height()), 3840);
+    }
 }
 
 #[test]
@@ -289,4 +315,38 @@ fn the_start_page_and_the_universes_on_it_can_have_pictures() {
         s.set_picture("universe", &picture(1)),
         Err(CoreError::NoUniverseOpen)
     ));
+}
+
+/// Prints how long storing large pictures takes and how large they become: run it with
+/// `cargo test --release -p sws-core --test pictures -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn how_long_large_pictures_take() {
+    let (_tmp, u, place, _) = universe();
+    for (what, width, height) in [
+        ("24 megapixels", 6000, 4000),
+        ("wide", 16_000, 2000),
+        ("the largest", 16_000, 8000),
+    ] {
+        // Soft shapes, fine lines and a little grain, as in a photo.
+        let photo = RgbImage::from_fn(width, height, |x, y| {
+            let (fx, fy) = (x as f32 / 90.0, y as f32 / 70.0);
+            let soft = 110.0 + 70.0 * (fx * 0.31 + fy.sin()).sin() * (fy * 0.17).cos();
+            let line = if (x + 2 * y) % 97 < 2 { 60.0 } else { 0.0 };
+            let grain = (x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263)) >> 13;
+            let v = soft + line + (grain.wrapping_mul(1_274_126_177) >> 29) as f32;
+            image::Rgb([v as u8, (v * 0.8) as u8, (v * 0.6 + 40.0) as u8])
+        });
+        let photo = encode(photo.into(), ImageFormat::Jpeg);
+        let began = std::time::Instant::now();
+        let read = Picture::read("photo.jpg", &photo).unwrap();
+        let took = began.elapsed();
+        u.set_picture(&place, &read).unwrap();
+        let kept = u.picture_file(&place).unwrap().metadata().unwrap().len();
+        let given = photo.len() / 1024;
+        println!(
+            "{what}: {width} x {height}, {given} KB, stored in {took:.2?} as {} KB",
+            kept / 1024
+        );
+    }
 }

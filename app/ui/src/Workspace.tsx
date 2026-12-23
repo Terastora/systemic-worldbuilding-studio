@@ -888,7 +888,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     <div className={`workspace${paneled && showDetails && !narrow ? "" : " no-details"}${slim ? " slim" : ""}${drawer ? " drawer" : ""}`}>
       <button type="button" className="skip" onClick={toPage}>{T.workspace.skip}</button>
       <div ref={backdrop} className={`backdrop${ed.editing || isEditor(active) ? " low" : isTies(active) ? " whole" : ""}`}>
-        <Terrain owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250} />
+        <Terrain header={!isTies(active)} owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250} />
       </div>
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}

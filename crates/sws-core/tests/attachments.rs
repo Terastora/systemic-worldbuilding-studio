@@ -592,9 +592,9 @@ fn only_pictures_are_handed_out_to_be_drawn() {
         std::fs::write(w.path(&sha, "png"), bytes).unwrap();
         refusal(shown(&sha));
     }
-    // Stored pictures are never larger than 2560 pixels, so this isn't the app's.
+    // Stored pictures are never larger than 3840 pixels, so this isn't the app's.
     let mut large = std::io::Cursor::new(Vec::new());
-    image::RgbImage::new(2561, 1)
+    image::RgbImage::new(3841, 1)
         .write_to(&mut large, image::ImageFormat::Png)
         .unwrap();
     std::fs::write(w.path(&picture, "png"), large.get_ref()).unwrap();
@@ -705,14 +705,14 @@ fn a_copied_picture_ends_in_what_it_is() {
     std::fs::create_dir(&to).unwrap();
     // Shrunk and opaque, so it is stored as a JPEG.
     let mut large = std::io::Cursor::new(Vec::new());
-    image::RgbImage::new(3000, 10)
+    image::RgbImage::new(4000, 10)
         .write_to(&mut large, image::ImageFormat::Png)
         .unwrap();
     let mut sha = w.attach(&w.salt, "map.png", large.get_ref());
     let attached = w.u.entry("canon", &w.salt).unwrap().unwrap().attachments;
     assert_eq!(
         (attached[0].width, attached[0].kind.as_str()),
-        (2560, "JPEG")
+        (3840, "JPEG")
     );
     for (name, saved) in [
         ("map.png", "map.jpg"),
@@ -832,7 +832,7 @@ fn an_export_from_someone_else_cannot_lead_outside_or_lie() {
         Box::new(|d| asset(d, "bytes", json!(1.5))),
         Box::new(|d| asset(d, "width", json!("wide"))),
         Box::new(|d| asset(d, "height", json!(-1))),
-        Box::new(|d| asset(d, "width", json!(2561))),
+        Box::new(|d| asset(d, "width", json!(3841))),
         Box::new(|d| attachment(d, "sha256", json!("../../x"))),
         Box::new(|d| attachment(d, "entity_id", json!("gone"))),
         Box::new(|d| attachment(d, "position", json!("first"))),
