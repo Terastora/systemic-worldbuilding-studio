@@ -2,7 +2,7 @@
 //! the log is kept. The log itself is written by triggers. Design:
 //! docs/superpowers/specs/2026-12-22-history-design.md.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::{OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use crate::relationships::comparable;
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, EntryPatch, FieldDef, SavedEntry, Universe};
+use crate::{CoreError, EntryPatch, FieldDef, PastAttachment, SavedEntry, Universe};
 
 /// Rows this close together (seconds) come from one save.
 const ONE_SAVE: f64 = 0.5;
@@ -40,6 +40,8 @@ pub struct PastEntry {
     pub dates_meta: String,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
+    /// Pictures and files, in their order then.
+    pub attachments: Vec<PastAttachment>,
     pub archived: bool,
 }
 
@@ -60,6 +62,14 @@ struct Logged {
     kind: String,
 }
 
+/// What a row of the log holds, and when it was written, as text and in seconds.
+struct Written {
+    op: String,
+    state: Map<String, Value>,
+    at: String,
+    seconds: f64,
+}
+
 /// What the log says about an entry up to some row.
 #[derive(Clone, Default)]
 struct State {
@@ -68,6 +78,8 @@ struct State {
     from_start: bool,
     aliases: BTreeSet<String>,
     tags: BTreeSet<String>,
+    /// SHA-256 → position, name and caption.
+    attachments: BTreeMap<String, (i64, String, String)>,
     archived: bool,
     /// The relationship the last row was about, if it was about one, and how it left it.
     relationship: Option<(String, Option<Map<String, Value>>)>,
@@ -85,10 +97,67 @@ impl State {
             _ => Map::new(),
         }
     }
+
+    /// SHA-256, name and caption of the attachments, in their order.
+    fn attached(&self) -> Vec<(&String, &String, &String)> {
+        let mut all: Vec<_> = self.attachments.iter().collect();
+        all.sort_by_key(|(sha, (position, ..))| (*position, *sha));
+        all.into_iter()
+            .map(|(sha, (_, name, caption))| (sha, name, caption))
+            .collect()
+    }
+
+    /// Adds one row of entity `id`.
+    fn add(&mut self, row: &Logged, written: Written, id: &str) {
+        let (op, mut logged) = (written.op, written.state);
+        let position = logged.get("position").and_then(Value::as_i64);
+        let mut take = |key: &str| match logged.remove(key) {
+            Some(Value::String(s)) => Some(s),
+            _ => None,
+        };
+        match row.kind.as_str() {
+            "entity" => self.archived = take("archived_at").is_some(),
+            "entity_alias" | "entity_tag" => {
+                let (set, key) = match row.kind.as_str() {
+                    "entity_alias" => (&mut self.aliases, "alias"),
+                    _ => (&mut self.tags, "tag_id"),
+                };
+                if let Some(value) = take(key) {
+                    match op.as_str() {
+                        "delete" => set.remove(&value),
+                        _ => set.insert(value),
+                    };
+                }
+            }
+            "attachment" => {
+                let sha = take("sha256").unwrap_or_default();
+                match op.as_str() {
+                    "delete" => _ = self.attachments.remove(&sha),
+                    _ => {
+                        let mut text = |key| take(key).unwrap_or_default();
+                        let now = (position.unwrap_or_default(), text("name"), text("caption"));
+                        self.attachments.insert(sha, now);
+                    }
+                }
+            }
+            "relationship" => {
+                let id = take("lineage_id").unwrap_or_default();
+                self.relationship = Some((id, (op != "delete").then(|| comparable(logged))));
+            }
+            // The number of a deleted version may have been given to another entry's since.
+            _ if take("entity_id").as_deref() != Some(id) => {}
+            _ => {
+                if self.version.is_none() {
+                    self.from_start = op == "insert";
+                }
+                self.version = (op != "delete").then_some(logged);
+            }
+        }
+    }
 }
 
-/// The log rows of entity `:id` and its version `:vid`, from the index alone. Names and tags are keyed
-/// `["<entity>","<name or tag>"]`: those from `:from` to `:to`. Of its relationships, those of timeline `:tl`
+/// The log rows of entity `:id` and its version `:vid`, from the index alone. Names, tags and attachments are
+/// keyed `["<entity>","<name, tag or file>"]`: those from `:from` to `:to`. Of its relationships, those of timeline `:tl`
 /// itself: what a branch only inherits can't be undone there.
 pub(crate) const ROWS_SQL: &str = "
     SELECT seq, record_kind FROM revision WHERE record_kind = 'entity_version' AND record_key = :vid
@@ -100,6 +169,9 @@ pub(crate) const ROWS_SQL: &str = "
     UNION ALL
     SELECT seq, record_kind FROM revision
       WHERE record_kind = 'entity_tag' AND record_key >= :from AND record_key < :to
+    UNION ALL
+    SELECT seq, record_kind FROM revision
+      WHERE record_kind = 'attachment' AND record_key >= :from AND record_key < :to
     UNION ALL
     SELECT seq, record_kind FROM revision
       WHERE record_kind = 'relationship' AND state ->> 'source_id' = :id AND state ->> 'timeline_id' = :tl
@@ -141,20 +213,20 @@ impl Universe {
         // The row being looked at waits for the next one: only a pause ends a save.
         let mut waiting: Option<(i64, String, f64)> = None;
         for row in &rows {
-            let before = now.clone();
-            let linked = differs(&related, &touched);
-            let (at, seconds) = self.apply(&mut now, row, id)?;
+            let written = self.written(row.seq)?;
+            let (at, seconds) = (written.at.clone(), written.seconds);
             if let Some((seq, changed_at, last)) = waiting.take()
                 && (seconds - last).abs() >= ONE_SAVE
                 && row.seq >= whole_from
             {
                 // Halfway through a type change that renames keys: not a state the author ever saw.
-                let halfway = before
+                let halfway = now
                     .object("attributes")
                     .keys()
                     .any(|k| k.starts_with("__sws_rename"));
                 if !halfway {
-                    let changes = changes(&saved, &before, &fields, &home, linked);
+                    let linked = differs(&related, &touched);
+                    let changes = changes(&saved, &now, &fields, &home, linked);
                     if !changes.is_empty() {
                         out.push(Revision {
                             seq,
@@ -162,10 +234,11 @@ impl Universe {
                             changes,
                         });
                     }
-                    saved = before;
+                    saved = now.clone();
                     touched.clear();
                 }
             }
+            now.add(row, written, id);
             if let Some((id, state)) = now.relationship.take() {
                 let was = match state {
                     Some(state) => related.insert(id.clone(), state),
@@ -208,7 +281,7 @@ impl Universe {
         rows.retain(|r| r.kind != "relationship");
         let mut state = State::default();
         for row in &rows {
-            self.apply(&mut state, row, id)?;
+            state.add(row, self.written(row.seq)?, id);
         }
         if state.version.is_none() {
             return Err(gone());
@@ -229,6 +302,15 @@ impl Universe {
         let tags = stmt
             .query_map([ids], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
+        let mut attachments = vec![];
+        for (sha, name, caption) in state.attached() {
+            attachments.push(PastAttachment {
+                sha256: sha.clone(),
+                name: name.clone(),
+                caption: caption.clone(),
+                gone: self.stored(sha)?.is_none(),
+            });
+        }
         let attributes = self.under_present_keys(&type_id, seq, state.object("attributes"))?;
         Ok(PastEntry {
             name: state.text("name").into(),
@@ -241,6 +323,7 @@ impl Universe {
             archived: state.archived,
             aliases: state.aliases.into_iter().collect(),
             tags,
+            attachments,
         })
     }
 
@@ -255,7 +338,7 @@ impl Universe {
         seq: i64,
         archiving: bool,
     ) -> Result<SavedEntry, CoreError> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = self.writing()?;
         let mut past = self.past_entry(timeline, id, seq)?;
         let last = self.log_of(timeline, id)?.0.last().map_or(seq, |r| r.seq);
         let now = self.past_entry(timeline, id, last)?;
@@ -286,6 +369,16 @@ impl Universe {
         if past.tags != now.tags {
             self.write_tags(id, &past.tags)?;
         }
+        // What was deleted since stays out, unless the entry has it anyway: then only its file is lost.
+        let has: HashSet<&String> = now.attachments.iter().map(|a| &a.sha256).collect();
+        let back = |a: &&PastAttachment| !a.gone || has.contains(&a.sha256);
+        let (wanted, gone): (Vec<_>, Vec<_>) = past.attachments.iter().partition(back);
+        let files_gone: Vec<String> = gone.into_iter().map(|a| a.name.clone()).collect();
+        if wanted != now.attachments.iter().collect::<Vec<_>>() {
+            let list = wanted.into_iter().cloned();
+            let list: Vec<_> = list.map(|a| (a.sha256, a.name, a.caption)).collect();
+            self.write_attachments(id, &list)?;
+        }
         let text = |e: &PastEntry| {
             let parts = [&e.name, &e.summary, &e.body_md, &e.canon_status];
             let json = [&e.attributes, &e.dates_meta];
@@ -296,6 +389,7 @@ impl Universe {
             tx.commit()?;
             return Ok(SavedEntry {
                 relationships_changed,
+                files_gone,
                 ..saved
             });
         }
@@ -314,6 +408,7 @@ impl Universe {
         tx.commit()?;
         Ok(SavedEntry {
             relationships_changed,
+            files_gone,
             ..saved
         })
     }
@@ -387,49 +482,19 @@ impl Universe {
         Ok(())
     }
 
-    /// Adds one row to the state; returns when it was written, as text and in seconds.
-    fn apply(&self, state: &mut State, row: &Logged, id: &str) -> Result<(String, f64), CoreError> {
+    fn written(&self, seq: i64) -> Result<Written, CoreError> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT op, state, changed_at, unixepoch(changed_at, 'subsec') FROM revision WHERE seq = ?1",
         )?;
-        let (op, text, at, seconds): (String, String, String, Option<f64>) = stmt
-            .query_row([row.seq], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })?;
-        let mut logged: Map<String, Value> = serde_json::from_str(&text)
-            .map_err(|e| CoreError::Db(format!("damaged history row {}: {e}", row.seq)))?;
-        let mut take = |key: &str| match logged.remove(key) {
-            Some(Value::String(s)) => Some(s),
-            _ => None,
-        };
-        match row.kind.as_str() {
-            "entity" => state.archived = take("archived_at").is_some(),
-            "entity_alias" | "entity_tag" => {
-                let (set, key) = match row.kind.as_str() {
-                    "entity_alias" => (&mut state.aliases, "alias"),
-                    _ => (&mut state.tags, "tag_id"),
-                };
-                if let Some(value) = take(key) {
-                    match op.as_str() {
-                        "delete" => set.remove(&value),
-                        _ => set.insert(value),
-                    };
-                }
-            }
-            "relationship" => {
-                let id = take("lineage_id").unwrap_or_default();
-                state.relationship = Some((id, (op != "delete").then(|| comparable(logged))));
-            }
-            // The number of a deleted version may have been given to another entry's since.
-            _ if take("entity_id").as_deref() != Some(id) => {}
-            _ => {
-                if state.version.is_none() {
-                    state.from_start = op == "insert";
-                }
-                state.version = (op != "delete").then_some(logged);
-            }
-        }
-        Ok((at, seconds.unwrap_or_default()))
+        let (op, text, at, seconds): (String, String, String, Option<f64>) =
+            stmt.query_row([seq], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(Written {
+            op,
+            state: serde_json::from_str(&text)
+                .map_err(|e| CoreError::Db(format!("damaged history row {seq}: {e}")))?,
+            at,
+            seconds: seconds.unwrap_or_default(),
+        })
     }
 
     /// Field values as logged at `seq`, under the keys their fields have now. Values of fields removed since
@@ -647,6 +712,9 @@ fn changes(
     }
     if old.tags != new.tags {
         out.push("Tags".into());
+    }
+    if old.attached() != new.attached() {
+        out.push("Pictures and files".into());
     }
     if relationships {
         out.push("Relationships".into());

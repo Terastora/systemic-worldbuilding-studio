@@ -31,6 +31,8 @@ type Props = {
   actions: Ref<TiesActions>;
   onOpen: (e: { id: string; name: string }) => void;
   onCentre: (e: { id: string; name: string }) => void;
+  /** Each entry that is read, for the menus of the tabs. */
+  onRead: (id: string, archived: boolean) => void;
   onEditTie: (tie: string, on: { id: string; name: string }) => void;
 };
 type Chosen = { node: string } | { edge: string } | null;
@@ -41,7 +43,7 @@ const icon = { size: 15, "aria-hidden": true } as const;
 const MARGIN = { left: 70, right: 70, top: 34, bottom: 44 };
 
 /** Who and what is tied to an entry, and how (#22): a chart, or the same as a list. */
-export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, save, actions, onOpen, onCentre, onEditTie }: Props) {
+export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, save, actions, onOpen, onCentre, onRead, onEditTie }: Props) {
   const [answer, setAnswer] = useState<{ at: string; steps: number; graph: Graph } | null>(null);
   const [problem, setProblem] = useState<{ at: string; text: string; gone: boolean } | null>(null);
   const [choice, setChoice] = useState<{ at: string; what: Chosen; held?: boolean }>({ at: "", what: null });
@@ -61,6 +63,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
       .then((graph) => {
         if (!live || !graph) return;
         setAnswer({ at: here, steps: view.steps, graph });
+        graph.nodes.forEach((n) => onRead(n.id, n.archived));
         setProblem(null);
       })
       .catch((err) => live && setProblem({ at: here, text: errorMessage(err), gone: (err as { kind?: string } | null)?.kind === "NotFound" }));

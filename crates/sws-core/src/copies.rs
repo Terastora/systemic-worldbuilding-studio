@@ -297,7 +297,7 @@ impl Run<'_> {
              - Changing a file here does not change your world.\n\
              - A file you change, move, rename or copy is yours from then on: the app never touches it again,\n  \
                and writes its own copy beside it.\n\
-             - Only the main timeline is here, without archived entries, pictures and history.\n\n\
+             - Only the main timeline is here, without archived entries, history, or pictures and files.\n\n\
              They show the world as of change {change} ({changed_at}).\n"
         );
         let mut list = |title: &str, lines: Vec<String>| {

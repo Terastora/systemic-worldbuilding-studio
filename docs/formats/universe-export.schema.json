@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Systemic Worldbuilding Studio universe export",
-  "description": "One universe: universe.json in an export folder. Pictures are files in assets/ beside it.",
+  "description": "One universe: universe.json in an export folder. Pictures and attached files are in assets/ beside it.",
   "type": "object",
   "properties": {
     "format": {
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 3
+      "const": 4
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -747,7 +747,7 @@
       }
     },
     "assets": {
-      "description": "Picture files, stored as assets/<first two characters of sha256>/<sha256>.<ext>.",
+      "description": "Pictures and attached files, stored as assets/<first two characters of sha256>/<sha256>.<ext>.",
       "type": "array",
       "items": {
         "type": "object",
@@ -757,19 +757,29 @@
             "description": "SHA-256 of the file, in hexadecimal."
           },
           "ext": {
-            "type": "string"
+            "enum": [
+              "png",
+              "jpg",
+              "webp",
+              "gif",
+              "bin"
+            ],
+            "description": "bin is any file that isn't one of the four kinds of picture; its real name is in attachments."
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "description": "The name it was first stored with."
           },
           "bytes": {
             "type": "integer"
           },
           "width": {
-            "type": "integer"
+            "type": "integer",
+            "description": "In pixels; 0 for a file that is no picture."
           },
           "height": {
-            "type": "integer"
+            "type": "integer",
+            "description": "In pixels; 0 for a file that is no picture."
           }
         },
         "required": [
@@ -779,6 +789,41 @@
           "bytes",
           "width",
           "height"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "attachments": {
+      "description": "Pictures and files attached to an entry, the same in every timeline. The same file is attached to an entry once; its bytes are in assets.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the file, in hexadecimal."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name as the author added it. Clean it before using it as a file name."
+          },
+          "caption": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "description": "The order on the entry's page, lowest first; there may be gaps."
+          }
+        },
+        "required": [
+          "entity_id",
+          "sha256",
+          "name",
+          "caption",
+          "position"
         ],
         "additionalProperties": false
       }
@@ -867,6 +912,7 @@
     "references",
     "validation_issues",
     "assets",
+    "attachments",
     "pictures"
   ],
   "additionalProperties": false

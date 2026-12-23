@@ -255,6 +255,18 @@ impl Universe {
         Ok(())
     }
 
+    /// Changes the universe's name, checked as a new one is. Its folder keeps the old one.
+    pub fn rename(&mut self, name: &str) -> Result<(), CoreError> {
+        folder_name(name)?;
+        let name = name.trim();
+        self.conn.execute(
+            "UPDATE universe_meta SET value = ?1 WHERE key = 'name' AND value <> ?1",
+            [name],
+        )?;
+        self.info.name = name.into();
+        Ok(())
+    }
+
     pub fn close(self, sink: &dyn EventSink) {
         let id = self.info.id.clone();
         drop(self);

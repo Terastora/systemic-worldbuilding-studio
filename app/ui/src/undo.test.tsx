@@ -132,3 +132,13 @@ test("a_save_that_changes_nothing_now_is_passed_over", async () => {
   const done = await step("canon", { id: "i", name: "b" } as Entry, 1);
   expect(done && done !== "elsewhere" && [done.saved.entry.name, done.changes]).toEqual(["a", ["to b"]]);
 });
+
+test("a_file_that_is_gone_for_good_is_told_and_no_other_change_is_taken_back", async () => {
+  const same = { id: "i", name: "c", attachments: [] } as unknown as Entry;
+  const core = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (c, a) => (c === "restore_revision" ? (await core(c, a), { entry: same, problems: [], files_gone: ["map.png"] }) : core(c, a)) as never);
+  const step = renderHook(() => useUndo()).result.current;
+  const done = await step("canon", same, 1);
+  expect(done).toMatchObject({ saved: { files_gone: ["map.png"] } });
+  expect(invoke.mock.calls.filter((c) => c[0] === "restore_revision").length).toBe(1);
+});

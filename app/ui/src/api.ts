@@ -1,6 +1,8 @@
 // The only module that talks to the Tauri backend. Types come from Rust via ts-rs (src/bindings).
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Attachment } from "./bindings/Attachment";
+import type { AttachmentEdit } from "./bindings/AttachmentEdit";
 import type { BackupInfo } from "./bindings/BackupInfo";
 import type { Category } from "./bindings/Category";
 import type { CoreErrorDto } from "./bindings/CoreErrorDto";
@@ -28,6 +30,7 @@ import type { GraphNode } from "./bindings/GraphNode";
 import type { GraphQuery } from "./bindings/GraphQuery";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
+import type { PastAttachment } from "./bindings/PastAttachment";
 import type { PastEntry } from "./bindings/PastEntry";
 import type { Related } from "./bindings/Related";
 import type { RelatedPair } from "./bindings/RelatedPair";
@@ -40,11 +43,13 @@ import type { SearchResults } from "./bindings/SearchResults";
 import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
+import type { UnusedFile } from "./bindings/UnusedFile";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { Attachment, AttachmentEdit, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphQuery };
 
@@ -54,6 +59,7 @@ export type { Graph, GraphEdge, GraphNode, GraphQuery };
  */
 let began = 0;
 let done = 0;
+let at = 0;
 const listening = new Set<() => void>();
 const tell = () => listening.forEach((changed) => changed());
 export const changes = {
@@ -63,12 +69,15 @@ export const changes = {
   },
   began: () => began,
   done: () => done,
+  /** When the last one was done (ms). */
+  at: () => at,
 };
 const write = <T,>(command: string, args?: Record<string, unknown> | Uint8Array) => {
   began++;
   tell();
   return Promise.resolve(args === undefined ? invoke<T>(command) : invoke<T>(command, args)).finally(() => {
     done++;
+    at = Date.now();
     tell();
   });
 };
@@ -84,6 +93,7 @@ export const createUniverse = (parent: string, name: string, template: string | 
 export const openUniverse = (path: string) => invoke<UniverseInfo>("open_universe", { path });
 export const closeUniverse = () => invoke<void>("close_universe");
 export const duplicateUniverse = (path: string) => invoke<UniverseInfo>("duplicate_universe", { path });
+export const renameUniverse = (path: string, name: string) => invoke<UniverseInfo>("rename_universe", { path, name });
 export const setArchived = (path: string, archived: boolean) => invoke<void>("set_archived", { path, archived });
 /** Removes the list entry only; the folder is untouched. */
 export const forgetUniverse = (path: string) => invoke<void>("forget_universe", { path });
@@ -173,15 +183,29 @@ export const listPictures = () => invoke<Record<string, string>>("list_pictures"
 export const pictureData = (owner: string) => invoke<ArrayBuffer>("picture_data", { owner });
 export const clearPicture = (owner: string) => write<void>("clear_picture", { owner });
 export const unusedFiles = () => invoke<UnusedFiles>("unused_files");
-/** Sends the file as it is, after one line saying whose picture it is and the file's name. */
-export async function setPicture(owner: string, file: File) {
-  if (file.size > 40 * 1024 * 1024) throw new Error(T.pictures.tooLarge);
+/** Sends the file as it is, after one line saying whose it is and the file's name. */
+async function sendFile<T>(command: string, owner: string, file: File, tooLarge: string) {
+  if (file.size > 40 * 1024 * 1024) throw new Error(tooLarge);
   const head = new TextEncoder().encode(`${JSON.stringify([owner, file.name])}\n`);
   const body = new Uint8Array(head.length + file.size);
   body.set(head);
-  body.set(new Uint8Array(await file.arrayBuffer()), head.length);
-  return write<void>("set_picture", body);
+  const bytes = await file.arrayBuffer().catch(() => Promise.reject(new Error(T.files.unreadable)));
+  body.set(new Uint8Array(bytes), head.length);
+  return write<T>(command, body);
 }
+export const setPicture = (owner: string, file: File) => sendFile<void>("set_picture", owner, file, T.pictures.tooLarge);
+
+// Pictures and files attached to entries (#24), the same in every timeline; see files.ts, which keeps the writes in order.
+export const attach = (id: string, file: File) => sendFile<Attachment[]>("attach", id, file, T.files.tooLarge);
+/** The entry's whole list. `known`: the files the change was made on; only of these is one that isn't in `list` removed. */
+export const setAttachments = (id: string, known: string[], list: AttachmentEdit[]) => write<Attachment[]>("set_attachments", { id, known, list });
+/** A stored picture's bytes; anything else is refused. */
+export const assetData = (sha256: string) => invoke<ArrayBuffer>("asset_data", { sha256 });
+/** Into the Downloads folder; answers with where the copy is. */
+export const saveCopy = (id: string, sha256: string) => invoke<string>("save_copy", { id, sha256 });
+export const useAsPicture = (id: string, sha256: string) => write<void>("use_as_picture", { id, sha256 });
+/** `files`: their `file` from `unusedFiles`. For good. */
+export const deleteUnusedFiles = (files: string[]) => write<void>("delete_unused_files", { files });
 
 // Backups (#12), by universe folder. A restore always makes a new folder.
 export const listBackups = (path: string) => invoke<BackupInfo[]>("list_backups", { path });
@@ -204,16 +228,18 @@ export const setEntryFiles = (on: boolean) => invoke<EntryFiles>("set_entry_file
 export const backupsKept = () => invoke<number>("backups_kept");
 export const setBackupsKept = (keep: number) => invoke<void>("set_backups_kept", { keep });
 
-/** What the open page must save before the window closes, a backup or an export; the workspace sets it. */
-export const beforeClose: { save: () => Promise<void> } = { save: async () => {} };
-/** On a close request, save what is waiting, then let the window close. */
-export const onCloseRequest = (): Promise<() => void> =>
-  listen("save-before-close", () => {
-    beforeClose
-      .save()
-      .catch(() => {})
-      .finally(() => void invoke("finish_close"));
-  });
+// Closing the window: the core asks the page, which answers with one of these.
+/** Everything is saved: close it now. */
+export const finishClose = () => invoke<void>("finish_close");
+/** It takes longer than the five seconds the core gives; ten minutes from now at most. */
+export const holdClose = () => invoke<void>("hold_close").catch(() => {});
+/** The window stays open. */
+export const cancelClose = () => invoke<void>("cancel_close").catch(() => {});
+
+export const nothingOpen = { save: async () => {}, close: () => void finishClose() };
+/** `save`: what the open page must save before a backup or an export; `close`: what it does when the window is to be closed. The workspace sets both. */
+export const beforeClose: { save: () => Promise<void>; close: () => void } = { ...nothingOpen };
+export const onCloseRequest = (): Promise<() => void> => listen("save-before-close", () => beforeClose.close());
 
 export const onCoreEvent = (cb: (event: CoreEvent) => void): Promise<() => void> =>
   listen<CoreEvent>("core-event", (e) => cb(e.payload));

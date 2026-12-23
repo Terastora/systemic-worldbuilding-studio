@@ -451,3 +451,40 @@ test("folding_the_key_and_other_steps_fit_again_but_a_write_leaves_the_chart_whe
   expect(asked().length).toBeGreaterThan(before);
   expect(where()).toEqual(away);
 });
+
+const tabNamed = (name: string) => within(openPages()).getByRole("button", { name });
+test("the_charts_tab_closes_like_any_other_and_offers_what_its_entry_can_do", async () => {
+  await openTies();
+  fireEvent.contextMenu(tabNamed("Ties of The Crown"));
+  expect(items()).toEqual(["CloseCtrl+W", "Close others", "Close those to the right", "Close all", "Open The Crown", "Edit The Crown", "History of The Crown", "Add a relationship…", "Archive The Crown", "Choose a picture…"]);
+  await choose(/^History of/);
+  expect(current()).toBe("The Crown");
+  expect(screen.getByRole("dialog", { name: /History/ })).toBeTruthy();
+});
+
+test("on_its_entrys_page_the_charts_tab_acts_there_and_knows_what_is_archived", async () => {
+  const graph = crown();
+  graph.nodes[0].archived = true;
+  answer = () => graph;
+  await openTies();
+  fireEvent.contextMenu(tabNamed("Ties of The Crown"));
+  expect(items()).toContain("Restore");
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  await click(tabNamed("The Crown"));
+  fireEvent.contextMenu(tabNamed("Ties of The Crown"));
+  expect(items().filter((i) => /History/.test(i))).toHaveLength(1);
+  await choose(/^Add a relationship/);
+  expect(current()).toBe("The Crown");
+});
+
+test("files_dropped_or_pasted_on_a_chart_go_nowhere", async () => {
+  await openTies();
+  const page = document.querySelector<HTMLElement>(".page")!;
+  expect(page.className).toBe("page whole");
+  expect("takesFiles" in page.dataset).toBe(false);
+  const files = [new File(["x"], "a.png", { type: "image/png" })];
+  fireEvent.drop(at(), { dataTransfer: { types: ["Files"], files } });
+  fireEvent.paste(at(), { clipboardData: { files, getData: () => "" } });
+  await settle();
+  expect(invoke.mock.calls.some(([cmd]) => /attach/.test(cmd))).toBe(false);
+});

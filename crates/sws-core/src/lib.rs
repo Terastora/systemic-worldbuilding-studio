@@ -1,6 +1,7 @@
 //! Systemic Worldbuilding Studio core: storage, model and services. No UI or network dependencies.
 
 mod archive;
+mod attachments;
 mod browse;
 mod copier;
 mod copies;
@@ -23,6 +24,10 @@ mod universe;
 mod validate;
 
 pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
+pub use attachments::{
+    Attachment, AttachmentEdit, PastAttachment, StoredCopy, UnusedFile, UnusedFiles, Upload,
+    read_picture,
+};
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
 /// For tests/copies.rs, which stops a run at every step.
@@ -38,7 +43,7 @@ pub use folders::{
 };
 pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
-pub use pictures::{Picture, UnusedFiles};
+pub use pictures::Picture;
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
 pub use relationships::graph::{Graph, GraphEdge, GraphNode, GraphQuery};
 pub use relationships::{

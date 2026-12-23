@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sws_core::{CoreError, Picture, Related, Universe, backup, export, import, restore};
+use sws_core::{
+    AttachmentEdit, CoreError, Picture, Related, Universe, Upload, backup, export, import, restore,
+};
 
 fn picture() -> Picture {
     let mut out = std::io::Cursor::new(Vec::new());
@@ -35,6 +37,14 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
         .unwrap();
     u.set_tags(&salt, &["coast".into()]).unwrap();
     u.set_picture("universe", &picture()).unwrap();
+    let ledger = Upload::read("Ledger \"1\"\n.pdf", b"%PDF-1.7").unwrap();
+    let sha = u.attach(&salt, &ledger).unwrap().remove(0).sha256;
+    let caption = "é \"the\" ledger".into();
+    let edit = AttachmentEdit {
+        sha256: sha.clone(),
+        caption,
+    };
+    u.set_attachments(&salt, &[sha], &[edit]).unwrap();
     u.set_calendar_year_days(360).unwrap();
     let dir = PathBuf::from(u.info().path);
     drop(u);
@@ -100,7 +110,7 @@ fn an_export_read_into_an_empty_universe_exports_the_same_again() {
     let (tmp, dir) = universe();
     for history in [true, false] {
         let first = export(&dir, None, history).unwrap();
-        assert_eq!((first.entries, first.pictures, first.missing), (2, 1, 0));
+        assert_eq!((first.entries, first.pictures, first.missing), (2, 2, 0));
         let made = import(Path::new(&first.path), &tmp.path().join("new")).unwrap();
         let again = export(Path::new(&made.path), None, history).unwrap();
         assert_eq!(json(&first.path), json(&again.path));
@@ -215,7 +225,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 3);
+    assert_eq!(again["format_version"], 4);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -279,10 +289,44 @@ fn an_export_from_before_format_3_has_no_folders() {
     let made = export(dir, None, true).unwrap();
     let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
     let again_lists = again.as_object_mut().unwrap();
-    for list in ["folders", "entity_folders"] {
+    for list in ["folders", "entity_folders", "attachments"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
     again_lists["format_version"] = 2.into();
+    assert_eq!(again, before);
+}
+
+/// The fixture is a real export from before format 4, with its history, folders and pictures.
+#[test]
+fn an_export_from_before_format_4_has_nothing_attached() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-3");
+    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    assert_eq!(before["format_version"], 3);
+    let tmp = tempfile::tempdir().unwrap();
+    let info = import(&old, tmp.path()).unwrap();
+    let dir = Path::new(&info.path);
+    assert_eq!(
+        sws_core::validate(dir).unwrap().damage,
+        Vec::<String>::new()
+    );
+    let u = Universe::open(dir).unwrap();
+    let ida = u.find_entries("canon", "ida", &[]).unwrap()[0].id.clone();
+    let entry = u.entry("canon", &ida).unwrap().unwrap();
+    assert!(entry.attachments.is_empty());
+    let page = u.picture_file(&format!("entry:{ida}")).unwrap();
+    assert!(page.is_file());
+    let unused = u.unused_files().unwrap().files;
+    let f = &unused[0];
+    assert_eq!((unused.len(), f.name.as_str()), (1, "ida 1.png"));
+    assert_eq!(f.last_used_in.as_deref(), Some("Ida"));
+    let made = export(dir, None, true).unwrap();
+    let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
+    let again_lists = again.as_object_mut().unwrap();
+    assert_eq!(
+        again_lists.remove("attachments"),
+        Some(serde_json::json!([]))
+    );
+    again_lists["format_version"] = 3.into();
     assert_eq!(again, before);
 }
 
@@ -321,7 +365,7 @@ fn exporting_changes_nothing_and_tells_of_missing_pictures() {
     let to = tmp.path().join("out");
     let made = export(&dir, Some(&to), false).unwrap();
     assert!(Path::new(&made.path).starts_with(&to));
-    assert_eq!((made.pictures, made.missing), (0, 1));
+    assert_eq!((made.pictures, made.missing), (0, 2));
     assert_eq!(revisions(&dir), before);
     assert!(!dir.join("exports").exists());
 }
@@ -341,7 +385,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     };
     refuse(&good[..good.len() / 2], "can't be read");
     refuse(
-        &good.replace("\"format_version\": 3", "\"format_version\": 4"),
+        &good.replace("\"format_version\": 4", "\"format_version\": 5"),
         "newer version",
     );
     refuse(
@@ -402,9 +446,17 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         let next = std::fs::read_dir(&asset).unwrap().next().unwrap();
         asset = next.unwrap().path();
     }
-    std::fs::write(&asset, b"another picture").unwrap();
+    let whole = std::fs::read(&asset).unwrap();
+    let size = format!("\"bytes\": {}", whole.len());
+    refuse(&good.replace(&size, "\"bytes\": 1"), "isn't as large");
+    std::fs::write(Path::new(&made.path).join("universe.json"), &good).unwrap();
+    std::fs::write(&asset, vec![b'x'; whole.len()]).unwrap();
     let error = import(Path::new(&made.path), &into).unwrap_err();
     assert!(error.to_string().contains("checksum"), "{error}");
+    // Longer than listed: noticed without copying all of it.
+    std::fs::write(&asset, [&whole[..], b"x"].concat()).unwrap();
+    let error = import(Path::new(&made.path), &into).unwrap_err();
+    assert!(error.to_string().contains("isn't as large"), "{error}");
 }
 
 #[test]
@@ -432,16 +484,28 @@ fn what_the_author_took_away_only_leaves_with_the_history() {
     )
     .unwrap();
     u.clear_picture(&owner).unwrap();
+    let mut keep = u
+        .attach(&id, &Upload::read("SECRET.pdf", b"x").unwrap())
+        .unwrap();
+    let known: Vec<_> = keep.iter().map(|a| a.sha256.clone()).collect();
+    keep.pop();
+    let keep = keep.into_iter().map(|a| AttachmentEdit {
+        sha256: a.sha256,
+        caption: a.caption,
+    });
+    u.set_attachments(&id, &known, &keep.collect::<Vec<_>>())
+        .unwrap();
     u.set_tags(&id, &["coast".into(), "SECRET-tag".into()])
         .unwrap();
     u.set_tags(&id, &["coast".into()]).unwrap();
     let without = export(&dir, None, false).unwrap();
     assert!(!json(&without.path).contains("SECRET"));
     assert!(json(&without.path).contains("coast"));
-    assert_eq!(without.pictures, 1);
+    assert_eq!(without.pictures, 2);
     let with = export(&dir, None, true).unwrap();
-    assert!(json(&with.path).contains("SECRET.png") && json(&with.path).contains("SECRET-tag"));
-    assert_eq!(with.pictures, 2);
+    assert!(json(&with.path).contains("SECRET.png") && json(&with.path).contains("SECRET.pdf"));
+    assert!(json(&with.path).contains("SECRET-tag"));
+    assert_eq!(with.pictures, 4);
 }
 
 #[test]
@@ -453,7 +517,7 @@ fn a_damaged_picture_is_left_out_so_that_the_rest_can_be_read() {
         .unwrap();
     std::fs::write(file, b"broken").unwrap();
     let made = export(&dir, None, false).unwrap();
-    assert_eq!((made.pictures, made.missing), (0, 1));
+    assert_eq!((made.pictures, made.missing), (1, 1));
     import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
 }
 

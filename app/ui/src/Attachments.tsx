@@ -1,0 +1,357 @@
+import { Captions, Download, FileText, ImageUp, MoveLeft, MoveRight, Plus, Trash2, X, ZoomIn } from "lucide-react";
+import { type CSSProperties, type KeyboardEvent, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Attachment, errorMessage, saveCopy, useAsPicture as makePicture } from "./api";
+import type { Files } from "./files";
+import { loadPictures, type MenuItem } from "./pictures";
+import Print from "./Print";
+import Terrain from "./Terrain";
+import { T } from "./texts";
+import Viewer from "./Viewer";
+
+/** The owner a picture or file has for the right-click menu (see `PageMenu`). */
+export const FILE = "file:";
+/** What the right-click menu and the command list ask of the pictures and files on the page. */
+export type FileActions = { menu: (which: string) => MenuItem[][]; choose?: () => void };
+const DRAWN = /^image\/(png|jpeg|webp|gif)$/;
+const icon = { size: 15, "aria-hidden": true } as const;
+/** The room a picture asks for: as wide as it is, within reason. */
+const shape = (a: Attachment) => ({ "--r": Math.min(2.4, Math.max(0.6, a.width / a.height || 1)).toFixed(2) }) as CSSProperties;
+const captionId = (sha: string) => `caption-${sha}`;
+export const KEPT = { pictures: "kept-pictures", files: "kept-files" };
+
+/**
+ * While `add` is given, takes files dropped on `page`, or pasted with the focus anywhere but in a box. Listened for before
+ * the text editors, which would put a file's contents or name into the text; App.tsx lets only this through.
+ * Answers whether a file is being held over it.
+ */
+export function useTaking(page: RefObject<HTMLElement | null>, add: ((files: File[]) => void) | null): boolean {
+  const [over, setOver] = useState(false);
+  const now = useRef(add);
+  now.current = add;
+  const taking = !!add;
+  useEffect(() => {
+    const el = page.current;
+    if (!taking || !el) return;
+    const hold = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === "drop") {
+        setOver(false);
+        return now.current?.([...e.dataTransfer.files]);
+      }
+      e.dataTransfer.dropEffect = "copy";
+      setOver(true);
+    };
+    const leave = (e: DragEvent) => !el.contains(e.relatedTarget as Node | null) && setOver(false);
+    const paste = (e: ClipboardEvent) => {
+      const on = e.target instanceof Element ? e.target : document.body;
+      // Only the article takes pictures; a name or another box doesn't, nor does a dialog.
+      if (document.querySelector("[aria-modal]") || on.closest("input, textarea") || (!el.contains(on) && on.closest("[contenteditable=true]"))) return;
+      const files = [...(e.clipboardData?.files ?? [])];
+      // Copied from a text, a picture is only its look: the text is what is wanted.
+      if (!files.length || e.clipboardData!.getData("text/plain").trim()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      now.current?.(files);
+    };
+    const drags = ["dragenter", "dragover", "drop"] as const;
+    el.dataset.takesFiles = "";
+    drags.forEach((name) => el.addEventListener(name, hold, true));
+    el.addEventListener("dragleave", leave);
+    window.addEventListener("paste", paste, true);
+    return () => {
+      delete el.dataset.takesFiles;
+      drags.forEach((name) => el.removeEventListener(name, hold, true));
+      el.removeEventListener("dragleave", leave);
+      window.removeEventListener("paste", paste, true);
+      setOver(false);
+    };
+  }, [taking]);
+  return over;
+}
+
+type Props = {
+  files: Files;
+  id: string;
+  timeline: string;
+  canon: boolean;
+  editing: boolean;
+  /** Not in the archive. */
+  open: boolean;
+  actions: RefObject<FileActions | null>;
+  onEdit: () => void;
+  onSay: (text: string) => void;
+  onRemoved: (text: string) => void;
+  onError: (text: string) => void;
+  /** Where the focus goes when the last one is gone. */
+  onEmptied: () => void;
+};
+
+/** Under an entry's article: its pictures and files; while editing also their captions and the place to bring in more. */
+export default function Attachments({ files, id, timeline, canon, editing, open, actions, onEdit, onSay, onRemoved, onError, onEmptied }: Props) {
+  const list = files.list(id);
+  const pictures = list.filter((a) => a.picture);
+  const papers = list.filter((a) => !a.picture);
+  const coming = files.coming(id);
+  const { added, notes, problem } = files.of(id);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [told, setTold] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  /** What gets the focus once it is there: an element's id, or whose button. */
+  const want = useRef<{ caption: string } | { sha: string } | null>(null);
+  // After every drawing: moving a row in the page takes its focus, and so does closing the large view.
+  const focusWanted = () => {
+    if (!want.current) return;
+    const el =
+      "caption" in want.current
+        ? document.getElementById(captionId(want.current.caption))
+        : document.querySelector<HTMLElement>(`.kept [data-picture="${FILE}${want.current.sha}"] button`);
+    if (!el) return;
+    want.current = null;
+    el.focus();
+  };
+  useEffect(focusWanted);
+  useEffect(() => {
+    if (!viewing && document.activeElement === document.body) onEmptied();
+  }, [viewing]);
+
+  const nameOf = (a: Attachment) => a.caption || a.name;
+  /** Said in the large view itself while it is open: nothing outside it is read out then. */
+  const inView = useRef(false);
+  inView.current = !!viewing;
+  const say = (text: string) => {
+    if (inView.current) setTold(text);
+    onSay(text);
+  };
+  const fail = (err: unknown) => (inView.current ? say : onError)(errorMessage(err));
+  const copy = (sha: string) => void saveCopy(id, sha).then((path) => say(T.files.copied(path))).catch(fail);
+  const shut = () => {
+    setViewing(null);
+    setTold("");
+  };
+  // What is said of files that come in takes the place of an earlier word.
+  useEffect(() => {
+    if (coming.length) setTold("");
+  }, [coming.length]);
+  const move = (a: Attachment, by: 1 | -1) => {
+    const kind = a.picture ? pictures : papers;
+    const to = kind.indexOf(a) + by;
+    if (!open || !kind[to]) return;
+    if (!viewing) want.current = { sha: a.sha256 };
+    setTold(T.files.moved(nameOf(a), to + 1, kind.length));
+    files.move(timeline, id, a.sha256, by);
+  };
+  const remove = (a: Attachment) => {
+    const kind = a.picture ? pictures : papers;
+    const at = kind.indexOf(a);
+    const next = kind[at + 1] ?? kind[at - 1] ?? list.find((x) => x !== a);
+    if (!viewing) {
+      if (next) want.current = { sha: next.sha256 };
+      else onEmptied();
+    }
+    files.remove(timeline, id, a.sha256, () => {
+      if (inView.current) setTold(T.files.removed(nameOf(a)));
+      onRemoved(T.files.removed(nameOf(a)));
+    });
+  };
+  useImperativeHandle(actions, () => ({
+    choose: open
+      ? () => {
+          onEdit();
+          input.current?.click();
+        }
+      : undefined,
+    menu: (sha): MenuItem[][] => {
+      const a = list.find((x) => x.sha256 === sha);
+      if (!a) return [];
+      const kind = a.picture ? pictures : papers;
+      const at = kind.indexOf(a);
+      const chosen = () =>
+        makePicture(id, sha)
+          .then(loadPictures)
+          .then(() => say(T.files.isPicture(nameOf(a))));
+      return [
+        [
+          ...(a.picture && !viewing ? [{ label: T.files.view, icon: <ZoomIn {...icon} />, run: () => setViewing(sha) }] : []),
+          { label: T.files.saveCopy, icon: <Download {...icon} />, run: () => copy(sha) },
+        ],
+        open
+          ? [
+              {
+                label: T.files.editCaption,
+                icon: <Captions {...icon} />,
+                run: () => {
+                  want.current = { caption: sha };
+                  shut();
+                  onEdit();
+                  if (editing && !viewing) focusWanted();
+                },
+              },
+              ...(a.picture ? [{ label: T.files.asPicture, icon: <ImageUp {...icon} />, run: () => void chosen().catch(fail) }] : []),
+              { label: T.files.earlier, keys: "Ctrl+←", icon: <MoveLeft {...icon} />, disabled: at === 0, run: () => move(a, -1) },
+              { label: T.files.later, keys: "Ctrl+→", icon: <MoveRight {...icon} />, disabled: at === kind.length - 1, run: () => move(a, 1) },
+            ]
+          : [],
+        open ? [{ label: T.files.remove, icon: <Trash2 {...icon} />, run: () => remove(a) }] : [],
+      ];
+    },
+  }));
+  const keys = (a: Attachment) => (e: KeyboardEvent) => {
+    const by = ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as const)[e.key as "ArrowLeft"];
+    // In a caption these keys go from word to word.
+    if (!by || !e.ctrlKey || e.shiftKey || e.altKey || (e.target as Element).matches("input, textarea")) return;
+    e.preventDefault();
+    move(a, by);
+  };
+  const mark = (a: { sha256: string; name: string; caption: string }) => ({ "data-picture": FILE + a.sha256, "data-name": a.caption || a.name, "data-bare": true });
+  const caption = (a: Attachment) => ({
+    id: captionId(a.sha256),
+    "aria-label": T.files.captionOf(a.name),
+    placeholder: T.files.caption,
+    value: a.caption,
+    onChange: (e: { target: { value: string } }) => files.caption(timeline, id, a.sha256, e.target.value.replace(/[\r\n]+/g, " ")),
+    onBlur: () => void files.save(id),
+  });
+  const [prints, sheets] = [true, false].map((drawn) => coming.filter((u) => DRAWN.test(u.file.type) === drawn));
+  const waits = (key: number) => (key === coming[0].key ? T.files.storing : T.files.waiting);
+
+  return (
+    <>
+      {(pictures.length > 0 || prints.length > 0) && (
+        <section className="kept" id={KEPT.pictures} tabIndex={-1} aria-label={T.files.pictures}>
+          <h2>{T.files.pictures}</h2>
+          <ul className={`gallery${editing ? " editing" : ""}`}>
+            {pictures.map((a) => (
+              <li key={a.sha256} style={shape(a)} onKeyDown={keys(a)}>
+                <span className="plate" {...mark(a)}>
+                  <button type="button" className="look" aria-label={T.files.viewNamed(nameOf(a))} title={a.name} onClick={() => setViewing(a.sha256)}>
+                    <Print sha={a.sha256} />
+                  </button>
+                  {editing && (
+                    <button type="button" className="off" aria-label={T.files.removeNamed(a.name)} title={T.files.remove} onClick={() => remove(a)}>
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+                {editing ? <textarea className="edit" rows={2} {...caption(a)} /> : a.caption && <p>{a.caption}</p>}
+              </li>
+            ))}
+            {prints.map((u) => (
+              <li key={u.key} style={{ "--r": 1.16 } as CSSProperties}>
+                <span className="plate coming">
+                  <span>
+                    {u.file.name}
+                    <small>{waits(u.key)}</small>
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {(papers.length > 0 || sheets.length > 0) && (
+        <section className="kept" id={KEPT.files} tabIndex={-1} aria-label={T.files.files}>
+          <h2>{T.files.files}</h2>
+          <ul className="papers">
+            {papers.map((a) => (
+              <li key={a.sha256} {...mark(a)} onKeyDown={keys(a)}>
+                <Paper kind={a.kind} />
+                <span className="what">
+                  <strong>{a.name}</strong>
+                  {editing ? <input className="line" {...caption(a)} /> : a.caption && <em>{a.caption}</em>}
+                </span>
+                <small>{T.common.size(a.bytes)}</small>
+                {editing ? (
+                  <button type="button" className="ghost icon" aria-label={T.files.removeNamed(a.name)} title={T.files.remove} onClick={() => remove(a)}>
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                ) : (
+                  <button type="button" className="ghost" aria-label={T.files.saveCopyNamed(a.name)} onClick={() => copy(a.sha256)}>
+                    <Download size={14} aria-hidden="true" /> {T.files.saveCopy}
+                  </button>
+                )}
+              </li>
+            ))}
+            {sheets.map((u) => (
+              <li key={u.key}>
+                <Paper kind="" />
+                <span className="what">
+                  <strong>{u.file.name}</strong>
+                  <em>{waits(u.key)}</em>
+                </span>
+                <small>{T.common.size(u.file.size)}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {editing && (
+        <div className="landing">
+          <div className="chart">
+            <Terrain owner="landing" seed={id} zoom={170} />
+          </div>
+          <strong>{T.files.bringIn}</strong>
+          <span>
+            {T.files.dropHow} <kbd>{T.files.pasteKeys}</kbd>
+            {T.files.or}
+          </span>
+          <button type="button" className="primary" onClick={() => input.current!.click()}>
+            <Plus size={14} aria-hidden="true" /> {T.files.choose}
+          </button>
+          {!canon && <small>{T.files.everywhere}</small>}
+        </div>
+      )}
+      {open && (
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          aria-label={T.files.chosen}
+          onChange={(e) => {
+            files.add(id, [...(e.target.files ?? [])]);
+            e.target.value = "";
+          }}
+        />
+      )}
+      {(problem || notes.length > 0) && (
+        <div className="notes-stack">
+          {problem && (
+            <div role="alert" className="banner notes">
+              <p>{T.files.notSaved(problem)}</p>
+              <button type="button" className="ghost" onClick={() => void files.save(id)}>
+                {T.files.tryAgain}
+              </button>
+            </div>
+          )}
+          {notes.length > 0 && (
+            <div role="alert" className="banner notes">
+              <div>
+                {notes.map((n, i) => (
+                  <p key={i}>
+                    <b>{n.name}</b> {n.text}
+                  </p>
+                ))}
+                {added > 0 && !coming.length && <p>{T.files.others(added)}</p>}
+              </div>
+              <button type="button" className="ghost icon" aria-label={T.common.close} onClick={() => files.dismiss(id)}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <p aria-live="polite" className="sr-only">{coming.length ? T.files.storingNamed(coming[0].file.name, coming.length) : told || (added > 0 && T.files.stored(added))}</p>
+      {viewing && <Viewer pictures={pictures} start={viewing} mark={(p) => FILE + p.sha256} onCopy={copy} said={told} onClose={shut} />}
+    </>
+  );
+}
+
+/** A file that can't be drawn, as a sheet with its kind on it. */
+export const Paper = ({ kind }: { kind: string }) => (
+  <span className="paper">
+    <FileText size={20} aria-hidden="true" />
+    {kind && <b>{kind}</b>}
+  </span>
+);

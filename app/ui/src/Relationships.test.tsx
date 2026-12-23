@@ -219,6 +219,8 @@ test("unsaved_kind_edits_stay_until_the_tab_is_closed", async () => {
   expect(name().value).toBe("Rule");
   fireEvent.click(within(openPages()).getByRole("button", { name: "Close Edit Reign" }));
   await settle();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes" }));
+  await settle();
   await openKind();
   expect(name().value).toBe("Reign");
 });

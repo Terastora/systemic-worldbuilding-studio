@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{RwLock, RwLockReadGuard, TryLockError};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
@@ -63,11 +63,23 @@ fn damaged(why: impl std::fmt::Display) -> CoreError {
 
 /// Held for a whole backup, the check before and the pruning after: the daily one and the one on closing
 /// may meet.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+static ONE_AT_A_TIME: RwLock<()> = RwLock::new(());
+
+/// For deleting stored files: a backup that is being made has listed them and would fail. Refuses rather than
+/// waits, because the caller holds up every save.
+pub(crate) fn not_during_backup() -> Result<RwLockReadGuard<'static, ()>, CoreError> {
+    match ONE_AT_A_TIME.try_read() {
+        Ok(guard) => Ok(guard),
+        Err(TryLockError::Poisoned(e)) => Ok(e.into_inner()),
+        Err(TryLockError::WouldBlock) => Err(CoreError::Refused(
+            "A backup is being made. Try again when it is finished".into(),
+        )),
+    }
+}
 
 /// Backs up the universe in `dir` into the folder `to`, or into its own `backups/`.
 pub fn backup(dir: &Path, to: Option<&Path>) -> Result<BackupInfo, CoreError> {
-    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = ONE_AT_A_TIME.write().unwrap_or_else(|e| e.into_inner());
     let own = dir.join("backups");
     let name = Universe::peek(dir)?.name;
     let name = folder_name(&name).unwrap_or_else(|_| "Universe".into());
@@ -80,7 +92,7 @@ pub fn auto_backup(dir: &Path, keep: u32, daily: bool) -> Result<Option<BackupIn
     if keep == 0 {
         return Ok(None);
     }
-    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = ONE_AT_A_TIME.write().unwrap_or_else(|e| e.into_inner());
     let own = dir.join("backups");
     if let Some(last) = automatic_ones(&own).pop() {
         // A time in the future counts as old: a wrong clock must not stop backups.
@@ -263,7 +275,8 @@ fn open_archive(path: &Path) -> Result<(ZipArchive<File>, Manifest), CoreError> 
     Ok((zip, manifest))
 }
 
-/// `assets/<first two hex digits>/<sha256>.<ext>`
+/// `assets/<first two hex digits>/<sha256>.<ext>`, with an extension the app gives: nothing in `assets/`,
+/// also from someone else's universe, can be started by a double-click.
 pub(crate) fn is_asset(path: &str) -> bool {
     let hex = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
     let parts: Vec<&str> = path.split('/').collect();
@@ -277,9 +290,7 @@ pub(crate) fn is_asset(path: &str) -> bool {
         && hex(sha)
         && start.len() == 2
         && sha.starts_with(start)
-        && (1..=10).contains(&ext.len())
-        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
-        && ext != "tmp"
+        && matches!(ext, "png" | "jpg" | "webp" | "gif" | "bin")
 }
 
 fn copy_checked(
@@ -465,10 +476,26 @@ fn name_of(path: &Path) -> Option<&str> {
 }
 
 /// A folder that isn't there is empty; one that can't be read is an error.
-fn list(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+pub(crate) fn list(folder: &Path) -> std::io::Result<Vec<PathBuf>> {
     match std::fs::read_dir(folder) {
         Ok(entries) => entries.map(|e| Ok(e?.path())).collect(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_deleted_while_a_backup_reads_the_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let u = Universe::create(tmp.path(), "T").unwrap();
+        let backup = ONE_AT_A_TIME.write().unwrap();
+        let why = u.delete_unused_files(&[]).unwrap_err().to_string();
+        assert!(why.starts_with("A backup is being made"), "{why}");
+        drop(backup);
+        u.delete_unused_files(&[]).unwrap();
     }
 }

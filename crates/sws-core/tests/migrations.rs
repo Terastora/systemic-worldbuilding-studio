@@ -480,7 +480,7 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
             count += 1;
         }
         assert!(
-            count > 0 || ["folder", "entity_folder"].contains(&table.as_str()),
+            count > 0 || ["folder", "entity_folder", "attachment"].contains(&table.as_str()),
             "this test needs a row in {table}"
         );
     }
@@ -671,7 +671,7 @@ fn a_v6_universe_keeps_every_row_and_gets_empty_folders() {
     );
     assert_eq!(
         changed(&after.0, &before.0),
-        ["revision", "sqlite_sequence", "universe_meta"]
+        ["revision", "revision", "sqlite_sequence", "universe_meta"]
     );
     let backup = std::fs::read_dir(tmp.path().join("backups"))
         .unwrap()
@@ -705,6 +705,44 @@ fn an_upgrade_to_7_that_fails_halfway_can_be_tried_again() {
         assert_eq!(u.info().schema_version, SCHEMA_VERSION);
         assert_eq!(u.folders("canon").unwrap().unfiled, 2);
     }
+}
+
+fn make_v7(dir: &Path) {
+    make_v6(dir);
+    let conn = db(dir);
+    conn.execute_batch(include_str!("../migrations/0007_folders.sql"))
+        .unwrap();
+    conn.execute_batch(
+        "UPDATE universe_meta SET value = '7' WHERE key = 'schema_version';
+         INSERT INTO folder(id, name) VALUES ('f', 'Kings');
+         INSERT INTO entity_folder(entity_id, folder_id) VALUES ('a', 'f');",
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_v7_universe_keeps_every_row_and_has_nothing_attached() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v7(tmp.path());
+    let before = everything(tmp.path());
+    // The migration's last statement fails: nothing changes, and it can be tried again.
+    let conn = db(tmp.path());
+    conn.execute_batch("CREATE INDEX attachment_asset_idx ON entity(type_id)")
+        .unwrap();
+    assert!(Universe::open(tmp.path()).is_err());
+    conn.execute_batch("DROP INDEX attachment_asset_idx")
+        .unwrap();
+    assert_eq!(everything(tmp.path()), before);
+
+    let u = Universe::open(tmp.path()).unwrap();
+    assert_eq!(u.info().schema_version, SCHEMA_VERSION);
+    let a = u.entry("canon", "a").unwrap().unwrap();
+    assert!(a.attachments.is_empty());
+    drop(u);
+    let after = everything(tmp.path());
+    let lost = before.0.iter().filter(|r| !after.0.contains(r));
+    let lost: Vec<_> = lost.map(|r| r.split(' ').next().unwrap()).collect();
+    assert_eq!(lost, ["sqlite_sequence", "universe_meta"]);
 }
 
 #[test]

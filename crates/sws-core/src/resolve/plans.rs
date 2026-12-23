@@ -42,6 +42,9 @@ WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 499)
 INSERT INTO folder(id, name, parent_id) SELECT 'f' || i, 'Folder ' || i, iif(i < 20, NULL, 'f' || (i / 20)) FROM n;
 INSERT INTO entity_folder(entity_id, folder_id)
   SELECT id, 'f' || (CAST(substr(id, 2) AS INTEGER) % 500) FROM entity WHERE type_id <> 'type0';
+INSERT INTO asset SELECT printf('%064d', substr(id, 2)), 'png', 'x.png', 1, 1, 1 FROM entity;
+INSERT INTO attachment(entity_id, sha256, name, position)
+  SELECT id, printf('%064d', substr(id, 2)), 'x.png', 0 FROM entity;
 COMMIT;
 ANALYZE;"
     ))
@@ -105,8 +108,10 @@ fn print_plans() {
 fn violations(lines: &[String], whole_table: bool) -> Vec<String> {
     // Small tables, and subquery results (already narrowed by their own indexed lookups).
     let small = |alias: &str| {
-        matches!(alias, "chain_c" | "chain_c2" | "chain_t" | "timeline")
-            || alias.starts_with("(subquery")
+        matches!(
+            alias,
+            "chain_c" | "chain_c2" | "chain_t" | "chain_f" | "timeline"
+        ) || alias.starts_with("(subquery")
     };
     lines
         .iter()
@@ -169,6 +174,7 @@ fn core_queries_use_indexes_at_scale() {
             "relationships of a kind",
             "some relationships of a kind",
             "entries in no folder",
+            "search in no folder",
             "entries with their folders",
         ];
         let bad = violations(&lines, whole_table.contains(&name));
@@ -232,6 +238,7 @@ fn queries() -> Vec<(&'static str, String)> {
         ("entries of a folder", crate::folders::folder_entries_sql()),
         ("entries in no folder", crate::folders::unfiled_sql()),
         ("entries with their folders", crate::folders::filed_sql(crate::browse::SUMMARY_COLUMNS)),
+        ("attachments of an entry", crate::attachments::LIST_SQL.into()),
         ("live link targets", crate::browse::links_sql()),
         ("find entries", crate::browse::find_sql(false)),
         ("find entries of some types", crate::browse::find_sql(true)),
@@ -242,6 +249,8 @@ fn queries() -> Vec<(&'static str, String)> {
         ),
         ("search by type", crate::search::candidates_sql(&[":types"])),
         ("search by tag", crate::search::candidates_sql(&[":tag"])),
+        ("search by folder", crate::search::candidates_sql(&[":folder"])),
+        ("search in no folder", crate::search::candidates_sql(&[crate::search::UNFILED])),
         ("texts linking to an entry", crate::entries::linking_texts_sql()),
         ("referrers of an entry", crate::entries::referrers_sql()),
     ]

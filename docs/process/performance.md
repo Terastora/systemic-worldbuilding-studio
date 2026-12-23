@@ -23,6 +23,8 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 | Search: a type only | 100 ms | 30 ms | 3 to 5 ms |
 | Search: one word or the start of one, filters | 100 ms | 250 ms | 15 to 80 ms |
 | Search: three single letters | 100 ms | 250 ms | 70 to 105 ms |
+| Search: a folder with folders inside (111 folders) | 100 ms | 80 ms | 9 ms (2026-12-23) |
+| Search: a folder with folders inside and a common word | 100 ms | 250 ms | 32 ms (2026-12-23) |
 | Relationships of 20 entries in a year | 50 ms | 30 ms | 2 to 4 ms |
 | A value of 20 entries in a year | 50 ms | 5 ms | 0.3 ms |
 | Every relationship in a year | none | 300 ms | 27 to 44 ms |
