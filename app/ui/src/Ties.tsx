@@ -1,9 +1,10 @@
-import { Archive, BookOpen, CircleHelp, Crosshair, EyeOff, Filter, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Archive, BookOpen, ChevronDown, CircleHelp, Crosshair, EyeOff, Filter, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
+import { type MouseEvent as Press, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType } from "./api";
 import { drawGraph, HIGH_CONTRAST, type Ink, LINES, readInk, SHAPES } from "./drawGraph";
 import { chain, finders, fit, hit, layout, routes, toScreen, type View } from "./graphLayout";
 import type { MenuItem } from "./pictures";
+import { SAVED_VIEW } from "./SavedViews";
 import { named, when } from "./shown";
 import { useTheme } from "./theme";
 import { T } from "./texts";
@@ -26,6 +27,8 @@ type Props = {
   statuses: CanonStatus[];
   view: TiesView;
   onView: (change: (v: TiesView) => TiesView) => void;
+  /** The saved view in use, if any, and the way to save this one. */
+  saved: { label: string; saveThis: MenuItem };
   /** What is still being typed on another page is saved before the ties are read. */
   save: () => Promise<void>;
   actions: Ref<TiesActions>;
@@ -43,7 +46,7 @@ const icon = { size: 15, "aria-hidden": true } as const;
 const MARGIN = { left: 70, right: 70, top: 34, bottom: 44 };
 
 /** Who and what is tied to an entry, and how (#22): a chart, or the same as a list. */
-export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, save, actions, onOpen, onCentre, onRead, onEditTie }: Props) {
+export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, saved, save, actions, onOpen, onCentre, onRead, onEditTie }: Props) {
   const [answer, setAnswer] = useState<{ at: string; steps: number; graph: Graph } | null>(null);
   const [problem, setProblem] = useState<{ at: string; text: string; gone: boolean } | null>(null);
   const [choice, setChoice] = useState<{ at: string; what: Chosen; held?: boolean }>({ at: "", what: null });
@@ -52,12 +55,12 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
   const written = useSyncExternalStore(changes.subscribe, changes.done);
   const off = view.off.filter((id) => kinds.some((k) => k.id === id));
   const follow = off.length ? kinds.map((k) => k.id).filter((id) => !off.includes(id)) : null;
-  const saved = useRef("");
+  const arrived = useRef("");
   useEffect(() => {
     let live = true;
     // Only on arriving: a save that fails is a write too, and would come back here for ever.
-    const first = saved.current !== here;
-    saved.current = here;
+    const first = arrived.current !== here;
+    arrived.current = here;
     (first ? save() : Promise.resolve())
       .then(() => neighbourhood(timeline, { centre: centre.id, depth: view.steps, kinds: follow, archived: view.archived, unsure: view.unsure }))
       .then((graph) => {
@@ -126,6 +129,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
       { label: view.unsure ? T.ties.hideUnsure : T.ties.showUnsure, icon: <CircleHelp {...icon} />, run: () => change({ unsure: !view.unsure }) },
       { label: view.archived ? T.ties.hideArchived : T.ties.showArchived, icon: <Archive {...icon} />, run: () => change({ archived: !view.archived }) },
       ...(off.length ? [{ label: T.ties.allKinds, icon: <Waypoints {...icon} />, run: () => change({ off: [] }) }] : []),
+      saved.saveThis,
     ],
     tie: (id) => {
       const e = graph?.edges.find((x) => x.id === id);
@@ -292,6 +296,9 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
               </button>
             ))}
           </span>
+          <button type="button" className="ghost" data-picture={SAVED_VIEW} data-name={T.savedViews.heading} data-bare aria-haspopup="menu" aria-label={T.savedViews.button(saved.label)} onClick={openMenu}>
+            <span className="view-in-use">{saved.label || T.savedViews.heading}</span> <ChevronDown {...icon} />
+          </button>
           <span className="switch" role="group" aria-label={T.ties.view}>
             <button type="button" aria-pressed={!view.list} onClick={() => change({ list: false })}>{T.ties.viewChart}</button>
             <button type="button" aria-pressed={view.list} onClick={() => change({ list: true })}>{T.ties.viewList}</button>
@@ -367,6 +374,12 @@ type Words = { reads: (e: GraphEdge, from: string) => string; doubts: (e: GraphE
 /** What the menu needs to know of a tie, as attributes. */
 const tieData = (e: GraphEdge, words: Words): Record<string, string> => ({ picture: TIE + e.id, name: words.wholeTie(e), bare: "true", kind: e.kind, kindName: words.kindName(e.kind) });
 const attributes = (of: Record<string, string>) => Object.fromEntries(Object.entries(of).map(([k, v]) => [`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, v]));
+/** Opens the right-click menu of the button that was pressed, below it. */
+const openMenu = (e: Press<HTMLButtonElement>) => {
+  const at = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.focus(); // WebKit doesn't by itself
+  e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left, clientY: at.bottom }));
+};
 /** A tie in words: a press opens its right-click menu, as the menu key does. */
 function TieButton({ tie, words, className = "ties-tie", children }: { tie: GraphEdge; words: Words; className?: string; children: ReactNode }) {
   return (
@@ -375,11 +388,7 @@ function TieButton({ tie, words, className = "ties-tie", children }: { tie: Grap
       className={className}
       aria-haspopup="menu"
       {...attributes(tieData(tie, words))}
-      onClick={(e) => {
-        const at = e.currentTarget.getBoundingClientRect();
-        e.currentTarget.focus(); // WebKit doesn't by itself
-        e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left, clientY: at.bottom }));
-      }}
+      onClick={openMenu}
     >
       {children}
     </button>

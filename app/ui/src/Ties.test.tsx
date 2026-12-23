@@ -186,7 +186,7 @@ test("an_entrys_menu_on_the_chart_lists_everything", async () => {
   expect(items().map((i) => i.replace(/(Enter|Alt\+.*|Ctrl\+.*|[0+−])$/, ""))).toEqual([
     "Make Aldric the centre", "Open Aldric", "Edit Aldric", "History of Aldric", "Add a relationship…", "Archive Aldric",
     "Show only ties of “Reign”", "Hide ties of “Reign”", "Edit the kind “Reign”",
-    "Fit the whole chart", "Zoom in", "Zoom out", "Show as a list", "One step more", "One step less", "Hide ties that aren't settled", "Show archived entries",
+    "Fit the whole chart", "Zoom in", "Zoom out", "Show as a list", "One step more", "One step less", "Hide ties that aren't settled", "Show archived entries", "Save this view…",
     "Back", "All commands", "Choose a picture…",
   ]);
   await choose(/^Show only ties/);

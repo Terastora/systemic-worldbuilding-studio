@@ -1,6 +1,6 @@
 # Chart of ties: the relationship graph (#22)
 
-**Status:** approved by the owner on 2026-12-23 with every recommendation. Parts 1 (core) and 2 (chart and list) are built; part 3 (saved views) is not. Drawings: `2026-12-23-relationship-graph-screens.html` (they also show part 3).
+**Status:** approved by the owner on 2026-12-23 with every recommendation. All three parts are built. Drawings: `2026-12-23-relationship-graph-screens.html`.
 
 ## Built differently from the proposal
 - **Unsure** is a tie that is claimed, or whose status isn't fact, except a draft with a draft at either end. New entries start as drafts, so with the plain rule every tie of a new world would be marked. Once both entries are more than drafts, a tie that is still one is marked; the key says so. A status that isn't fact is always named, marked or not.
@@ -11,6 +11,8 @@
 - A tie's own actions are reached by a right-click on its line, and from its sentence in the list and on the card.
 - After a click the entry is marked at once; the chart makes room, and the card takes presses, only after the time of a double click.
 - Removing a relationship is left to the entry's page, where it can be undone.
+- Two saved views can't have the same name. The button above the chart says which view is in use, and "changed" once something else is shown. In the sidebar the views are listed once there is one; choosing one opens the chart of the entry that is open.
+- A view whose `body` can't be read is listed as one that can't be read, can only be deleted (without Undo), and is named by `validate`; an import with one is refused, as is one with a name the app wouldn't take (blank, over 100 characters, control characters, in use). A `body` without `kinds` counts as unreadable, so that it never means "all".
 
 ## Goal
 From any entry, see who and what is tied to it, directly and through others, and be able to say *how*.
@@ -83,7 +85,7 @@ Computed in `app/ui` (`graphLayout.ts`, a pure function of `Graph`, no random nu
 
 ## Presets
 A preset is *filters, not a place*: name, depth, kinds, archived, unsure. So "Bloodlines" or "Technology neighbourhood" works from any entry.
-- Migration 0009 (0008 is taken by other work): `saved_query(id, kind CHECK (kind = 'graph'), name, body JSON)`, with revision triggers as `picture` has.
+- Migration 0009 (0008 is taken by other work): `saved_query(id, kind, name, body JSON)`; the app checks the kind (`graph`), since SQLite would need the table rebuilt to widen a CHECK for the kinds planned later, with revision triggers as `picture` has.
 - Export format 5 (4 is taken by the same work): list `saved_queries` and the schema; `body` joins the JSON columns; files of older formats read with none. Exports are what prove nothing is lost.
 - Backups and duplicating copy the database, so presets come along; "new from template" copies them (they are structure).
 - A deleted kind stays as an unknown id and matches nothing: `Some([])` must never turn into "all". The menu says "1 kind no longer exists".

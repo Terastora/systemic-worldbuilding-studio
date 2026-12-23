@@ -580,3 +580,22 @@ A release build with its own identifier and profile, dark, on a scratch copy of 
 | 3 | Scroll through 37 pictures twice at 1.5 | Pass: longest frame 21 ms; at four places every picture in view is drawn, at most 10 kept; memory of the app and its web view 461 MB before, 690 MB after |
 
 The review's corrections (a size that changes while a picture is decoded; the chart's own background) came after this run and have automated tests only. Not run: Windows' scaling changed, or the window moved to another monitor, with the app open; Linux by hand; light.
+
+## 2026-12-23: saved views and 500 entries on a chart, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, at 1400 × 900.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open a universe of schema 8 | Pass: upgraded, with a copy from before in `backups` |
+| 2 | On a chart: one kind, three steps, right-click, "Save this view…" | Pass: the dialog says what it keeps; the view is in the sidebar and in the menu |
+| 3 | From the sidebar on another entry's chart, "Use" | Pass: the same kind and steps for that entry |
+| 4 | One step instead of three | Pass: "Bloodlines, changed"; "Save changes" saves them |
+| 5 | Delete, then Undo | Pass |
+| 6 | "Five hundred" (`docs/process/performance.md`), chart of Person 0 at two steps: 499 entries, 1,720 lines | Pass: shown after 0.3 s; it says there are more |
+| 7 | Zoom with the wheel, move, point at entries | Pass: median 7 ms a frame, longest 14 ms |
+| 8 | The same as a list | Pass: 0.5 s |
+| 9 | After the review's corrections: save changes, rename, Undo | Pass: the new name stays, the old steps are back |
+| 10 | Delete a view, save another under its name, Undo | Pass: it is back as "Kin 2" |
+
+Not run: the same on Linux by hand; light; a screen reader.
