@@ -369,7 +369,7 @@ export default function Attachments({ files, id, timeline, canon, editing, shown
                         title={a.in_box ? T.files.offBox : boxed.length >= MOST ? T.files.boxFull : T.files.toBox}
                         onClick={() => box(a)}
                       >
-                        <Frame size={13} aria-hidden="true" /> {T.files.inBox}
+                        {a.in_box ? <Frame size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />} {a.in_box ? T.files.inBox : T.files.addToBox}
                       </button>
                       {inText.has(a.sha256) && <span className="in-text">{T.placed.inText}</span>}
                     </span>

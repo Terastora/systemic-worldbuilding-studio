@@ -148,6 +148,8 @@ test("six_fit_and_the_gallery_says_which_are_in_it", async () => {
   await open();
   await click(button("Edit"));
   const seventh = () => button("In the fact box: Picture 7");
+  expect(seventh().textContent!.trim()).toBe("Fact box");
+  expect(button("In the fact box: Picture 1").textContent!.trim()).toBe("In the fact box");
   expect(seventh().getAttribute("aria-disabled")).toBe("true");
   await click(seventh());
   expect(shown().length).toBe(6);

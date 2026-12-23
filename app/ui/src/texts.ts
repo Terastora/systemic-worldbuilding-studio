@@ -922,6 +922,8 @@ export const T = {
     toBox: "Show in the fact box",
     boxFull: "Show in the fact box (six are there already)",
     offBox: "Take out of the fact box",
+    /** On the button of a picture that is not there yet. */
+    addToBox: "Fact box",
     inBox: "In the fact box",
     nowInBox: (name: string) => `${name} is in the fact box now`,
     nowOffBox: (name: string) => `${name} is not in the fact box any more`,
