@@ -1,4 +1,4 @@
-import { Archive, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-react";
+import { Archive, Check, FileClock, Network, Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import {
   calendarYearDays,
@@ -339,6 +339,7 @@ export function EntryArticle({
   onRestore,
   onDelete,
   onHistory,
+  onTies,
   timeline,
   onOpen,
   crumbs,
@@ -365,6 +366,7 @@ export function EntryArticle({
   onRestore: () => void;
   onDelete: () => void;
   onHistory: () => void;
+  onTies: () => void;
 }) {
   const e = ed.draft;
   const nameRef = useRef<HTMLInputElement>(null);
@@ -434,6 +436,9 @@ export function EntryArticle({
               )}
               <button type="button" className="ghost" title={T.entry.historyHow} onClick={onHistory}>
                 <FileClock size={14} aria-hidden="true" /> {T.common.history}
+              </button>
+              <button type="button" className="ghost" title={T.ties.show} onClick={onTies}>
+                <Network size={14} aria-hidden="true" /> {T.ties.chart}
               </button>
               {!e.archived && (
                 <button type="button" className="ghost" title={T.entry.archiveHow} onClick={onArchive}>

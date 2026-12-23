@@ -47,6 +47,7 @@ import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, jumpTo, useEntryEditor } from "./EntryEditor";
 import { Facts, useEntryView, ViewSwitch } from "./EntryViews";
 import { type MenuItem, PageMenu, type Target } from "./pictures";
+import { SAVED_VIEW, useSavedViews } from "./SavedViews";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
 import Tabs, { UnappliedDialog } from "./Tabs";
@@ -114,10 +115,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [dialog, setDialog] = useState<"palette" | "shortcuts" | null>(null);
   const shortcuts = useShortcuts();
   /** What was just undone or redone, for a few seconds. */
-  const [notice, setNotice] = useState<{ text: string; at: number; undo?: boolean; filed?: number } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; at: number; undo?: boolean; filed?: number; /** What Undo does, if it isn't the open entry's or the folders' undo. */ run?: () => void } | null>(null);
   const say = (text: string, undo?: boolean) => setNotice({ text, at: Date.now(), undo });
   /** An offer to undo is only good while what it speaks of is the last change. */
-  const stale = () => setNotice((n) => (n?.undo && n.filed === undefined ? null : n));
+  const stale = () => setNotice((n) => (n?.undo && n.filed === undefined && !n.run ? null : n));
   /** The last change to the folders (or, `undone`, its undoing), good while nothing was written since (`at`). */
   const [filed, setFiled] = useState<{ filing: Filing; text: string; at: number; undone?: boolean } | null>(null);
   // Followed only while something depends on it, so that writing renders nothing anew otherwise.
@@ -204,6 +205,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     let live = true;
     relationshipTypes()
       .then((k) => live && setKinds(k ?? []))
+      // Only after the kinds: which of them a view leaves out is worked out from both.
+      .then(() => (live ? saved.load() : undefined))
       .catch(fail);
     return () => {
       live = false;
@@ -422,6 +425,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     else if (active === OVERVIEW || active.includes(":")) say(T.ties.openFirst);
     else openTies(history[pos]);
   };
+  const saved = useSavedViews({
+    kinds,
+    view: tiesView,
+    onView: setTiesView,
+    shown: isTies(active),
+    onShow: showTies,
+    onSay: (text, run) => setNotice({ text, at: Date.now(), undo: !!run, run }),
+    onError: fail,
+  });
   const openCategory = (c: Category) => {
     setExpanded((x) => (x.includes(c.type_id) ? x : [...x, c.type_id]));
     open({ id: TYPE + c.type_id, name: c.name });
@@ -623,7 +635,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
   useEffect(() => {
     if (document.activeElement === document.body && !document.querySelector("[aria-modal]")) toPage();
-  }, [active, ed.draft, ed.editing, tabs.length, showDetails, entryView]);
+  }, [active, ed.draft, ed.editing, tabs.length, showDetails, entryView, saved.list]);
   /** The page just opened, said aloud unless the focus went there, which says it too. */
   const [opened, setOpened] = useState("");
   useEffect(() => setOpened(document.activeElement === page.current ? "" : T.workspace.shown(named(history[pos].name))), [active]);
@@ -743,6 +755,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           ] as Command[])
         : []),
       ...(isTies(active) ? (tiesActions.current?.chart() ?? []).map(({ label, icon, run }): Command => ({ label, icon, run })) : []),
+      ...saved.list.filter((v) => !v.broken).map((v): Command => ({ label: T.savedViews.use(named(v.name)), icon: <Network {...icon} />, run: () => saved.use(v) })),
       ...(active === OVERVIEW ? [{ label: T.rename.universe, icon: <Pencil {...icon} />, run: () => setRenaming(true) }] : []),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
       ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
@@ -795,6 +808,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     if (at.owner.startsWith(LINE)) return [...(contents.current?.menu(at.owner.slice(LINE.length)) ?? []), ...menu({ owner, name: at.name }, false)];
+    if (at.owner.startsWith(SAVED_VIEW)) return saved.menu(at.owner.slice(SAVED_VIEW.length));
     const many = at.filed === undefined ? null : folderActions.current?.many(id);
     if (many) return many;
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
@@ -922,12 +936,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         <Terrain header={!isTies(active)} owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250} />
       </div>
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
+      {saved.dialog}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
       <p aria-live="polite" className={notice && (notice.filed ?? began) === began ? "toast" : "sr-only"}>
         {notice && (notice.filed ?? began) === began && <span key={notice.at}>{notice.text}</span>}
         {notice?.undo && (notice.filed ?? began) === began && (
-          <button type="button" className="ghost" onClick={() => (document.querySelector("[aria-modal]") || toPage(), notice.filed === undefined ? void undo(1) : undoFolders())}>
+          <button type="button" className="ghost" onClick={() => (document.querySelector("[aria-modal]") || toPage(), notice.run ? (setNotice(null), notice.run()) : notice.filed === undefined ? void undo(1) : undoFolders())}>
             <Undo2 size={14} aria-hidden="true" /> {T.workspace.undoIt}
           </button>
         )}
@@ -1123,6 +1138,23 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             </li>
           ))}
         </ul>
+        {saved.list.length > 0 && (
+          <>
+            <h2 className="side-heading">{T.savedViews.heading}</h2>
+            <ul className="tree">
+              {saved.list.map((v) => {
+                const inUse = isTies(active) && v.id === saved.using;
+                return (
+                  <li key={v.id}>
+                    <button type="button" data-picture={SAVED_VIEW + v.id} data-name={v.name} data-bare aria-current={inUse || undefined} className={`tree-item${inUse ? " selected" : ""}`} onClick={() => saved.use(v)}>
+                      <span className="grow">{named(v.name)}</span> {v.broken && <TriangleAlert size={13} role="img" aria-label={T.savedViews.broken} />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
         <h2 className="side-heading">{T.workspace.tools}</h2>
         <ul className="tree tools">
           <li>
@@ -1181,11 +1213,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               statuses={ed.statuses}
               view={tiesView}
               onView={setTiesView}
+              saved={saved}
               save={ed.flush}
               onOpen={open}
               onCentre={openTies}
               onRead={(id, archived) => wasArchived.current.set(id, archived)}
               onEditTie={(tie, on) => openAnd(on, () => lineActions.current?.edit(tie))}
+              onError={setError}
             />
           ) : active.startsWith(TYPE) ? (
             <CategoryPage
@@ -1223,6 +1257,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               views={<ViewSwitch view={entryView} onView={setEntryView} />}
               contents={contents}
               facts={entryView === "facts" ? <Facts ed={ed} onOpen={open} /> : undefined}
+              onTies={() => openTies(entry)}
             >
               {ed.draft && entryView === "article" && (
                 <Attachments

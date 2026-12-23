@@ -480,7 +480,9 @@ fn all_rows(conn: &Connection, skip: &[&str]) -> Vec<String> {
             count += 1;
         }
         assert!(
-            count > 0 || ["folder", "entity_folder", "attachment"].contains(&table.as_str()),
+            count > 0
+                || ["folder", "entity_folder", "attachment", "saved_query"]
+                    .contains(&table.as_str()),
             "this test needs a row in {table}"
         );
     }
@@ -671,7 +673,13 @@ fn a_v6_universe_keeps_every_row_and_gets_empty_folders() {
     );
     assert_eq!(
         changed(&after.0, &before.0),
-        ["revision", "revision", "sqlite_sequence", "universe_meta"]
+        [
+            "revision",
+            "revision",
+            "revision",
+            "sqlite_sequence",
+            "universe_meta"
+        ]
     );
     let backup = std::fs::read_dir(tmp.path().join("backups"))
         .unwrap()
@@ -743,6 +751,48 @@ fn a_v7_universe_keeps_every_row_and_has_nothing_attached() {
     let lost = before.0.iter().filter(|r| !after.0.contains(r));
     let lost: Vec<_> = lost.map(|r| r.split(' ').next().unwrap()).collect();
     assert_eq!(lost, ["sqlite_sequence", "universe_meta"]);
+}
+
+fn make_v8(dir: &Path) {
+    make_v7(dir);
+    let conn = db(dir);
+    conn.execute_batch(include_str!("../migrations/0008_attachments.sql"))
+        .unwrap();
+    conn.execute_batch("UPDATE universe_meta SET value = '8' WHERE key = 'schema_version'")
+        .unwrap();
+}
+
+#[test]
+fn a_v8_universe_keeps_every_row_and_has_no_saved_views() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_v8(tmp.path());
+    let before = everything(tmp.path());
+    // The migration's last statement fails: nothing changes, and it can be tried again.
+    let conn = db(tmp.path());
+    let in_the_way =
+        "CREATE TRIGGER saved_query_rev_del AFTER DELETE ON entity BEGIN SELECT 1; END";
+    conn.execute_batch(in_the_way).unwrap();
+    assert!(Universe::open(tmp.path()).is_err());
+    assert!(!has_table(&conn, "saved_query"));
+    conn.execute_batch("DROP TRIGGER saved_query_rev_del")
+        .unwrap();
+    assert_eq!(everything(tmp.path()), before);
+
+    let u = Universe::open(tmp.path()).unwrap();
+    assert_eq!(u.info().schema_version, SCHEMA_VERSION);
+    assert_eq!(u.graph_presets().unwrap(), []);
+    drop(u);
+    let after = everything(tmp.path());
+    let lost = before.0.iter().filter(|r| !after.0.contains(r));
+    let lost: Vec<_> = lost.map(|r| r.split(' ').next().unwrap()).collect();
+    assert_eq!(lost, ["sqlite_sequence", "universe_meta"]);
+    let backups = std::fs::read_dir(tmp.path().join("backups")).unwrap();
+    let names = backups.map(|f| f.unwrap().file_name().into_string().unwrap());
+    assert!(
+        names
+            .into_iter()
+            .all(|n| n.starts_with("pre-migration-v8-"))
+    );
 }
 
 #[test]

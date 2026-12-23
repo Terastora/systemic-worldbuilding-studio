@@ -65,6 +65,8 @@ note'),
         INSERT INTO reference VALUES ('entity_version', '1', '{ash}', 'body_link', '');
         INSERT INTO folder(id, name, parent_id) VALUES ('f2', 'The "Crown"', NULL), ('f1', 'Kings', 'f2');
         INSERT INTO entity_folder(entity_id, folder_id) VALUES ('{ash}', 'f1');
+        INSERT INTO saved_query(id, kind, name, body)
+          VALUES ('q1', 'graph', 'The "Crown"', '{{"depth": 2,  "kinds": ["rt", "gone"], "archived": false, "unsure": true}}');
         INSERT INTO validation_issue VALUES ('f1', 'r', 'canon', 'info', '["{salt}"]', 'open', '');
         UPDATE entity SET archived_at = '2026-12-22T00:00:00Z' WHERE id = '{ash}';"#
     ))
@@ -225,7 +227,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 4);
+    assert_eq!(again["format_version"], 5);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -289,7 +291,7 @@ fn an_export_from_before_format_3_has_no_folders() {
     let made = export(dir, None, true).unwrap();
     let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
     let again_lists = again.as_object_mut().unwrap();
-    for list in ["folders", "entity_folders", "attachments"] {
+    for list in ["folders", "entity_folders", "attachments", "saved_queries"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
     again_lists["format_version"] = 2.into();
@@ -322,11 +324,37 @@ fn an_export_from_before_format_4_has_nothing_attached() {
     let made = export(dir, None, true).unwrap();
     let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
     let again_lists = again.as_object_mut().unwrap();
+    for list in ["attachments", "saved_queries"] {
+        assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
+    }
+    again_lists["format_version"] = 3.into();
+    assert_eq!(again, before);
+}
+
+/// The fixture is a real export from before format 5, with its history and an attached file.
+#[test]
+fn an_export_from_before_format_5_has_no_saved_views() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/format-4");
+    let before: Value = serde_json::from_str(&json(&old)).unwrap();
+    assert_eq!(before["format_version"], 4);
+    let tmp = tempfile::tempdir().unwrap();
+    let info = import(&old, tmp.path()).unwrap();
+    let dir = Path::new(&info.path);
     assert_eq!(
-        again_lists.remove("attachments"),
+        sws_core::validate(dir).unwrap().damage,
+        Vec::<String>::new()
+    );
+    let u = Universe::open(dir).unwrap();
+    assert_eq!(u.graph_presets().unwrap(), []);
+    let made = export(dir, None, true).unwrap();
+    assert_eq!(made.pictures, 3);
+    let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
+    let again_lists = again.as_object_mut().unwrap();
+    assert_eq!(
+        again_lists.remove("saved_queries"),
         Some(serde_json::json!([]))
     );
-    again_lists["format_version"] = 3.into();
+    again_lists["format_version"] = 4.into();
     assert_eq!(again, before);
 }
 
@@ -385,7 +413,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     };
     refuse(&good[..good.len() / 2], "can't be read");
     refuse(
-        &good.replace("\"format_version\": 4", "\"format_version\": 5"),
+        &good.replace("\"format_version\": 5", "\"format_version\": 6"),
         "newer version",
     );
     refuse(
@@ -413,6 +441,10 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         "refers to one",
     );
 
+    refuse(
+        &good.replace("\"saved_queries\": [", "\"flags\": ["),
+        "'saved_queries' is missing",
+    );
     refuse(
         &good.replace("\"folders\": [", "\"flags\": ["),
         "'folders' is missing",

@@ -1,8 +1,9 @@
 // Every picture and drawn map on the screen is drawn here, in the screen's own pixels: anything else is blurred.
+import { assetData } from "./api";
 import { drawTerrain, PALETTES } from "./drawTerrain";
 
-/** `header`: the top of a page. `card`: cards and rounds. `tile`: the gallery. `whole`: the large view. */
-export type How = "header" | "card" | "tile" | "whole";
+/** `header`: the top of a page. `card`: cards and rounds. `round`: on a chart, always filled. `tile`: the gallery. `whole`: the large view. */
+export type How = "header" | "card" | "round" | "tile" | "whole";
 type Size = { width: number; height: number };
 type Place = [x: number, y: number, w: number, h: number];
 
@@ -18,7 +19,7 @@ export function place(how: How, { width, height }: Size, w: number, h: number): 
   // Beside the map, it grows no more than it must to be as high as the header.
   const high = Math.max(1, h / height);
   if (own && high > MOST_ENLARGED) return null;
-  const scale = how === "whole" ? Math.min(1, w / width, h / height) : Math.min(fill, own ? high : MOST_ENLARGED);
+  const scale = how === "whole" ? Math.min(1, w / width, h / height) : Math.min(fill, how === "round" ? Infinity : own ? high : MOST_ENLARGED);
   const [pw, ph] = [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
   // Cropped, more of the top is kept: that is where faces and skylines are.
   const top = ph > h && how !== "tile" ? 0.35 : 0.5;
@@ -169,6 +170,9 @@ async function layer({ sha, read }: Picture, how: How, w: number, h: number, wan
   if (made !== undefined) keep(key, made);
   return made;
 }
+
+/** A picture filling `side` × `side` pixels, for a drawing of its own. Undefined: not wanted any more. */
+export const square = async (sha: string, side: number, wanted: () => boolean) => (await layer({ sha, read: () => assetData(sha) }, "round", side, side, wanted))?.canvas;
 
 type Drawn = { seed: string; zoom: number; theme: "dark" | "light"; how: How; picture?: Picture; list?: boolean; told?: (shows: "picture" | "map" | "bad") => void };
 

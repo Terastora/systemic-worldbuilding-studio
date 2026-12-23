@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 4
+      "const": 5
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -849,6 +849,67 @@
         "additionalProperties": false
       }
     },
+    "saved_queries": {
+      "description": "Saved views of the chart of ties. A view is what to follow, usable from any entry.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "const": "graph"
+          },
+          "name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "object",
+            "properties": {
+              "depth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4,
+                "description": "Steps from the entry in the middle."
+              },
+              "kinds": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of the kinds of relationship to follow; null is all of them. A kind that is no longer there matches nothing."
+              },
+              "archived": {
+                "type": "boolean",
+                "description": "Whether archived entries are shown."
+              },
+              "unsure": {
+                "type": "boolean",
+                "description": "Whether ties that aren't settled are followed."
+              }
+            },
+            "required": [
+              "depth",
+              "kinds",
+              "archived",
+              "unsure"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "body"
+        ],
+        "additionalProperties": false
+      }
+    },
     "revisions": {
       "description": "The change history, oldest first. Only there if it was asked for.",
       "type": "array",
@@ -913,7 +974,8 @@
     "validation_issues",
     "assets",
     "attachments",
-    "pictures"
+    "pictures",
+    "saved_queries"
   ],
   "additionalProperties": false
 }
