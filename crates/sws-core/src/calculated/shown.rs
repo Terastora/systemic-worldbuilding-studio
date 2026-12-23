@@ -5,9 +5,9 @@ use std::collections::hash_map::Entry;
 use serde_json::json;
 
 use super::*;
-use crate::Mistake;
-use crate::expression::Phrase;
+use crate::expression::{Phrase, member};
 use crate::types::tidy;
+use crate::{EnumOption, Mistake};
 
 /// Entries looked at to find some that show what a calculation does, how many are shown, and the time for it.
 const LOOKED_AT: usize = 100;
@@ -16,7 +16,7 @@ const TRYING: Duration = Duration::from_millis(300 * UNOPTIMISED);
 /// So many dates without a day are tried at both ends of their year.
 const UNSURE: usize = 3;
 
-/// A calculation that may not be saved yet. With mistakes there is nothing else.
+/// A calculation that may not be saved yet. With mistakes it has no words and no examples.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct Checked {
@@ -25,6 +25,81 @@ pub struct Checked {
     pub reads: Vec<Phrase>,
     /// What it comes to for some entries, one that lacks something among them if there is any.
     pub examples: Vec<Example>,
+    /// What it could use, in the order of the fields.
+    pub offers: Vec<Offer>,
+}
+
+/// Something a calculation can use.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct Offer {
+    /// How it is written: `entry._from`, and within a link only `.words`.
+    pub text: String,
+    pub label: String,
+    /// `number`, `text`, `yes_no`, `date`, `choice`, `entry` or `list`.
+    pub sort: &'static str,
+    /// Of a choice.
+    pub options: Vec<EnumOption>,
+    /// What a linked entry, or each of a list, has.
+    pub within: Vec<Offer>,
+}
+
+/// The names of a shape: its own three, then in the order of the fields.
+fn offers(
+    shape: &Shape,
+    fields: &[FieldDef],
+    targets: &HashMap<String, Target>,
+    start: &str,
+) -> Vec<Offer> {
+    let own = ["_name", "_from", "_to"].into_iter();
+    let keys = own.chain(fields.iter().map(|f| f.key.as_str()));
+    let mut all = vec![];
+    for key in keys {
+        let Some((label, sort)) = shape.names.get(key) else {
+            continue;
+        };
+        let text = format!("{start}{}", member(key));
+        let mut offer = Offer {
+            text,
+            label: label.clone(),
+            sort: match sort {
+                Sort::Number => "number",
+                Sort::Text => "text",
+                Sort::YesNo => "yes_no",
+                Sort::Date => "date",
+                Sort::Choice(_) => "choice",
+                Sort::Entry(_) => "entry",
+                Sort::List(_) => "list",
+            },
+            options: vec![],
+            within: vec![],
+        };
+        let inner = match sort {
+            Sort::List(of) => of,
+            sort => sort,
+        };
+        match (inner, targets.get(key)) {
+            (Sort::Choice(options), _) => offer.options.clone_from(options),
+            (Sort::Entry(shape), Some(target)) => {
+                offer.within = offers(shape, &target.fields, &HashMap::new(), "");
+            }
+            // Each end of a date field is a thing of its own.
+            (Sort::Entry(shape), None) => {
+                for (end, (name, _)) in &shape.names {
+                    all.push(Offer {
+                        text: format!("{}.{end}", offer.text),
+                        label: format!("{label}: {name}"),
+                        sort: "date",
+                        ..offer.clone()
+                    });
+                }
+                continue;
+            }
+            _ => {}
+        }
+        all.push(offer);
+    }
+    all
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -49,6 +124,8 @@ pub struct Explained {
     pub inputs: Vec<Input>,
     /// What else there is to say. Mostly empty.
     pub note: String,
+    /// The time between the two inputs, and nothing else.
+    pub span: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -80,8 +157,21 @@ impl Universe {
         let plan = self.plan(type_id)?;
         let not_found = || CoreError::NotFound(format!("field {field_id}"));
         let step = plan.step(field_id).ok_or_else(not_found)?;
+        // Not itself, nor what needs it: that would go round in a circle.
+        let mut shape = plan.shape.clone();
+        let mut circle = HashSet::from([step.field.key.as_str()]);
+        for other in &plan.steps {
+            let source = other.field.calculation.as_ref();
+            let needs = mentions(source.map_or("", |c| &c.expression));
+            if needs.iter().any(|key| circle.contains(key.as_str())) {
+                circle.insert(&other.field.key);
+            }
+        }
+        shape.names.retain(|key, _| !circle.contains(key.as_str()));
+        let offers = offers(&shape, &plan.fields, &plan.targets, "entry");
         match &step.read {
             Ok(read) => Ok(Checked {
+                offers,
                 reads: read.in_words(),
                 examples: self.examples(timeline, &plan, &step.field.key, &info)?,
                 ..Checked::default()
@@ -101,6 +191,7 @@ impl Universe {
                     }),
                 }
                 Ok(Checked {
+                    offers,
                     mistakes,
                     ..Checked::default()
                 })
@@ -207,11 +298,13 @@ impl Universe {
             reads: vec![],
             inputs: vec![],
             note: result.how,
+            span: false,
         };
         let Ok(read) = &step.read else {
             return Ok(out);
         };
         out.reads = read.in_words();
+        out.span = read.is_span() && read.uses().len() == 2;
 
         let (values, dates) = (object(&entry.attributes), object(&entry.dates_meta));
         let of = Source {

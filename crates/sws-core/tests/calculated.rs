@@ -487,7 +487,7 @@ fn a_new_key_goes_into_every_calculation_that_uses_it() {
     let (person, fief) = (w.person.clone(), w.fief.clone());
     let chosen = json!({"calculation": {
         "expression": "sum(entry.fiefs.map(x, x.income))",
-        "chosen": {"recipe": "sum", "blanks": ["entry.fiefs", "entry.sons", "income"]}
+        "chosen": {"recipe": "sum", "blanks": ["entry.fiefs", "entry.sons", "income", "entry.fiefs.filter(x, x.income > 1)"]}
     }});
     w.change(&person, |fields| {
         fields.push(f("again", "Again", "calculated", chosen.clone()));
@@ -538,7 +538,15 @@ fn a_new_key_goes_into_every_calculation_that_uses_it() {
     let fields = w.u.type_info(&person).unwrap().fields;
     let again = fields.iter().find(|f| f.key == "again").unwrap();
     let chosen = again.calculation.as_ref().unwrap().chosen.as_ref().unwrap();
-    assert_eq!(chosen.blanks, ["entry.sons", "entry.fiefs", "income"]);
+    assert_eq!(
+        chosen.blanks,
+        [
+            "entry.sons",
+            "entry.fiefs",
+            "income",
+            "entry.sons.filter(x, x.yearly > 1)"
+        ]
+    );
 }
 
 /// The author edits a calculation and a key in one go: the text already has the new key.
@@ -1031,6 +1039,40 @@ fn a_calculation_is_tried_before_it_is_saved() {
     );
     assert_eq!(found.examples[0].id, edda);
 
+    let offers: Vec<(&str, &str, &str)> = found
+        .offers
+        .iter()
+        .map(|o| (o.text.as_str(), o.label.as_str(), o.sort))
+        .collect();
+    assert_eq!(
+        offers[..8],
+        [
+            ("entry._name", "Name", "text"),
+            ("entry._from", "From", "date"),
+            ("entry._to", "To", "date"),
+            ("entry.heirs", "Sons", "number"),
+            ("entry.rank", "Rank", "choice"),
+            ("entry.home", "Home", "entry"),
+            ("entry.fiefs", "Fiefs", "list"),
+            ("entry.age", "Age", "number"),
+        ]
+    );
+    let within = |i: usize| -> Vec<&str> {
+        let within = found.offers[i].within.iter();
+        within.map(|o| o.text.as_str()).collect()
+    };
+    assert_eq!(within(6), ["._name", "._from", "._to", ".income"]);
+    assert_eq!(found.offers[4].options[1].label, "High born");
+    let offered = |id: &str, key: &str| {
+        let text = format!("entry.{key}");
+        check(&fields, id).offers.iter().any(|o| o.text == text)
+    };
+    assert!(offered("f-share", "age") && !offered("f-share", "share"));
+    assert!(
+        !offered("f-age", "old") && !offered("f-age", "new"),
+        "they need it"
+    );
+
     // Mistakes have their place, and other fields may be unfinished meanwhile.
     fields.push(f("empty", "", "calculated", json!({})));
     expression(&mut fields, "new", "entry.age + entry.died");
@@ -1083,7 +1125,8 @@ fn a_page_explains_its_results() {
         (&age.type_id, age.type_name.as_str()),
         (&w.person, "Person")
     );
-    assert_eq!(age.field_id, "f-age");
+    assert_eq!((age.field_id.as_str(), age.span), ("f-age", true));
+    assert!(!explain("total").span);
     assert_eq!(sentence(&age.reads), "Whole years from From to To.");
     assert_eq!(
         inputs("age"),

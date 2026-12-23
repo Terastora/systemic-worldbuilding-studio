@@ -31,7 +31,7 @@ pub use attachments::{
     read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
-pub use calculated::{Calculated, Calculation, Checked, Chosen, Example, Explained, Input};
+pub use calculated::{Calculated, Calculation, Checked, Chosen, Example, Explained, Input, Offer};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
 pub use copies::{CopyReport, SkippedFile, copy_entries};
 /// For tests/copies.rs, which stops a run at every step.

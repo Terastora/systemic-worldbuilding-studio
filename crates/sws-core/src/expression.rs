@@ -145,6 +145,14 @@ impl Expression {
         }
     }
 
+    /// Whether it is just the time between two dates.
+    pub(crate) fn is_span(&self) -> bool {
+        let Expr::Call(c) = &self.tree.expr else {
+            return false;
+        };
+        [YEARS, DAYS].contains(&c.func_name.as_str())
+    }
+
     pub(crate) fn result(&self) -> &Sort {
         &self.result
     }
@@ -439,7 +447,7 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-fn member(key: &str) -> String {
+pub(crate) fn member(key: &str) -> String {
     match RESERVED.contains(&key) {
         true => format!("[\"{key}\"]"),
         false => format!(".{key}"),

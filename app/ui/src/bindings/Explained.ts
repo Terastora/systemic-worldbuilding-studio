@@ -17,4 +17,8 @@ reads: Array<Phrase>, inputs: Array<Input>,
 /**
  * What else there is to say. Mostly empty.
  */
-note: string, };
+note: string, 
+/**
+ * The time between the two inputs, and nothing else.
+ */
+span: boolean, };

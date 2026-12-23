@@ -20,7 +20,7 @@ use crate::types::{Schema, bad, year_of};
 use crate::{CoreError, EntryProblem, FieldDef, FieldKind, TypeInfo, Universe};
 
 mod shown;
-pub use shown::{Checked, Example, Explained, Input};
+pub use shown::{Checked, Example, Explained, Input, Offer};
 
 /// Calculated fields of a type, its parents' included.
 const FIELDS: usize = 50;
@@ -497,14 +497,20 @@ fn renamed(
     shape: &Shape,
     change: &dyn Fn(&[String]) -> Option<String>,
 ) -> Result<Calculation, String> {
-    // A list or a whole entry is no calculation by itself, but `has` takes one.
+    // A list or a whole entry is no calculation by itself, but these take one.
     let blank = |text: &String| {
-        let new = |source: &str| Expression::check(source, shape).ok()?.renamed(change).ok();
-        let asked = || {
-            let text = new(&format!("has({text})"))?;
-            Some(text.strip_prefix("has(")?.strip_suffix(')')?.to_string())
+        let new = |before: &str, after: &str| {
+            let source = format!("{before}{text}{after}");
+            let text = Expression::check(&source, shape)
+                .ok()?
+                .renamed(change)
+                .ok()?;
+            Some(text.strip_prefix(before)?.strip_suffix(after)?.to_string())
         };
-        new(text).or_else(asked).unwrap_or_else(|| text.clone())
+        new("", "")
+            .or_else(|| new("has(", ")"))
+            .or_else(|| new("count(", ")"))
+            .unwrap_or_else(|| text.clone())
     };
     Ok(Calculation {
         expression: read.renamed(change)?,
