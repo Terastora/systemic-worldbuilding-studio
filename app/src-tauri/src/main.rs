@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use sws_core::{
     BackupInfo, CanonStatus, Category, ChangeOp, Copier, CoreError, CoreEvent, DeleteOutcome,
     Entry, EntryFiles, EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, FiledMatches,
-    Filing, Folders, HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair,
-    RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session,
-    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
+    Filing, Folders, Graph, GraphQuery, HistoryInfo, LinkTarget, PastEntry, Picture, Related,
+    RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery,
+    SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -413,6 +413,15 @@ fn inherit_relationship(
 }
 
 #[tauri::command(async)]
+fn neighbourhood(
+    state: State<'_, AppState>,
+    timeline: String,
+    query: GraphQuery,
+) -> Result<Graph, CoreError> {
+    session(&state).with_current(|u| u.neighbourhood(&timeline, &query))
+}
+
+#[tauri::command(async)]
 fn search(
     state: State<'_, AppState>,
     timeline: String,
@@ -773,6 +782,7 @@ fn main() {
             update_relationship,
             remove_relationship,
             inherit_relationship,
+            neighbourhood,
             search,
             list_tags,
             entry_history,

@@ -3,6 +3,9 @@ import { T } from "./texts";
 /** An entry's name for display only. One brought in by an import can be empty; the stand-in is never saved. */
 export const named = (name: string) => (name.trim() ? name : T.common.noName);
 
+/** Dates as they were typed, in words; empty if there are none. */
+export const when = (from: string, to: string) => (from && to ? T.relationships.span(from, to) : from ? T.relationships.since(from) : to ? T.common.until(to) : "");
+
 /** A field's value for display: a date as the author typed it, anything unknown as its JSON. */
 export function show(v: unknown): string {
   if (typeof v === "string") return v;

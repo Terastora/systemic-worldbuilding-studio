@@ -40,6 +40,7 @@ pub use history::{HistoryInfo, PastEntry, Revision};
 pub use migrate::SCHEMA_VERSION;
 pub use pictures::{Picture, UnusedFiles};
 pub use recent::{RecentEntry, RecentList, UniverseSummary, now_utc};
+pub use relationships::graph::{Graph, GraphEdge, GraphNode, GraphQuery};
 pub use relationships::{
     Related, RelatedEntry, RelatedPair, RelationshipPatch, RelationshipType, Wording, Words,
     WordsByField,

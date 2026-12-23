@@ -34,6 +34,7 @@ const pairs: [string, string[], number][] = [
   ["muted", ["selected", "panel"], 4.5],
   ["strong", ["selected", "panel"], 4.5],
   ["muted", ["hover", "panel"], 4.5],
+  ...["bg", "panel"].map((under): [string, string[], number] => ["mark", [under], 3]), // an entry on a chart of ties
   ["accent-fg", ["accent"], 4.5],
   ["tag-fg", ["tag-bg"], 4.5],
   ["error", ["error-bg"], 4.5],

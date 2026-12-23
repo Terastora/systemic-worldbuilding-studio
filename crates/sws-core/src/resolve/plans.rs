@@ -206,6 +206,8 @@ fn queries() -> Vec<(&'static str, String)> {
         ("relationships by source", resolved(Fact::Relationship, "x.source_id = :id")),
         ("relationships of a visible entry", super::resolved_from("source_id", "x.source_id = :id")),
         ("relationships by target", resolved(Fact::Relationship, "x.target_id = :id")),
+        ("ties that start at an entry", crate::relationships::graph::ties_sql("source_id")),
+        ("ties that end at an entry", crate::relationships::graph::ties_sql("target_id")),
         ("assertions by entity and field", resolved(Fact::Assertion, "x.entity_id = :id AND x.field_key = :f")),
         ("relationships of a kind at the ends of some", crate::relationships::of_kind_among_sql("target_id", true)),
         ("the same, whatever the other ends", crate::relationships::of_kind_among_sql("source_id", false)),

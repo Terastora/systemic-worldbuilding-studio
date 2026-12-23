@@ -11,6 +11,7 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 | An entry's relationships | 50 ms | 10 ms | 1 to 3 ms (2026-12-23) |
 | A thousand relationships of one entry, with limits on both sides | 50 ms | 150 ms | 30 to 39 ms, the first time 70 to 90 ms (2026-12-23) |
 | Examples of a kind | none | 50 ms | 11 to 14 ms (2026-12-23) |
+| A chart of ties: 500 entries around one with a thousand | none | 200 ms | 76 to 104 ms (2026-12-23) |
 | The kinds of relationship, with how often each is used | none | 100 ms | 27 to 44 ms (2026-12-23) |
 | The entries of a type | 50 ms | 40 ms | 3 to 4 ms |
 | The folders, with counts (500 folders) | none | 80 ms | 22 ms (2026-12-23) |
@@ -36,6 +37,8 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 The limits themselves are in `crates/sws-core/benches/scale.rs`. A **target** is what the author should get on their own computer. A **limit** only finds regressions: it is well above what was measured, because CI machines differ and the same code varies by half from run to run. That is why the limit for search is above its target. The slowest search is at its target already (KI-032).
 
 Copying to files runs in the background and holds nothing up. Most of the first time is waiting until each file is really on the disk: without that, a power cut leaves files that look as if the author had changed them. The time with nothing changed is a third reading the files, a quarter reading the relationships, and a third writing the texts in memory.
+
+The chart of ties itself, with 500 entries and 1,199 lines: the layout is tested to take under 50 ms, and drawing it again after a turn of the wheel took 5 to 11 ms, once 45 ms (2026-12-23, in a browser with made-up ties, not in the built app).
 
 **When the check fails:** run it again. If it fails again, compare with the last run on `main` and find what got slower. Raise a limit only for a reason that is written here.
 

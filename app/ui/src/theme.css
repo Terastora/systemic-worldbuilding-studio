@@ -27,6 +27,7 @@
   --back: #8fd9b0;
   --back-bg: rgba(90, 200, 140, 0.13);
   --away-bg: rgba(255, 120, 105, 0.12);
+  --mark: #f0e8cd;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -55,6 +56,7 @@
   --back: #12613a;
   --back-bg: rgba(20, 140, 80, 0.12);
   --away-bg: rgba(190, 30, 30, 0.09);
+  --mark: #35505d;
 }
 :root {
   --display: Bahnschrift, "Barlow Semi Condensed", "Segoe UI", sans-serif;
@@ -228,6 +230,15 @@ small,
   position: absolute;
   inset: 0;
   background: linear-gradient(90deg, var(--bg) 0, color-mix(in srgb, var(--bg) 94%, transparent) 215px, transparent 340px), linear-gradient(transparent 56px, color-mix(in srgb, var(--bg) 60%, transparent) 64px 92px, transparent 106px);
+}
+/* Behind a chart of ties the map fills the window, dimmed so that the chart stands out. */
+.backdrop.whole {
+  height: 100%;
+  -webkit-mask: none;
+  mask: none;
+}
+.backdrop.whole .terrain {
+  opacity: 0.45;
 }
 .empty p {
   margin: 0.25rem 0;
@@ -666,14 +677,16 @@ button.search {
   gap: 0.5rem;
   margin: 0.2rem 0 0.6rem;
 }
-.views .switch {
+.views .switch,
+.ties .switch {
   display: inline-flex;
   padding: 3px;
   border-radius: 999px;
   box-shadow: 0 0 0 1px var(--ring);
   background: var(--glass);
 }
-.views .switch button {
+.views .switch button,
+.ties .switch button {
   border: none;
   border-radius: 999px;
   background: transparent;
@@ -681,7 +694,8 @@ button.search {
   font: 600 13.5px var(--display);
   color: var(--muted);
 }
-.views .switch button[aria-pressed="true"] {
+.views .switch button[aria-pressed="true"],
+.ties .switch button[aria-pressed="true"] {
   background: var(--selected);
   color: var(--strong);
 }
@@ -2470,6 +2484,348 @@ button.primary.danger {
 }
 .toast button {
   margin-left: 0.8rem;
+}
+.rel-chart {
+  margin-left: auto;
+  padding: 0.2rem 0.7rem;
+  font-size: 13.5px;
+  color: var(--link);
+}
+/* The chart of ties (#22): the drawing fills the page, with its key and what is chosen lying on it. */
+.page.whole {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 1.1rem 1.2rem 1rem 1.6rem;
+}
+.page.whole > * {
+  max-width: none;
+}
+.ties {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container: ties / size;
+}
+.ties-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1.2rem;
+}
+.ties-head .title {
+  font-size: clamp(28px, 6cqi, 46px);
+}
+.ties-head .subtitle {
+  margin: 0.2rem 0 0.5rem;
+  color: var(--muted);
+  font: 14px var(--sans);
+}
+.ties-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+.ties .switch {
+  align-items: center;
+}
+.ties .switch > span {
+  padding: 0 0.3rem 0 0.7rem;
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.ties-chart {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.ties-chart > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  /* Lines that go on outside fade at its edges. */
+  mask:
+    linear-gradient(transparent, #000 16px calc(100% - 16px), transparent),
+    linear-gradient(90deg, transparent, #000 16px calc(100% - 16px), transparent);
+  mask-composite: intersect;
+}
+/* The entry the keyboard is on. The canvas draws it; this holds the focus, over it. */
+.ties-at,
+.ties-at:hover {
+  position: absolute;
+  top: -24px;
+  left: -24px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.ties-at:focus-visible {
+  outline: 3px solid var(--link);
+  box-shadow: 0 0 0 6px var(--panel);
+}
+.ties-zoom {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  border-radius: 999px;
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.ties-key,
+.ties-card,
+.ties-list {
+  background: var(--glass);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+  border-radius: 16px;
+}
+.ties-key {
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0.6rem 0.9rem;
+}
+.ties-key[open] {
+  width: 238px;
+}
+.ties-chart .ties-key {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+.ties-key summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.ties-key h2 {
+  display: inline;
+  margin: 0;
+}
+.ties-key h2,
+.ties-key h3,
+.ties-card h3 {
+  font: 13.5px var(--display);
+  color: var(--muted);
+}
+.ties-key h3,
+.ties-card h3 {
+  margin: 0.6rem 0 0.2rem;
+}
+.ties-key ul {
+  margin: 0.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ties-key label,
+.ties-marks li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.13rem 0;
+  cursor: pointer;
+}
+.ties-key .grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ties-key svg {
+  flex: none;
+}
+.ties-key input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.ties-key .ties-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.9rem;
+}
+.ties-marks li {
+  gap: 0.35rem;
+  font-size: 13.5px;
+  cursor: default;
+}
+.mark {
+  fill: var(--mark);
+}
+.mark.hollow {
+  width: 34px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 0.25;
+}
+.ties-card {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 300px;
+  max-width: 100%;
+  max-height: calc(100% - 7.5rem);
+  overflow-y: auto;
+  padding: 0.8rem 1rem 0.9rem;
+}
+.ties-card h2 {
+  font: 600 26px/1.1 var(--display);
+  font-stretch: 75%;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.ties-card p {
+  margin: 0.3rem 0 0;
+}
+.ties-card b {
+  font-weight: 400;
+  color: var(--link);
+}
+.ties-card > .icon {
+  float: right;
+  margin: -0.35rem -0.5rem 0 0;
+}
+.ties-card .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+.ties-way {
+  margin: 0.3rem 0 0 0.35rem;
+  padding: 0;
+  list-style: none;
+}
+.ties-way li {
+  position: relative;
+  padding: 0 0 0.55rem 1.1rem;
+  border-left: 2px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+.ties-way li:last-child {
+  border-color: transparent;
+  padding-bottom: 0;
+}
+.ties-way li::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 0.4rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--accent);
+}
+.ties-way small {
+  display: block;
+}
+.ties small.tag {
+  display: inline-block;
+  color: var(--tag-fg);
+}
+.ties-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.ties-list {
+  flex: 0 1 60rem;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0.6rem 1.1rem 1rem;
+}
+.ties-list h2 {
+  margin: 0.9rem 0 0.2rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font: 15px var(--display);
+  color: var(--muted);
+}
+.ties-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ties-list li {
+  display: grid;
+  grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 0 0.9rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 10px;
+}
+.ties-list li:hover {
+  background: var(--hover);
+}
+.ties-list li.on {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.ties-list .entry-name {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+  font-size: 18px;
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
+.ties-list b.entry-name {
+  color: var(--strong);
+}
+.ties-list button.entry-name:hover {
+  text-decoration: underline;
+}
+.ties-list .archived .entry-name {
+  color: var(--muted);
+}
+.ties-reads > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@container ties (max-width: 760px) {
+  .ties-body {
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+  .ties-body .ties-key {
+    flex: none;
+    width: auto;
+    max-height: 45%;
+  }
+  .ties-list {
+    flex: 0 1 auto;
+  }
+  .ties-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ties-list li > :first-child {
+    grid-column: 1;
+  }
+  .ties-reads,
+  .ties-list li > small {
+    grid-column: 1;
+  }
+  .ties-list li > button.icon {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }
 /* A block's bars, on one scale. Decoration: the years say the same. Shown only where there is room (below). */
 .track,
