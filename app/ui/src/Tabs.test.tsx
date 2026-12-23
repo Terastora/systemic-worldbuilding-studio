@@ -214,6 +214,7 @@ async function editors(unchanged = false, onClose = () => {}) {
   await settle();
   fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
   await settle();
+  if (!unchanged) fireEvent.click(screen.getByRole("button", { name: /^Start from nothing/ }));
   if (!unchanged) fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
   fireEvent.click(within(sidebar()).getByRole("button", { name: "Ada" }));
   await settle();

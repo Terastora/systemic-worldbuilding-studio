@@ -47,6 +47,10 @@ const show = async (id = "parentage") => {
   await settle();
 };
 const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+/** The two lines at the top, boxes included. */
+const sentence = () => [...document.querySelectorAll(".kind-sentence .line")].map((l) => { const [a, b] = l.querySelectorAll(".who"); return `${a.textContent} ${l.querySelector("input")!.value} ${b.textContent}`; });
+/** A new kind's page, past the ready-made ones. */
+const begin = async () => (await show(""), await click(/^Start from nothing/));
 const calls = (cmd: string) => invoke.mock.calls.filter((c) => c[0] === cmd);
 const sent = () => (calls("save_relationship_type")[0][1] as { kind: RelationshipType }).kind;
 const click = async (name: string | RegExp) => {
@@ -73,9 +77,9 @@ test("how_it_reads_uses_real_entries_and_follows_typing", async () => {
   const reads = () => within(screen.getByRole("list", { name: "How it reads" })).getAllByRole("listitem").map((li) => li.textContent);
   expect(calls("relationships_of_kind")[0][1]).toMatchObject({ timeline: "canon", kind: "parentage" });
   // The core's words while the wording is as saved, the draft's once it changed.
-  expect(reads()).toEqual(["Aldric II: father of Edda", "Edda: daughter of Aldric II"]);
+  expect(reads()).toEqual(["Aldric II father of Edda", "Edda daughter of Aldric II"]);
   fireEvent.change(screen.getByLabelText("Female, child of"), { target: { value: "heir of" } });
-  expect(reads()).toEqual(["Aldric II: parent of Edda", "Edda: heir of Aldric II"]);
+  expect(reads()).toEqual(["Aldric II parent of Edda", "Edda heir of Aldric II"]);
   expect(calls("preview_relationship_type").length).toBe(0);
 });
 
@@ -88,7 +92,7 @@ test("without_relationships_the_example_puts_each_side_where_it_belongs", async 
     cmd === "relationships_of_kind" ? [] : cmd === "list_entries" ? (lists[args.typeId] ?? []) : cmd === "get_entry" ? entry(args.id, args.id === "land" ? "Orrenmark" : "Edda", "{}") : before(cmd, args),
   );
   await show();
-  expect(screen.getByRole("list", { name: "How it reads" }).textContent).toBe("Edda: parent of OrrenmarkOrrenmark: child of Edda");
+  expect(sentence()).toEqual(["Edda parent of Orrenmark", "Orrenmark child of Edda"]);
 });
 
 test("unsaved_wording_keeps_the_past_form_of_an_ended_relationship", async () => {
@@ -97,7 +101,7 @@ test("unsaved_wording_keeps_the_past_form_of_an_ended_relationship", async () =>
   invoke.mockImplementation(async (cmd: string, args: Record<string, string>) => (cmd === "relationships_of_kind" ? [{ ...pair, forward: "was father of", inverse: "was child of" }] : before(cmd, args)));
   await show();
   fireEvent.change(screen.getByLabelText("Past form, other side"), { target: { value: "once child of" } });
-  expect(screen.getByRole("list", { name: "How it reads" }).textContent).toBe("Aldric II: was father of EddaEdda: once child of Aldric II");
+  expect(screen.getByRole("list", { name: "How it reads" }).textContent).toBe("Aldric II was father of EddaEdda once child of Aldric II");
 });
 
 test("a_damaged_kind_shows_why_instead_of_the_form_and_can_go_when_unused", async () => {
@@ -139,16 +143,13 @@ test("same_from_both_sides_leaves_one_wording_and_no_circle_rule", async () => {
 });
 
 test("applying_twice_saves_once", async () => {
-  await show("");
-  fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Marriage" } });
-  await click("Review and apply");
-  const apply = screen.getByRole("button", { name: "Apply" });
-  fireEvent.click(apply);
-  fireEvent.click(apply);
-  fireEvent.click(screen.getByRole("button", { name: "Review and apply" }));
+  await begin();
+  const make = screen.getByRole("button", { name: "Make this kind" });
+  fireEvent.click(make);
+  fireEvent.click(make);
   await settle();
   expect(calls("save_relationship_type").length).toBe(1);
-  expect(calls("preview_relationship_type").length).toBe(1);
+  expect(calls("preview_relationship_type").length).toBe(0);
 });
 
 test("editing_closes_the_review", async () => {
@@ -176,6 +177,7 @@ test("a_key_typed_by_hand_stays_after_the_page_was_left", async () => {
   const page = () => render(<KindEditor kindId="" keep={keep} timeline="canon" types={types} onSaved={onSaved} onDeleted={() => {}} />);
   const first = page();
   await settle();
+  await click(/^Start from nothing/);
   await click("Add a field");
   fireEvent.change(screen.getByLabelText("Key"), { target: { value: "gift" } });
   first.unmount();
@@ -225,15 +227,14 @@ test("deleting_a_used_kind_says_why_not", async () => {
 });
 
 test("a_new_kind_gets_a_field_of_its_own_without_links", async () => {
-  await show("");
+  await begin();
   expect(screen.queryByRole("button", { name: "Delete kind" })).toBeNull();
   await click("Add a field");
   const kinds = within(screen.getByLabelText("Field type")).getAllByRole("option").map((o) => o.textContent);
   expect(kinds).not.toContain("Link to an entry");
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Dowry" } });
   fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Marriage" } });
-  await click("Review and apply");
-  await click("Apply");
+  await click("Make this kind");
   expect(sent().id).toBe("");
   expect(sent().fields.map((f) => f.key)).toEqual(["dowry"]);
 });
@@ -263,14 +264,57 @@ test("a_refused_review_is_brought_into_view_and_the_empty_box_gets_the_focus", a
   expect(document.activeElement).toBe(screen.getByLabelText("From the other side"));
 });
 
-test("the_review_of_a_new_kind_says_that_it_is_new", async () => {
-  const before = invoke.getMockImplementation()!;
-  invoke.mockImplementation(async (cmd: string, args: Record<string, string>) => (cmd === "preview_relationship_type" ? [] : before(cmd, args)));
+test("a_new_kind_begins_with_ready_made_ones_that_the_universe_lacks", async () => {
   await show("");
-  fireEvent.change(screen.getByLabelText("From the first side"), { target: { value: "sworn enemy of" } });
-  fireEvent.change(screen.getByLabelText("From the other side"), { target: { value: "hated by" } });
-  await click("Review and apply");
-  const review = screen.getByRole("dialog");
-  expect(review.textContent).toContain("A new kind: sworn enemy of / hated by");
-  expect(review.textContent).not.toContain("Nothing will be pointed out");
+  expect(screen.queryByRole("button", { name: /is the parent of/ })).toBeNull();
+  await click(/^Maud is married to Edda/);
+  expect(value("Name of this kind")).toBe("Marriage");
+  expect(screen.getByLabelText<HTMLInputElement>(/^It is the same from both sides/).checked).toBe(true);
+  expect(calls("save_relationship_type").length).toBe(0);
+  await click("Discard and choose again");
+  await click(/^Maud lies in Edda/);
+  // Folded away, but said: a rule it came with isn't hidden.
+  expect(screen.getByText("No circles").closest("details")!.open).toBe(false);
+  fireEvent.change(screen.getByLabelText("From the other side"), { target: { value: "holds" } });
+  await click("Make this kind");
+  expect(sent()).toMatchObject({ id: "", name: "Location", forward_label: "lies in", inverse_label: "holds", acyclic: true });
+});
+
+test("the_name_follows_the_wording_until_it_is_changed_by_hand", async () => {
+  await begin();
+  const forward = (v: string) => fireEvent.change(screen.getByLabelText("From the first side"), { target: { value: v } });
+  expect(document.activeElement).toBe(screen.getByLabelText("From the first side"));
+  forward("is the squire");
+  forward("is the squire of");
+  expect(value("Name of this kind")).toBe("Squire");
+  fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Service" } });
+  forward("serves");
+  expect(value("Name of this kind")).toBe("Service");
+});
+
+test("suggestions_are_only_offered_and_taken_with_the_right_arrow_or_a_click", async () => {
+  await begin();
+  fireEvent.change(screen.getByLabelText("From the first side"), { target: { value: "hates" } });
+  const other = screen.getByLabelText<HTMLInputElement>("From the other side");
+  expect([other.value, other.placeholder]).toEqual(["", "is hated by"]);
+  expect(fireEvent.keyDown(other, { key: "Tab" })).toBe(true); // goes on, and changes nothing
+  expect(other.value).toBe("");
+  expect(screen.getByRole("button", { name: "Use “is hated by”" }).tabIndex).toBe(0);
+  fireEvent.keyDown(other, { key: "ArrowRight" });
+  expect(other.value).toBe("is hated by");
+  expect(fireEvent.keyDown(other, { key: "ArrowRight" })).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Use “hated”" }));
+  expect(value("Past form")).toBe("hated");
+  expect(value("Past form, other side")).toBe("");
+});
+
+test("a_saved_kind_shows_what_is_set_and_folds_the_rest", async () => {
+  await show();
+  const parts = [...document.querySelectorAll("details")].map((d) => [d.querySelector("summary")!.textContent, d.open]);
+  expect(parts).toEqual([
+    ["Once it has endedThe words stay the same", false],
+    ["RulesNo circles · “child of” at most 2 at once", true],
+    ["Words that depend on the entryBy Sex", true],
+    ["What it recordsDates, strength, notes and the like", false],
+  ]);
 });

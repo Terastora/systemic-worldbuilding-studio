@@ -670,6 +670,21 @@ test("an entry is dragged onto a folder, which lights up, with its name at the p
   expect(filed.orren).toBeNull();
 });
 
+test("an entry let go over an entry's relationships is offered to them, a folder is not", async () => {
+  await start();
+  await openAll();
+  const rels = document.body.appendChild(Object.assign(document.createElement("section"), { className: "rels" }));
+  const heard = vi.fn();
+  window.addEventListener("sws:entry-dropped", heard);
+  await drag(row("House Orren"), rels);
+  expect(heard.mock.calls.map(([e]) => (e as CustomEvent).detail)).toEqual([{ id: "orren", name: "House Orren" }]);
+  await drag(row(/^The river country/), rels);
+  expect(heard).toHaveBeenCalledTimes(1);
+  expect(calls("move_to_folder")).toBe(0);
+  window.removeEventListener("sws:entry-dropped", heard);
+  rels.remove();
+});
+
 test("a plain click, even with a shaky hand, still opens the entry", async () => {
   await start();
   await openAll();

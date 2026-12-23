@@ -68,7 +68,7 @@ test("lines_are_grouped_by_phrase_with_everything_they_carry", async () => {
   expect(row("Osric").textContent).not.toContain("Canon");
   expect(row("Edda").textContent).toContain("This lasts longer than Edda");
   expect(row("Edda").textContent).toContain("Seat: Orrenkeep");
-  for (const words of ["Disputed", "Claimed by House Vail", "Contested.", "Source: Chronicle, leaf 12", "in name only", "Strength: 3"]) expect(row("Robin Vail").textContent).toContain(words);
+  for (const words of ["Disputed", "Claimed by House Vail", "Contested.", "Source: Chronicle, leaf 12", "in name only", "Steady"]) expect(row("Robin Vail").textContent).toContain(words);
   expect(row("(no name)").className).toContain("archived");
   expect(row("(no name)").textContent).toContain("in the archive");
   expect(within(section()).getByText(/Old Keep/).closest("li")!.textContent).toContain("not in this timeline");
@@ -257,7 +257,7 @@ test("the_sidebar_lists_kinds_with_counts_and_their_menu", async () => {
   await open();
   const kind = within(sidebar()).getByRole("button", { name: "Reign 5" });
   fireEvent.contextMenu(kind);
-  expect(screen.getAllByRole("menuitem").map((i) => i.textContent!.trim()).slice(0, 3)).toEqual(["Open", "New kind of relationship", "Delete kind"]);
+  expect(screen.getAllByRole("menuitem").map((i) => i.textContent!.trim()).slice(0, 3)).toEqual(["Open", "Make a similar kind", "New kind of relationship"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete kind" }));
   await settle();
   expect(invoke).toHaveBeenCalledWith("delete_relationship_type", { id: "reign" });
@@ -265,5 +265,25 @@ test("the_sidebar_lists_kinds_with_counts_and_their_menu", async () => {
   expect(within(openPages()).getByRole("button", { name: "Orrenmark", current: "page" })).toBeTruthy();
   fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
   await settle();
-  expect(screen.getByLabelText<HTMLInputElement>("Name of this kind").value).toBe("");
+  expect(screen.getByRole("heading", { name: "New kind of relationship", level: 1 })).toBeTruthy();
+});
+
+test("a_similar_kind_starts_from_a_kind_and_does_not_replace_one_begun", async () => {
+  await open();
+  const similar = async () => {
+    fireEvent.contextMenu(within(sidebar()).getByRole("button", { name: "Reign 5" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Make a similar kind" }));
+    await settle();
+  };
+  // Also when the new kind's page is already open on its ready-made ones.
+  fireEvent.click(within(sidebar()).getByRole("button", { name: "New kind of relationship" }));
+  await settle();
+  await similar();
+  const name = () => screen.getByLabelText<HTMLInputElement>("Name of this kind");
+  expect(name().value).toBe("Reign (similar)");
+  expect(screen.getByRole("button", { name: "Make this kind" })).toBeTruthy();
+  fireEvent.change(name(), { target: { value: "Regency" } });
+  await similar();
+  expect(name().value).toBe("Regency");
+  expect(screen.getByText(/There is a new kind that isn't saved yet/)).toBeTruthy();
 });
