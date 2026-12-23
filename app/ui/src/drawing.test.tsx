@@ -315,6 +315,20 @@ test("a_scaling_that_leaves_the_pixels_as_they_were_is_told_too", async () => {
   expect(changed.mock.calls).toEqual([[600, 400, 1], [600, 400, 2]]);
 });
 
+test.each([[400, 200], [0, 0]])("a_size_of_%s_by_%s_only_while_decoding_leaves_the_right_drawing", async (...other) => {
+  exact = [300, 200];
+  const { container } = render(<Terrain owner="entry:none" seed="x" />);
+  const print = render(<Print sha={`m${other[0]}`} />).container;
+  const now = (size: [number, number]) => ((exact = size), sized.forEach((tell) => tell()));
+  during = () => {
+    now(other);
+    setTimeout(() => now([300, 200]), 30);
+  };
+  act(() => watching.forEach((w) => w.see(true)));
+  await settle(300);
+  for (const canvas of [container, print].map((c) => c.querySelector("canvas")!)) expect([canvas.width, canvas.height]).toEqual([300, 200]);
+});
+
 test("the_same_picture_waiting_twice_at_one_size_is_decoded_once", async () => {
   render(<><Print sha="l1" /><Print sha="l1" /></>);
   act(() => watching.forEach((w) => w.see(true)));
