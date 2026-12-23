@@ -494,3 +494,16 @@ A release build with its own identifier and profile, dark, on a scratch copy of 
 | 11 | On the build with the review's fixes: hold a file open in another program, edit its entry; then steps 5 and 6 again | Pass: the overview says "another program is using it", the file stays where it is; 5 and 6 as before |
 
 Drives without hard links (USB, some network drives) are covered by tests that make hard links fail. Not run: Linux by hand; a screen reader; OneDrive; a full disk; duplicating or restoring during a run.
+
+## 2026-12-23: search by folder, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Search everything: the choices under Folder | Pass: folders in the sidebar's order, an inner one as "The Crown / Kings and queens", then "In no folder" |
+| 2 | Choose The Crown without a word | Pass: finds Aldric I, who is in a folder inside it |
+| 3 | Add "osric"; then choose "In no folder" | Pass: only entries that match both |
+| 4 | At 480 pixels | Pass: nothing runs out of the window |
+
+Not run: an alternate timeline by hand (tests only); a screen reader; Linux by hand.
