@@ -27,6 +27,7 @@ import type { Folders } from "./bindings/Folders";
 import type { Graph } from "./bindings/Graph";
 import type { GraphEdge } from "./bindings/GraphEdge";
 import type { GraphNode } from "./bindings/GraphNode";
+import type { GraphPreset } from "./bindings/GraphPreset";
 import type { GraphQuery } from "./bindings/GraphQuery";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
@@ -51,7 +52,7 @@ export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldE
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { Attachment, AttachmentEdit, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
-export type { Graph, GraphEdge, GraphNode, GraphQuery };
+export type { Graph, GraphEdge, GraphNode, GraphPreset, GraphQuery };
 
 /**
  * Writes are counted here, where they all pass: an offer to undo a folder change is only good while none has begun
@@ -177,6 +178,11 @@ export const removeRelationship = (timeline: string, id: string) => write<void>(
 export const inheritRelationship = (timeline: string, id: string) => write<void>("inherit_relationship", { timeline, id });
 /** The ties around an entry (#22), step by step. */
 export const neighbourhood = (timeline: string, query: GraphQuery) => invoke<Graph>("neighbourhood", { timeline, query });
+/** Saved views of the chart of ties, by name. */
+export const graphPresets = () => invoke<GraphPreset[]>("graph_presets");
+/** An empty id adds one; the id of a deleted one brings it back. */
+export const saveGraphPreset = (preset: GraphPreset) => write<GraphPreset>("save_graph_preset", { preset });
+export const deleteGraphPreset = (id: string) => write<void>("delete_graph_preset", { id });
 
 // Pictures (#24), by owner; see pictures.tsx.
 export const listPictures = () => invoke<Record<string, string>>("list_pictures");

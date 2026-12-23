@@ -2587,6 +2587,20 @@ button.primary.danger {
 .ties .switch {
   align-items: center;
 }
+.view-in-use {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-menu .no-icon {
+  flex: none;
+  width: 15px;
+}
+.view-name {
+  display: grid;
+  gap: 0.3rem;
+}
 .ties .switch > span {
   padding: 0 0.3rem 0 0.7rem;
   font: 13.5px var(--display);
