@@ -636,8 +636,12 @@ fn save_copy(
 }
 
 #[tauri::command(async)]
-fn use_as_picture(state: State<'_, AppState>, id: String, sha256: String) -> Result<(), CoreError> {
-    session(&state).with_current(|u| u.use_as_picture(&id, &sha256))
+fn use_as_picture(
+    state: State<'_, AppState>,
+    owner: String,
+    sha256: String,
+) -> Result<(), CoreError> {
+    session(&state).with_current(|u| u.use_as_picture(&owner, &sha256))
 }
 
 // Backups (#12). None of these hold the session lock while they copy files.

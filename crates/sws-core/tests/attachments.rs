@@ -611,13 +611,13 @@ fn a_stored_picture_can_be_the_page_picture_without_a_second_copy() {
     let w = world();
     let picture = w.attach(&w.salt, "plan.png", &png(1));
     let pdf = w.attach(&w.salt, "a.pdf", PDF);
-    w.u.use_as_picture(&w.salt, &picture).unwrap();
     let owner = format!("entry:{}", w.salt);
+    w.u.use_as_picture(&owner, &picture).unwrap();
     assert_eq!(w.u.pictures().unwrap()[&owner], picture);
     assert_eq!(files(&w.dir().join("assets")).len(), 2);
-    refusal(w.u.use_as_picture(&w.salt, &pdf));
-    refusal(w.u.use_as_picture(&w.salt, &"0".repeat(64)));
-    let missing = w.u.use_as_picture("nope", &picture);
+    refusal(w.u.use_as_picture(&owner, &pdf));
+    refusal(w.u.use_as_picture(&owner, &"0".repeat(64)));
+    let missing = w.u.use_as_picture("entry:nope", &picture);
     assert!(matches!(missing, Err(CoreError::NotFound(_))));
     assert_eq!(w.u.pictures().unwrap().len(), 1);
     // Both uses count.
@@ -781,7 +781,7 @@ fn a_tampered_record_never_becomes_a_path_outside_the_universe() {
         w.db().execute("UPDATE asset SET ext = ?1", [ext]).unwrap();
         refusal(w.u.picture_path(&sha));
         refusal(w.u.copy_of(&w.salt, &sha));
-        refusal(w.u.use_as_picture(&w.salt, &sha));
+        refusal(w.u.use_as_picture(&format!("entry:{}", w.salt), &sha));
     }
 }
 
@@ -877,7 +877,7 @@ fn thousands_of_attachments_stay_quick() {
                 .as_array_mut()
                 .unwrap()
                 .push(json!({"entity_id": w.salt,
-                "sha256": sha, "name": format!("{n}.pdf"), "caption": "", "position": n}));
+                "sha256": sha, "name": format!("{n}.pdf"), "caption": "", "position": n, "framing": {}, "in_box": false}));
         }
     })
     .unwrap();

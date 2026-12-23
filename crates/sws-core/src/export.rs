@@ -22,7 +22,7 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 4;
+const FORMAT_VERSION: u32 = 7;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
@@ -78,6 +78,7 @@ const JSON: &[&str] = &[
     "allowed_target_types",
     "metadata_schema_json",
     "wording",
+    "framing",
     "attributes",
     "dates_meta",
     "metadata",
@@ -93,6 +94,7 @@ const YES_NO: &[&str] = &[
     "source_must_exist",
     "target_must_exist",
     "tombstone",
+    "in_box",
 ];
 
 /// What an export wrote.
@@ -413,12 +415,14 @@ fn value(column: &str, stored: ValueRef) -> Option<String> {
     })
 }
 
-/// What a column that came with format 2 holds for a record from format 1, as migration 0006 fills it in.
-fn before_format_2(table: &str, column: &str) -> Option<Value> {
+/// The format a later column came with, and what it holds for a record from before, as its migration fills it in.
+fn came_later(table: &str, column: &str) -> Option<(u32, Value)> {
     Some(match (table, column) {
-        ("relationship", "status" | "notes") => Value::Text(String::new()),
-        ("relationship_type", "wording") => Value::Text("{}".into()),
-        ("relationship_type", "max_sources" | "max_targets") => Value::Null,
+        ("relationship", "status" | "notes") => (2, Value::Text(String::new())),
+        ("relationship_type", "wording") => (2, Value::Text("{}".into())),
+        ("relationship_type", "max_sources" | "max_targets") => (2, Value::Null),
+        ("picture" | "attachment", "framing") => (7, Value::Text("{}".into())),
+        ("attachment", "in_box") => (7, Value::Integer(0)),
         _ => return None,
     })
 }
@@ -441,8 +445,8 @@ fn insert(conn: &Connection, table: &str, rows: &str, version: u32) -> Result<()
             row.extend(label.map(|label| ("name".to_string(), label)));
         }
         for column in &columns {
-            if version < 2
-                && let Some(value) = before_format_2(table, column)
+            if let Some((since, value)) = came_later(table, column)
+                && version < since
             {
                 values.push(value);
                 continue;

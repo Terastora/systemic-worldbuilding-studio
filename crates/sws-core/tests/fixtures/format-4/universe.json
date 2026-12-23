@@ -1,0 +1,110 @@
+{
+"format": "sws-universe",
+"format_version": 4,
+"universe": {"created_at":"2026-12-22T16:43:57Z","id":"01a29ea3-6294-76df-aad2-bc919a5fd11b","name":"Old exports"},
+"canon_statuses": [
+{"key": "canon", "label": "Canon", "counts_as_fact": true, "builtin": true} ,
+{"key": "disputed", "label": "Disputed", "counts_as_fact": false, "builtin": true} ,
+{"key": "draft", "label": "Draft", "counts_as_fact": false, "builtin": true} ,
+{"key": "non_canon", "label": "Non-canon", "counts_as_fact": false, "builtin": true} ,
+{"key": "proposed", "label": "Proposed", "counts_as_fact": false, "builtin": true} ,
+{"key": "superseded", "label": "Superseded", "counts_as_fact": false, "builtin": true}
+],
+"timelines": [
+{"id": "alt", "name": "Without Tove", "kind": "alternate", "parent_id": "canon", "diverges_at": 1000} ,
+{"id": "canon", "name": "Canon", "kind": "canon", "parent_id": null, "diverges_at": null}
+],
+"types": [
+{"id": "01a29ea3-62b6-73a0-89c7-0f8e97cdd128", "key": "people", "name": "People", "parent_type_id": null, "schema_json": {}, "schema_version": 1, "builtin": false}
+],
+"relationship_types": [
+{"id": "taught", "key": "taught", "forward_label": "taught", "inverse_label": "learned from", "directed": true, "acyclic": true, "source_must_exist": false, "target_must_exist": false, "allowed_source_types": ["01a29ea3-62b6-73a0-89c7-0f8e97cdd128"], "allowed_target_types": [], "metadata_schema_json": {"fields":[{"id":"f1","key":"hours","label":"Hours","kind":"number"}]}, "name": "taught", "wording": {}, "max_sources": null, "max_targets": null}
+],
+"entities": [
+{"id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "type_id": "01a29ea3-62b6-73a0-89c7-0f8e97cdd128", "home_timeline_id": "canon", "archived_at": null, "superseded_by": null} ,
+{"id": "01a29ea3-62bd-7139-a06c-96053230b0b0", "type_id": "01a29ea3-62b6-73a0-89c7-0f8e97cdd128", "home_timeline_id": "canon", "archived_at": "2026-12-22T18:05:46.651Z", "superseded_by": null}
+],
+"entity_versions": [
+{"vid": 1, "entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "timeline_id": "canon", "name": "Ida", "summary": "", "body_md": "", "attributes": {}, "schema_version": 1, "canon_status": "draft", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T16:43:57.496Z"} ,
+{"vid": 2, "entity_id": "01a29ea3-62bd-7139-a06c-96053230b0b0", "timeline_id": "canon", "name": "Tove", "summary": "", "body_md": "", "attributes": {}, "schema_version": 1, "canon_status": "draft", "exists_from_lo": -9223372036854775808, "exists_from_hi": -9223372036854775808, "exists_to_lo": 9223372036854775807, "exists_to_hi": 9223372036854775807, "dates_meta": {}, "perspective_id": null, "source_ref": null, "tombstone": false, "updated_at": "2026-12-22T16:43:57.501Z"}
+],
+"entity_aliases": [
+{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "alias": "Old Ida"}
+],
+"tags": [
+{"id": "01a29eee-4b17-771e-81cd-9a55f46a95ac", "name": "teacher"}
+],
+"entity_tags": [
+{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "tag_id": "01a29eee-4b17-771e-81cd-9a55f46a95ac"}
+],
+"folders": [
+{"id": "01a29fd9-eac7-75e1-b793-de372d6ab9be", "name": "Teachers", "parent_id": null} ,
+{"id": "01a29fd9-eace-71c4-aa9f-b1eac1b644bc", "name": "Old ones", "parent_id": "01a29fd9-eac7-75e1-b793-de372d6ab9be"}
+],
+"entity_folders": [
+{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "folder_id": "01a29fd9-eac7-75e1-b793-de372d6ab9be"}
+],
+"relationships": [
+{"vid": 1, "lineage_id": "l1", "timeline_id": "canon", "type_id": "taught", "source_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "target_id": "01a29ea3-62bd-7139-a06c-96053230b0b0", "valid_from_lo": 730, "valid_from_hi": 1095, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {"from":{"entered":"between year 2 and year 3"}}, "strength": 0.1, "canon_status": "canon", "perspective_id": null, "source_ref": "A letter", "metadata": {"hours":12}, "tombstone": false, "status": "secret", "notes": "Only at night"} ,
+{"vid": 2, "lineage_id": "l1", "timeline_id": "alt", "type_id": "taught", "source_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "target_id": "01a29ea3-62bd-7139-a06c-96053230b0b0", "valid_from_lo": -9223372036854775808, "valid_from_hi": -9223372036854775808, "valid_to_lo": 9223372036854775807, "valid_to_hi": 9223372036854775807, "dates_meta": {}, "strength": null, "canon_status": "draft", "perspective_id": null, "source_ref": null, "metadata": {}, "tombstone": true, "status": "", "notes": ""}
+],
+"assertions": [
+],
+"references": [
+],
+"validation_issues": [
+],
+"assets": [
+{"sha256": "48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655", "ext": "png", "filename": "map.png", "bytes": 137, "width": 8, "height": 6} ,
+{"sha256": "83c0cc8e8ef518bb3b937d6c487f6aacd3d82df7a4ab5c96e2845d6f99d9305c", "ext": "png", "filename": "ida 1.png", "bytes": 136, "width": 8, "height": 6} ,
+{"sha256": "86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b", "ext": "bin", "filename": "ledger.pdf", "bytes": 8, "width": 0, "height": 0} ,
+{"sha256": "aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301", "ext": "png", "filename": "ida 2.png", "bytes": 137, "width": 8, "height": 6}
+],
+"attachments": [
+{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655", "name": "map.png", "caption": "The coast", "position": 1} ,
+{"entity_id": "01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b", "name": "ledger.pdf", "caption": "", "position": 0}
+],
+"pictures": [
+{"owner": "entry:01a29ea3-62b8-73b8-abb8-7149246f9245", "sha256": "aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301"}
+],
+"revisions": [
+{"seq": 1, "record_kind": "canon_status", "record_key": "draft", "op": "insert", "state": {"key":"draft","label":"Draft","counts_as_fact":0,"builtin":1}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 2, "record_kind": "canon_status", "record_key": "proposed", "op": "insert", "state": {"key":"proposed","label":"Proposed","counts_as_fact":0,"builtin":1}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 3, "record_kind": "canon_status", "record_key": "canon", "op": "insert", "state": {"key":"canon","label":"Canon","counts_as_fact":1,"builtin":1}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 4, "record_kind": "canon_status", "record_key": "disputed", "op": "insert", "state": {"key":"disputed","label":"Disputed","counts_as_fact":0,"builtin":1}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 5, "record_kind": "canon_status", "record_key": "non_canon", "op": "insert", "state": {"key":"non_canon","label":"Non-canon","counts_as_fact":0,"builtin":1}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 6, "record_kind": "canon_status", "record_key": "superseded", "op": "insert", "state": {"key":"superseded","label":"Superseded","counts_as_fact":0,"builtin":1}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 7, "record_kind": "timeline", "record_key": "canon", "op": "insert", "state": {"id":"canon","name":"Canon","kind":"canon","parent_id":null,"diverges_at":null}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 8, "record_kind": "universe_meta", "record_key": "schema_version", "op": "update", "state": {"key":"schema_version","value":"2"}, "changed_at": "2026-12-22T16:43:57.476Z"} ,
+{"seq": 9, "record_kind": "universe_meta", "record_key": "schema_version", "op": "update", "state": {"key":"schema_version","value":"3"}, "changed_at": "2026-12-22T16:43:57.482Z"} ,
+{"seq": 10, "record_kind": "universe_meta", "record_key": "schema_version", "op": "update", "state": {"key":"schema_version","value":"4"}, "changed_at": "2026-12-22T16:43:57.486Z"} ,
+{"seq": 11, "record_kind": "universe_meta", "record_key": "schema_version", "op": "update", "state": {"key":"schema_version","value":"5"}, "changed_at": "2026-12-22T16:43:57.491Z"} ,
+{"seq": 12, "record_kind": "entity_type", "record_key": "01a29ea3-62b6-73a0-89c7-0f8e97cdd128", "op": "insert", "state": {"id":"01a29ea3-62b6-73a0-89c7-0f8e97cdd128","key":"people","name":"People","parent_type_id":null,"schema_json":{},"schema_version":1,"builtin":0}, "changed_at": "2026-12-22T16:43:57.494Z"} ,
+{"seq": 13, "record_kind": "entity", "record_key": "01a29ea3-62b8-73b8-abb8-7149246f9245", "op": "insert", "state": {"id":"01a29ea3-62b8-73b8-abb8-7149246f9245","type_id":"01a29ea3-62b6-73a0-89c7-0f8e97cdd128","home_timeline_id":"canon","archived_at":null,"superseded_by":null}, "changed_at": "2026-12-22T16:43:57.496Z"} ,
+{"seq": 14, "record_kind": "entity_version", "record_key": "1", "op": "insert", "state": {"vid":1,"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","timeline_id":"canon","name":"Ida","summary":"","body_md":"","attributes":{},"schema_version":1,"canon_status":"draft","exists_from_lo":-9223372036854775808,"exists_from_hi":-9223372036854775808,"exists_to_lo":9223372036854775807,"exists_to_hi":9223372036854775807,"dates_meta":{},"perspective_id":null,"source_ref":null,"tombstone":0,"updated_at":"2026-12-22T16:43:57.496Z"}, "changed_at": "2026-12-22T16:43:57.496Z"} ,
+{"seq": 15, "record_kind": "entity", "record_key": "01a29ea3-62bd-7139-a06c-96053230b0b0", "op": "insert", "state": {"id":"01a29ea3-62bd-7139-a06c-96053230b0b0","type_id":"01a29ea3-62b6-73a0-89c7-0f8e97cdd128","home_timeline_id":"canon","archived_at":null,"superseded_by":null}, "changed_at": "2026-12-22T16:43:57.500Z"} ,
+{"seq": 16, "record_kind": "entity_version", "record_key": "2", "op": "insert", "state": {"vid":2,"entity_id":"01a29ea3-62bd-7139-a06c-96053230b0b0","timeline_id":"canon","name":"Tove","summary":"","body_md":"","attributes":{},"schema_version":1,"canon_status":"draft","exists_from_lo":-9223372036854775808,"exists_from_hi":-9223372036854775808,"exists_to_lo":9223372036854775807,"exists_to_hi":9223372036854775807,"dates_meta":{},"perspective_id":null,"source_ref":null,"tombstone":0,"updated_at":"2026-12-22T16:43:57.501Z"}, "changed_at": "2026-12-22T16:43:57.501Z"} ,
+{"seq": 17, "record_kind": "timeline", "record_key": "alt", "op": "insert", "state": {"id":"alt","name":"Without Tove","kind":"alternate","parent_id":"canon","diverges_at":1000}, "changed_at": "2026-12-22T16:43:57.518Z"} ,
+{"seq": 18, "record_kind": "relationship_type", "record_key": "taught", "op": "insert", "state": {"id":"taught","key":"taught","forward_label":"taught","inverse_label":"learned from","directed":1,"acyclic":1,"source_must_exist":0,"target_must_exist":0,"allowed_source_types":["01a29ea3-62b6-73a0-89c7-0f8e97cdd128"],"allowed_target_types":[],"metadata_schema_json":{"fields":[{"id":"f1","key":"hours","label":"Hours","kind":"number"}]}}, "changed_at": "2026-12-22T16:43:57.522Z"} ,
+{"seq": 19, "record_kind": "relationship", "record_key": "1", "op": "insert", "state": {"vid":1,"lineage_id":"l1","timeline_id":"canon","type_id":"taught","source_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","target_id":"01a29ea3-62bd-7139-a06c-96053230b0b0","valid_from_lo":730,"valid_from_hi":1095,"valid_to_lo":9223372036854775807,"valid_to_hi":9223372036854775807,"dates_meta":{"from":{"entered":"between year 2 and year 3"}},"strength":0.1,"canon_status":"canon","perspective_id":null,"source_ref":"A letter","metadata":{"hours":12},"tombstone":0}, "changed_at": "2026-12-22T16:43:57.526Z"} ,
+{"seq": 20, "record_kind": "relationship", "record_key": "2", "op": "insert", "state": {"vid":2,"lineage_id":"l1","timeline_id":"alt","type_id":"taught","source_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","target_id":"01a29ea3-62bd-7139-a06c-96053230b0b0","valid_from_lo":-9223372036854775808,"valid_from_hi":-9223372036854775808,"valid_to_lo":9223372036854775807,"valid_to_hi":9223372036854775807,"dates_meta":{},"strength":null,"canon_status":"draft","perspective_id":null,"source_ref":null,"metadata":{},"tombstone":1}, "changed_at": "2026-12-22T16:43:57.532Z"} ,
+{"seq": 42, "record_kind": "relationship", "record_key": "1", "op": "update", "state": {"vid":1,"lineage_id":"l1","timeline_id":"canon","type_id":"taught","source_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","target_id":"01a29ea3-62bd-7139-a06c-96053230b0b0","valid_from_lo":730,"valid_from_hi":1095,"valid_to_lo":9223372036854775807,"valid_to_hi":9223372036854775807,"dates_meta":{"from":{"entered":"between year 2 and year 3"}},"strength":0.1,"canon_status":"canon","perspective_id":null,"source_ref":"A letter","metadata":{"hours":12},"tombstone":0,"status":"secret","notes":"Only at night"}, "changed_at": "2026-12-22T18:05:46.640Z"} ,
+{"seq": 43, "record_kind": "tag", "record_key": "01a29eee-4b17-771e-81cd-9a55f46a95ac", "op": "insert", "state": {"id":"01a29eee-4b17-771e-81cd-9a55f46a95ac","name":"teacher"}, "changed_at": "2026-12-22T18:05:46.647Z"} ,
+{"seq": 44, "record_kind": "entity_tag", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"01a29eee-4b17-771e-81cd-9a55f46a95ac\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","tag_id":"01a29eee-4b17-771e-81cd-9a55f46a95ac"}, "changed_at": "2026-12-22T18:05:46.647Z"} ,
+{"seq": 45, "record_kind": "entity_alias", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"Old Ida\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","alias":"Old Ida"}, "changed_at": "2026-12-22T18:05:46.649Z"} ,
+{"seq": 46, "record_kind": "entity", "record_key": "01a29ea3-62bd-7139-a06c-96053230b0b0", "op": "update", "state": {"id":"01a29ea3-62bd-7139-a06c-96053230b0b0","type_id":"01a29ea3-62b6-73a0-89c7-0f8e97cdd128","home_timeline_id":"canon","archived_at":"2026-12-22T18:05:46.651Z","superseded_by":null}, "changed_at": "2026-12-22T18:05:46.651Z"} ,
+{"seq": 47, "record_kind": "folder", "record_key": "01a29fd9-eac7-75e1-b793-de372d6ab9be", "op": "insert", "state": {"id":"01a29fd9-eac7-75e1-b793-de372d6ab9be","name":"Teachers","parent_id":null}, "changed_at": "2026-12-22T22:23:08.487Z"} ,
+{"seq": 48, "record_kind": "folder", "record_key": "01a29fd9-eace-71c4-aa9f-b1eac1b644bc", "op": "insert", "state": {"id":"01a29fd9-eace-71c4-aa9f-b1eac1b644bc","name":"Old ones","parent_id":"01a29fd9-eac7-75e1-b793-de372d6ab9be"}, "changed_at": "2026-12-22T22:23:08.494Z"} ,
+{"seq": 49, "record_kind": "entity_folder", "record_key": "01a29ea3-62b8-73b8-abb8-7149246f9245", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","folder_id":"01a29fd9-eac7-75e1-b793-de372d6ab9be"}, "changed_at": "2026-12-22T22:23:08.496Z"} ,
+{"seq": 50, "record_kind": "asset", "record_key": "83c0cc8e8ef518bb3b937d6c487f6aacd3d82df7a4ab5c96e2845d6f99d9305c", "op": "insert", "state": {"sha256":"83c0cc8e8ef518bb3b937d6c487f6aacd3d82df7a4ab5c96e2845d6f99d9305c","ext":"png","filename":"ida 1.png","bytes":136,"width":8,"height":6}, "changed_at": "2026-12-22T22:23:08.503Z"} ,
+{"seq": 51, "record_kind": "picture", "record_key": "entry:01a29ea3-62b8-73b8-abb8-7149246f9245", "op": "insert", "state": {"owner":"entry:01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"83c0cc8e8ef518bb3b937d6c487f6aacd3d82df7a4ab5c96e2845d6f99d9305c"}, "changed_at": "2026-12-22T22:23:08.503Z"} ,
+{"seq": 52, "record_kind": "asset", "record_key": "aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301", "op": "insert", "state": {"sha256":"aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301","ext":"png","filename":"ida 2.png","bytes":137,"width":8,"height":6}, "changed_at": "2026-12-22T22:23:08.512Z"} ,
+{"seq": 53, "record_kind": "picture", "record_key": "entry:01a29ea3-62b8-73b8-abb8-7149246f9245", "op": "update", "state": {"owner":"entry:01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"aebdc78868aec402b94f8774f0be670727f21894b4e8f07a7a4f70f9650b1301"}, "changed_at": "2026-12-22T22:23:08.512Z"} ,
+{"seq": 54, "record_kind": "asset", "record_key": "48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655", "op": "insert", "state": {"sha256":"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655","ext":"png","filename":"map.png","bytes":137,"width":8,"height":6}, "changed_at": "2026-12-23T08:08:51.352Z"} ,
+{"seq": 55, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655","name":"map.png","caption":"","position":0}, "changed_at": "2026-12-23T08:08:51.353Z"} ,
+{"seq": 56, "record_kind": "asset", "record_key": "86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b", "op": "insert", "state": {"sha256":"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b","ext":"bin","filename":"ledger.pdf","bytes":8,"width":0,"height":0}, "changed_at": "2026-12-23T08:08:51.362Z"} ,
+{"seq": 57, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b\"]", "op": "insert", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b","name":"ledger.pdf","caption":"","position":1}, "changed_at": "2026-12-23T08:08:51.362Z"} ,
+{"seq": 58, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b\"]", "op": "update", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"86edbaa24831badfa0a8b04bb410141e2ee4182b6d0014493fe262a7a331c20b","name":"ledger.pdf","caption":"","position":0}, "changed_at": "2026-12-23T08:08:51.367Z"} ,
+{"seq": 59, "record_kind": "attachment", "record_key": "[\"01a29ea3-62b8-73b8-abb8-7149246f9245\",\"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655\"]", "op": "update", "state": {"entity_id":"01a29ea3-62b8-73b8-abb8-7149246f9245","sha256":"48bacd68479df7a31f69e42a51bc83e2d612be798fd0f2cdb023f8851b1d3655","name":"map.png","caption":"The coast","position":1}, "changed_at": "2026-12-23T08:08:51.367Z"}
+]
+}

@@ -17,6 +17,7 @@ pub struct Category {
     pub type_id: String,
     pub key: String,
     pub name: String,
+    pub parent_type_id: Option<String>,
     pub count: u32,
 }
 
@@ -127,7 +128,7 @@ pub(crate) fn split_aliases(joined: Option<String>) -> Vec<String> {
 impl Universe {
     pub fn categories(&self, timeline: &str) -> Result<Vec<Category>, CoreError> {
         let sql = format!(
-            "SELECT t.id, t.key, t.name, count(v.entity_id)
+            "SELECT t.id, t.key, t.name, t.parent_type_id, count(v.entity_id)
              FROM entity_type t
              LEFT JOIN (SELECT x.entity_id, e.type_id FROM ({}) x JOIN entity e ON e.id = x.entity_id) v
                ON v.type_id = t.id
@@ -140,7 +141,8 @@ impl Universe {
                 type_id: r.get(0)?,
                 key: r.get(1)?,
                 name: r.get(2)?,
-                count: r.get(3)?,
+                parent_type_id: r.get(3)?,
+                count: r.get(4)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

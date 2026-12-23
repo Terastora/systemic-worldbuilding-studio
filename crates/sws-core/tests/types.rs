@@ -93,6 +93,9 @@ fn types_get_a_key_from_their_name_and_inherit_parent_fields() {
     u.apply_type_change(&living.id, &[field("lifespan", FieldKind::Date)], 1)
         .unwrap();
     let chars = u.create_type("Characters", Some(&living.id)).unwrap();
+    let listed = u.categories("canon").unwrap();
+    let parents: Vec<_> = listed.iter().map(|c| c.parent_type_id.as_ref()).collect();
+    assert_eq!(parents, [Some(&living.id), None]);
     let info = u.type_info(&chars.id).unwrap();
     assert_eq!(info.inherited.len(), 1);
     assert_eq!(

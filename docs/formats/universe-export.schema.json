@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 4
+      "const": 7
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -816,6 +816,14 @@
           "position": {
             "type": "integer",
             "description": "The order on the entry's page, lowest first; there may be gaps."
+          },
+          "framing": {
+            "type": "object",
+            "description": "The position in its frame, under all: [x, y, zoom]. Empty: the usual crop."
+          },
+          "in_box": {
+            "type": "boolean",
+            "description": "Shown in the entry's fact box."
           }
         },
         "required": [
@@ -823,13 +831,15 @@
           "sha256",
           "name",
           "caption",
-          "position"
+          "position",
+          "framing",
+          "in_box"
         ],
         "additionalProperties": false
       }
     },
     "pictures": {
-      "description": "Which picture a page shows. owner is universe, type:<id> or entry:<id>.",
+      "description": "Which picture a page and its card show. owner is universe, type:<id> or entry:<id>; with background: before it, the picture is only the background of that page, and for a type that of its entries too.",
       "type": "array",
       "items": {
         "type": "object",
@@ -840,11 +850,16 @@
           "sha256": {
             "type": "string",
             "description": "SHA-256 of the file, in hexadecimal."
+          },
+          "framing": {
+            "type": "object",
+            "description": "The position in its frames: [x, y, zoom] under all, card, round, box or header; a missing one is as all. Empty: the usual crop."
           }
         },
         "required": [
           "owner",
-          "sha256"
+          "sha256",
+          "framing"
         ],
         "additionalProperties": false
       }

@@ -180,6 +180,11 @@ fn asset_path(universe: &Path, sha: &str, ext: &str) -> PathBuf {
         .join(format!("{sha}.{ext}"))
 }
 
+/// The owner of a background without the word before it: the page it belongs to.
+pub(crate) fn page_of(owner: &str) -> &str {
+    owner.strip_prefix("background:").unwrap_or(owner)
+}
+
 fn picture_of(conn: &Connection, owner: &str) -> Result<Option<(String, String)>, CoreError> {
     let found: Option<(String, String)> = conn
         .query_row(
@@ -212,21 +217,26 @@ impl Universe {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// `owner` is `universe`, `type:<id>` or `entry:<id>`.
+    /// `owner` is `universe`, `type:<id>` or `entry:<id>`; with `background:` before it, the background of that page.
     pub fn set_picture(&self, owner: &str, picture: &Picture) -> Result<(), CoreError> {
         let tx = self.writing()?;
-        let exists = match owner.split_once(':') {
-            None => owner == "universe",
+        self.require_owner(owner)?;
+        let sha = self.store(picture)?;
+        self.choose_picture(owner, &sha)?;
+        Ok(tx.commit()?)
+    }
+
+    pub(crate) fn require_owner(&self, owner: &str) -> Result<(), CoreError> {
+        let exists = match page_of(owner).split_once(':') {
+            None => page_of(owner) == "universe",
             Some(("type", id)) => self.has("SELECT 1 FROM entity_type WHERE id = ?1", id)?,
             Some(("entry", id)) => self.has("SELECT 1 FROM entity WHERE id = ?1", id)?,
             Some(_) => false,
         };
-        if !exists {
-            return Err(CoreError::NotFound(owner.to_owned()));
+        match exists {
+            true => Ok(()),
+            false => Err(CoreError::NotFound(owner.to_owned())),
         }
-        let sha = self.store(picture)?;
-        self.choose_picture(owner, &sha)?;
-        Ok(tx.commit()?)
     }
 
     /// Stores the file and its record, inside the caller's `writing`; returns its SHA-256. The record of a file
@@ -251,10 +261,12 @@ impl Universe {
         Ok(sha)
     }
 
+    /// Another picture starts without the position the last one had.
     pub(crate) fn choose_picture(&self, owner: &str, sha: &str) -> Result<(), CoreError> {
         self.conn.execute(
             "INSERT INTO picture(owner, sha256) VALUES (?1, ?2)
-             ON CONFLICT(owner) DO UPDATE SET sha256 = excluded.sha256",
+             ON CONFLICT(owner) DO UPDATE SET sha256 = excluded.sha256,
+               framing = CASE sha256 WHEN excluded.sha256 THEN framing ELSE '{}' END",
             [owner, sha],
         )?;
         Ok(())
