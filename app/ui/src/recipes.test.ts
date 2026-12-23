@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Offer } from "./bindings/Offer";
 import { coloured } from "./Calculation";
-import { build, chosenOf, compared, conditions, first, firstCondition, make, quoted, RECIPES, rekeyed, unquoted } from "./recipes";
+import { build, chosenOf, compared, conditions, first, firstCondition, make, quoted, RECIPES, unquoted } from "./recipes";
 
 const o = (text: string, sort: string, more: Partial<Offer> = {}): Offer => ({ text, label: text.replace(/^(entry)?\._?/, ""), sort, options: [], within: [], ...more });
 const inner = [o("._name", "text"), o(".words", "text"), o(".rank", "choice", { options: [{ key: "elder", label: "Elder" }] }), o(".taxed", "yes_no")];
@@ -40,13 +40,6 @@ test("texts_conditions_and_comparisons", () => {
   expect(firstCondition(o("entry.rank", "choice"))).toBe("has(entry.rank)");
   expect(compared("entry.sons", "entry.sons >= 10")).toEqual({ sign: ">=", value: "10" });
   expect(compared("entry.sons", "has(entry.sons)")).toEqual({ sign: "", value: "" });
-});
-
-test("a_new_key_goes_into_calculations_that_arent_saved", () => {
-  const c = { expression: "entry.age + entry.age_at_death + x.age", chosen: { recipe: "reckon", blanks: ["entry.age", "+"] } };
-  expect(rekeyed(c, "age", "years")).toEqual({ expression: "entry.years + entry.age_at_death + x.age", chosen: { recipe: "reckon", blanks: ["entry.years", "+"] } });
-  expect(rekeyed({ expression: "entry.age" }, "age", "in").expression).toBe('entry["in"]');
-  expect(rekeyed({ expression: 'entry["in"] + 1' }, "in", "age").expression).toBe("entry.age + 1");
 });
 
 test("functions_texts_and_mistakes_are_marked", () => {

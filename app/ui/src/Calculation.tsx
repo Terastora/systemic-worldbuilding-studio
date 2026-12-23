@@ -6,6 +6,7 @@ import type { Example } from "./bindings/Example";
 import type { Mistake } from "./bindings/Mistake";
 import type { Offer } from "./bindings/Offer";
 import type { Phrase } from "./bindings/Phrase";
+import type { TypeInfo } from "./bindings/TypeInfo";
 import { chosenOf, COMPARED, compared, conditions, first, firstCondition, isNumber, make, ofSort, type Recipe, RECIPES, single, unquoted, quoted } from "./recipes";
 import { named } from "./shown";
 import Terrain from "./Terrain";
@@ -14,8 +15,8 @@ import { T } from "./texts";
 /** What the core says about a calculation, and the text it was about. */
 export type Tried = Checked & { id: string; text: string };
 
-/** Tries the calculated field while it is being changed. An answer to an older text doesn't count. */
-export function useTried(timeline: string, typeId: string, draft: FieldDef[], field: FieldDef | null): Tried | null {
+/** Tries the calculated field while it is being changed, and again when the stored type (`info`) is another, like with a new parent. An answer to an older text doesn't count. */
+export function useTried(timeline: string, typeId: string, info: TypeInfo | null, draft: FieldDef[], field: FieldDef | null): Tried | null {
   const [tried, setTried] = useState<Tried | null>(null);
   const id = field?.kind === "calculated" ? field.id : null;
   const all = JSON.stringify(draft);
@@ -36,7 +37,7 @@ export function useTried(timeline: string, typeId: string, draft: FieldDef[], fi
       live = false;
       clearTimeout(timer);
     };
-  }, [timeline, typeId, id, all]);
+  }, [timeline, typeId, info, id, all]);
   return tried?.id === id ? tried : null;
 }
 
@@ -62,9 +63,14 @@ export function CalculationSettings({ field, tried, writing, onWriting, onChange
   useEffect(() => {
     if (!c && tried?.offers.length) onChange(make("between", first("between", tried.offers)));
   }, [c, tried]);
+  const nothingFits = chosen && !chosen.blanks[0] ? T.calc.missing[chosen.recipe as Recipe] : "";
+  // Since then the type may have got a field for it.
+  useEffect(() => {
+    const blanks = nothingFits && !writing && tried ? first(chosen!.recipe as Recipe, tried.offers) : [];
+    if (blanks[0]) onChange(make(chosen!.recipe as Recipe, blanks));
+  }, [nothingFits, writing, tried]);
   const mistake = c?.expression ? tried?.mistakes[0] : undefined;
   const now = tried?.text === c?.expression;
-  const nothingFits = chosen && !chosen.blanks[0] ? T.calc.missing[chosen.recipe as Recipe] : "";
   const unfinished = !!chosen && !c!.expression && !nothingFits;
   return (
     <>

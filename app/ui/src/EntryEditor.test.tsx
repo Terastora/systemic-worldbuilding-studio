@@ -531,3 +531,35 @@ test("a_result_explains_itself_and_leads_to_its_calculation", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "Change this calculation" }));
   expect(((await screen.findByLabelText("Label")) as HTMLInputElement).value).toBe("Age");
 });
+
+test("an_explanation_that_comes_late_or_after_an_error_is_the_right_one", async () => {
+  personType.fields = [f("age", { kind: "calculated", calculation: { expression: "1.0" } })];
+  const result = (shown: string) => [{ key: "age", shown, needs: [], about: false, how: "" }];
+  ilse = { ...ilse, attributes: "{}", calculated: result("46") };
+  const answer = invoke.getMockImplementation()!;
+  const asked: { say: (note: string) => void; fail: () => void }[] = [];
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "update_entry") ilse = { ...ilse, calculated: result(String(47 + asked.length)) };
+    if (cmd !== "explain_calculation") return answer(cmd, args);
+    return new Promise((done, no) => asked.push({ say: (note) => done({ type_id: "person", type_name: "Characters", field_id: "f-age", reads: [], inputs: [], note, span: false }), fail: () => no({ kind: "Db", message: "The disk is busy" }) }));
+  });
+  await openIlse();
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await within(details()).findByRole("button", { name: "How Age is worked out" }));
+  const change = async (value: string) => {
+    const n = asked.length;
+    fireEvent.change(screen.getByLabelText("Summary"), { target: { value } });
+    await vi.waitFor(() => expect(asked.length).toBe(n + 1), { timeout: 3000 });
+  };
+  await change("One");
+  asked[1].fail();
+  const why = screen.getByRole("dialog");
+  await within(why).findByText("The disk is busy");
+  await change("Two");
+  asked[2].say("The new one");
+  await within(why).findByText("The new one");
+  asked[0].say("The old one");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(within(why).queryByText("The old one")).toBeNull();
+  expect(within(why).queryByText("The disk is busy")).toBeNull();
+});

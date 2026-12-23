@@ -90,14 +90,3 @@ export function compared(about: string, condition: string): { sign: string; valu
   const at = rest.indexOf(" ");
   return { sign: rest.slice(0, at), value: rest.slice(at + 1) };
 }
-
-/**
- * A key was changed in the editor and isn't saved: a calculation that isn't either gets it here. The saved ones get
- * theirs from the core, which knows them by position.
- */
-export function rekeyed(c: Calculation, from: string, to: string): Calculation {
-  const word = (key: string) => (["in", "true", "false", "null"].includes(key) ? `entry["${key}"]` : `entry.${key}`);
-  const old = new RegExp(`\\bentry(?:\\.${from}(?!\\w)|\\["${from}"\\])`, "g");
-  const swap = (text: string) => text.replace(old, () => word(to));
-  return { expression: swap(c.expression), ...(c.chosen ? { chosen: { ...c.chosen, blanks: c.chosen.blanks.map(swap) } } : {}) };
-}

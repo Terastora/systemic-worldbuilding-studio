@@ -766,6 +766,17 @@ fn check_calculation(
 }
 
 #[tauri::command(async)]
+fn with_new_key(
+    state: State<'_, AppState>,
+    type_id: String,
+    fields: Vec<FieldDef>,
+    field_id: String,
+    key: String,
+) -> Result<Vec<FieldDef>, CoreError> {
+    session(&state).with_current(|u| u.with_new_key(&type_id, &fields, &field_id, &key))
+}
+
+#[tauri::command(async)]
 fn explain_calculation(
     state: State<'_, AppState>,
     timeline: String,
@@ -917,6 +928,7 @@ fn main() {
             apply_type_change,
             check_calculation,
             explain_calculation,
+            with_new_key,
             create_entry,
             update_entry,
             set_aliases,

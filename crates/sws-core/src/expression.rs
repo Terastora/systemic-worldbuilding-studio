@@ -145,12 +145,15 @@ impl Expression {
         }
     }
 
-    /// Whether it is just the time between two dates.
+    /// Whether it is just the time between two dates that are filled in.
     pub(crate) fn is_span(&self) -> bool {
         let Expr::Call(c) = &self.tree.expr else {
             return false;
         };
         [YEARS, DAYS].contains(&c.func_name.as_str())
+            && c.args[1..]
+                .iter()
+                .all(|a| matches!(a.expr, Expr::Select(_)))
     }
 
     pub(crate) fn result(&self) -> &Sort {

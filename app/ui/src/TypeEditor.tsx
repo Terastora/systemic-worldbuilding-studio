@@ -11,10 +11,12 @@ import {
   getEntry,
   getType,
   listEntries,
+  listLinkTargets,
   previewTypeChange,
   renameType,
   setTypeParent,
   type TypeInfo,
+  withNewKey,
   type RelationshipType,
 } from "./api";
 import type { Calculated } from "./bindings/Calculated";
@@ -22,7 +24,7 @@ import type { Calculation } from "./bindings/Calculation";
 import type { WordsByField } from "./bindings/WordsByField";
 import { CalculationSettings, useTried } from "./Calculation";
 import type { MenuItem } from "./pictures";
-import { chosenOf, rekeyed } from "./recipes";
+import { chosenOf } from "./recipes";
 import { named, show as showValue } from "./shown";
 import { T } from "./texts";
 
@@ -41,6 +43,8 @@ export const unique = (base: string, taken: Set<string>) => {
   for (let n = 2; taken.has(k); n++) k = `${base}_${n}`;
   return k;
 };
+
+const isLink = (f: FieldDef) => f.kind === "reference" || f.kind === "reference_list";
 
 function show(v: unknown): string {
   if (v === undefined || v === null || v === "") return T.common.none;
@@ -87,10 +91,10 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string | null>(keep.selected ?? null);
   keep.selected = selected;
-  const [review, setReview] = useState<ChangeOp[] | null>(null);
+  const [review, setReview] = useState<{ of: FieldDef[]; ops: ChangeOp[] } | null>(null);
   const [firstId, setFirstId] = useState<string>();
   const [picked, setPicked] = useState<string>();
-  const [sample, setSample] = useState<{ id: string; name: string; values: Record<string, unknown>; calculated: Calculated[] } | null>(null);
+  const [sample, setSample] = useState<{ id: string; name: string; values: Record<string, unknown>; calculated: Calculated[]; names: Map<string, string> | null } | null>(null);
   /** Whether a calculation is shown as text, where that isn't the way it was made. */
   const [writing, setWriting] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -101,6 +105,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   // A preview that arrives after further typing is about something else.
   const latest = useRef(draft);
   latest.current = draft;
+  /** The new key that is on its way into the calculations; false if it was refused. */
+  const keyed = useRef<Promise<boolean> | null>(null);
 
   const load = (t: TypeInfo) => {
     setInfo(t);
@@ -114,31 +120,31 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   // The preview's sample entry; reloaded after each applied change, since keys may have moved.
   const version = info?.schema_version;
   const field = draft.find((f) => f.id === selected) ?? null;
-  const tried = useTried(timeline, typeId, draft, field);
+  const tried = useTried(timeline, typeId, info, draft, field);
   const at = picked ?? tried?.examples[0]?.id ?? firstId;
   useEffect(() => {
     listEntries(timeline, typeId)
       .then((list) => setFirstId(list?.[0]?.id))
       .catch(() => {});
   }, [typeId, timeline, version]);
+  const linking = [...(info?.inherited.map((i) => i.field) ?? []), ...draft].some(isLink);
   useEffect(() => {
     if (!at) return;
     let live = true;
-    getEntry(timeline, at)
-      .then((e) => live && e && setSample({ id: e.id, name: e.name, values: JSON.parse(e.attributes), calculated: e.calculated }))
+    const names = linking ? listLinkTargets(timeline, null).then((all) => new Map(all.map((t) => [t.id, t.name]))).catch(() => null) : null;
+    Promise.all([getEntry(timeline, at), names])
+      .then(([e, names]) => live && e && setSample({ id: e.id, name: e.name, values: JSON.parse(e.attributes), calculated: e.calculated, names }))
       .catch(() => {}); // a damaged sample just leaves the preview empty
     return () => {
       live = false;
     };
-  }, [at, timeline, version]);
+  }, [at, timeline, version, linking]);
 
   useEffect(() => {
     if (!info) return;
     keep.fields = JSON.stringify(draft) === JSON.stringify(info.fields) ? undefined : draft;
     keep.version = info.schema_version;
   }, [info, draft]);
-  // What is being asked about is no longer what is on the page.
-  useEffect(() => setReview(null), [draft]);
 
   if (!info) return error ? <p role="alert" className="banner">{error}</p> : null;
 
@@ -149,13 +155,39 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
 
   const update = (patch: Partial<FieldDef>) => {
     setError(null);
-    setDraft((d) =>
-      d.map((f) => {
-        if (f.id === selected) return { ...f, ...patch };
-        const unsaved = f.calculation && JSON.stringify(f.calculation) !== JSON.stringify(saved.get(f.id)?.calculation);
-        return unsaved && patch.key && patch.key !== field!.key ? { ...f, calculation: rekeyed(f.calculation!, field!.key, patch.key) } : f;
-      }),
-    );
+    setDraft((d) => d.map((f) => (f.id === selected ? { ...f, ...patch } : f)));
+  };
+  const put = (next: FieldDef[]) => {
+    latest.current = next;
+    setDraft(next);
+  };
+  /** Another key: at once in the list, then, from the core, in the calculations that use it. Refused, it goes back. */
+  const rekey = (id: string, key: string) => {
+    const old = draft.find((f) => f.id === id)?.key;
+    if (old === undefined || old === key) return;
+    setError(null);
+    put(draft.map((f) => (f.id === id ? { ...f, key } : f)));
+    const run = async () => {
+      const before = latest.current.map((f) => (f.id === id ? { ...f, key: old } : f));
+      const still = () => latest.current.find((f) => f.id === id)?.key === key; // not discarded meanwhile
+      try {
+        const after = await withNewKey(info.id, before, id, key);
+        const calculation = (f: FieldDef) => after.find((a) => a.id === f.id)?.calculation;
+        const same = (f: FieldDef) => f.calculation && f.calculation === before.find((b) => b.id === f.id)?.calculation;
+        if (still()) put(latest.current.map((f) => (same(f) ? { ...f, calculation: calculation(f) } : f)));
+        return true;
+      } catch (err) {
+        if (still()) {
+          put(latest.current.map((f) => (f.id === id ? { ...f, key: old } : f)));
+          fail(err);
+        }
+        return false;
+      }
+    };
+    const mine = (keyed.current ?? Promise.resolve()).then(run).finally(() => {
+      if (keyed.current === mine) keyed.current = null;
+    });
+    keyed.current = mine;
   };
   const add = (kind: FieldKind = "text") => {
     const f = { ...newField(takenKeys()), kind };
@@ -169,10 +201,13 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   };
   const isWritten = (f: FieldDef) => writing[f.id] ?? (!!f.calculation?.expression && !chosenOf(f.calculation));
   const wrong = !!tried?.mistakes.length;
-  const review_ = () => {
+  const review_ = async () => {
     setError(null);
-    previewTypeChange(info.id, draft, info.schema_version)
-      .then((ops) => latest.current === draft && setReview(ops))
+    // The click that asks for it also leaves the key box.
+    if (keyed.current && !(await keyed.current)) return;
+    const asked = latest.current;
+    previewTypeChange(info.id, asked, info.schema_version)
+      .then((ops) => latest.current === asked && setReview({ of: asked, ops }))
       .catch(fail);
   };
   const apply = () => {
@@ -250,7 +285,12 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
   };
   /** What the preview shows for a field: worked out from the unsaved calculations, if that is known. */
   const previewed = (f: FieldDef) => {
-    if (f.kind !== "calculated") return show(sample?.values[saved.get(f.id)?.key ?? f.key]);
+    const value = sample?.values[saved.get(f.id)?.key ?? f.key];
+    if (isLink(f)) {
+      const ids = [value ?? []].flat().filter((id): id is string => typeof id === "string" && id !== "");
+      return show(sample?.names ? ids.map((id) => named(sample.names!.get(id) ?? T.type.goneEntry)).join(", ") : undefined);
+    }
+    if (f.kind !== "calculated") return show(value);
     const now = tried?.examples.find((e) => e.id === sample?.id)?.calculated.find((c) => c.key === f.key);
     const c = now ?? (f.id === selected && wrong ? undefined : sample?.calculated.find((c) => c.key === (saved.get(f.id)?.key ?? f.key)));
     return c?.shown || (c?.needs.length ? <span className="calc-missing">{T.calc.needs(c.needs)}</span> : show(undefined));
@@ -314,6 +354,8 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
             taken={takenKeys(field?.id)}
             types={types}
             onChange={update}
+            onKey={(key) => rekey(selected!, key)}
+            keyUsed={!!field && draft.some((f) => JSON.stringify(f.calculation ?? "").includes(field.key))}
             onRemove={() => remove(selected!)}
             calculation={
               field?.kind === "calculated" && (
@@ -354,8 +396,9 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
         </button>
       </div>
 
-      {review && (
-        <Review ops={review} affected={T.type.affected} note={T.type.backupFirst} onBack={() => setReview(null)} onApply={apply} />
+      {/* Not once something else is on the page than what is asked about. */}
+      {review?.of === draft && (
+        <Review ops={review.ops} affected={T.type.affected} note={T.type.backupFirst} onBack={() => setReview(null)} onApply={apply} />
       )}
     </div>
   );
@@ -406,6 +449,23 @@ export function FieldRows({ fields, selected, menu, onSelect, onChange }: { fiel
   );
 }
 
+function KeyBox({ value, onChange, onLeave }: { value: string; onChange: (key: string) => void; onLeave?: (key: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <input
+      value={typed ?? value}
+      onChange={(e) => {
+        if (onLeave) setTyped(e.target.value);
+        onChange(e.target.value);
+      }}
+      onBlur={() => {
+        if (typed !== null) onLeave?.(typed.trim());
+        setTyped(null);
+      }}
+    />
+  );
+}
+
 /** One field's settings, of a type or, with `relationship`, of a kind of relationship (no links, no index). */
 export function FieldSettings({
   field,
@@ -416,6 +476,8 @@ export function FieldSettings({
   handKeys,
   calculation,
   onChange: update,
+  onKey,
+  keyUsed,
   onRemove,
 }: {
   field: FieldDef | null;
@@ -428,6 +490,10 @@ export function FieldSettings({
   /** How it is worked out, if it is. */
   calculation?: ReactNode;
   onChange: (patch: Partial<FieldDef>) => void;
+  /** Takes a typed key once its box is left. Without it every letter counts at once. */
+  onKey?: (key: string) => void;
+  /** A calculation names it, so a new field's key stays when its label changes. */
+  keyUsed?: boolean;
   onRemove: () => void;
 }) {
   if (!field) return <p className="muted">{T.type.select}</p>;
@@ -444,19 +510,21 @@ export function FieldSettings({
             onChange={(e) => {
               const label = e.target.value;
               // A new field's key follows its label; an existing key changes only on purpose (a migration).
-              const follow = !saved && !handKeys.has(field.id);
+              const follow = !saved && !handKeys.has(field.id) && !keyUsed;
               update(follow ? { label, key: unique(keyFrom(label) || "field", taken) } : { label });
             }}
           />
         </label>
         <label>
           {T.type.key}
-          <input
+          <KeyBox
+            key={field.id}
             value={field.key}
-            onChange={(e) => {
+            onChange={(key) => {
               handKeys.add(field.id);
-              update({ key: e.target.value });
+              if (!onKey) update({ key });
             }}
+            onLeave={onKey}
           />
         </label>
       </div>

@@ -138,6 +138,20 @@ fn key_ok(key: &str) -> bool {
         && c.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
+pub(crate) fn check_key(key: &str) -> Result<(), CoreError> {
+    match key_ok(key) {
+        true => Ok(()),
+        false => Err(bad(format!(
+            "'{key}' isn't a valid key: use lowercase letters, digits and _, starting with a letter"
+        ))),
+    }
+}
+pub(crate) fn key_used(key: &str) -> CoreError {
+    bad(format!(
+        "the field key '{key}' is already used in this type's family"
+    ))
+}
+
 /// Without what is left over from another sort of field, which the editor keeps while the author tries sorts.
 pub(crate) fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
     let fields = fields.iter().cloned().map(|f| match f.kind {
@@ -431,7 +445,8 @@ impl Universe {
         Ok(())
     }
 
-    /// What applying `fields` as the type's own fields would do. Changes nothing.
+    /// What applying `fields` as the type's own fields would do. Changes nothing. The calculations in `fields` have
+    /// the keys that `fields` have: `with_new_key` puts them in.
     pub fn preview_type_change(
         &self,
         id: &str,
@@ -455,6 +470,14 @@ impl Universe {
                     description: format!("Rename key '{}' to '{}'", o.key, f.key),
                     entries_affected: self.holding(id, &o.key)?,
                 }),
+                // One that only got a new key has its own line.
+                Some(o)
+                    if told.contains(&crate::calculated::updated(&format!("'{}'", f.label)))
+                        && **o
+                            == (FieldDef {
+                                calculation: o.calculation.clone(),
+                                ..f.clone()
+                            }) => {}
                 Some(o) if *o != f => ops.push(ChangeOp {
                     description: format!("Change settings of '{}'", f.label),
                     entries_affected: 0,
@@ -738,6 +761,16 @@ impl Universe {
         )?)
     }
 
+    /// The keys its parents and its child types have.
+    pub(crate) fn keys_around(&self, info: &TypeInfo) -> Result<HashSet<String>, CoreError> {
+        let mut keys: HashSet<String> =
+            info.inherited.iter().map(|f| f.field.key.clone()).collect();
+        for t in self.subtree(&info.id)?.iter().filter(|t| **t != info.id) {
+            keys.extend(self.subtree_keys(t)?);
+        }
+        Ok(keys)
+    }
+
     fn check_change(
         &self,
         id: &str,
@@ -751,25 +784,12 @@ impl Universe {
                 info.name
             )));
         }
-        let mut keys: HashSet<String> =
-            info.inherited.iter().map(|f| f.field.key.clone()).collect();
-        let below: HashSet<String> = self
-            .subtree(id)?
-            .into_iter()
-            .filter(|t| t != id)
-            .map(|t| self.subtree_keys(&t))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect();
+        let mut keys = self.keys_around(&info)?;
         let mut ids = HashSet::new();
         for f in fields {
             self.check_field(f)?;
-            if !keys.insert(f.key.clone()) || below.contains(&f.key) {
-                return Err(bad(format!(
-                    "the field key '{}' is already used in this type's family",
-                    f.key
-                )));
+            if !keys.insert(f.key.clone()) {
+                return Err(key_used(&f.key));
             }
             if f.id.is_empty() || !ids.insert(f.id.as_str()) {
                 return Err(bad("every field needs its own id"));
@@ -801,12 +821,7 @@ impl Universe {
 
     /// What must hold for a field by itself, whatever has it.
     pub(crate) fn check_field(&self, f: &FieldDef) -> Result<(), CoreError> {
-        if !key_ok(&f.key) {
-            return Err(bad(format!(
-                "'{}' isn't a valid key: use lowercase letters, digits and _, starting with a letter",
-                f.key
-            )));
-        }
+        check_key(&f.key)?;
         if f.label.trim().is_empty() {
             return Err(bad(format!("the field '{}' needs a label", f.key)));
         }
