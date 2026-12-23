@@ -3522,23 +3522,33 @@ input.line:focus {
   }
 }
 /* Placing a picture (#24). At the top of a page the page itself steps back, so that the picture is seen where it stands. */
-.adjusting > :not(.backdrop),
-.adjusting .details:not(.below) {
+[data-adjusting] > :not(.backdrop),
+[data-adjusting] .details:not(.below) {
   opacity: 0.22;
 }
-.adjusting > .backdrop {
+[data-adjusting] > .backdrop {
   -webkit-mask: linear-gradient(#000 55%, rgb(0 0 0 / 0.35));
   mask: linear-gradient(#000 55%, rgb(0 0 0 / 0.35));
 }
-.adjusting > .backdrop::after {
+[data-adjusting] > .backdrop::after {
   display: none;
 }
+/* The start page scrolls as a whole, away under what is being placed. */
+html:has(.start[data-adjusting]) {
+  overflow: hidden;
+}
+/* In a low window the surface gives way, so that all buttons can be reached. */
 .adjust-top.dialog-backdrop {
-  display: block;
-  place-items: normal;
+  display: flex;
+  flex-direction: column;
   background: none;
 }
+.adjust-top:focus,
+.adjust-cards:focus {
+  outline: none;
+}
 .adjust-surface {
+  min-height: 0;
   position: relative;
   overflow: hidden;
   cursor: grab;
@@ -3571,10 +3581,10 @@ input.line:focus {
 }
 .adjust-panel {
   width: min(44rem, calc(100vw - 1.5rem));
-  max-height: calc(100vh - 340px);
-  min-height: 11rem;
+  flex: none;
+  max-height: calc(100vh - 8rem);
   overflow-y: auto;
-  margin: 0.8rem auto 0;
+  margin: 0.8rem auto;
   padding: 0.9rem 1.2rem 1rem;
   border-radius: 18px;
   background: var(--raised);
@@ -3918,8 +3928,8 @@ input.line:focus {
   textarea:focus {
     outline: 2px solid Highlight !important;
   }
-  .workspace > .backdrop,
-  .start > .backdrop {
+  .workspace:not([data-adjusting]) > .backdrop,
+  .start:not([data-adjusting]) > .backdrop {
     display: none;
   }
   [aria-current]:not([aria-current="false"]),
@@ -3935,6 +3945,7 @@ input.line:focus {
   .sheet,
   .popup,
   .dialog,
+  .adjust-panel,
   .search-dialog,
   .history-dialog,
   .card-button,

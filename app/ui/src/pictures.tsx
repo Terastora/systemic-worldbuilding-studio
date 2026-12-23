@@ -96,8 +96,8 @@ export function PageMenu({
   page: Target;
   items: (at: Target, isCard: boolean) => MenuItem[][];
   typesOf?: (at: Target) => { type_id: string; name: string }[] | undefined;
-  /** What stands at the top of the page: whose picture, or the map with this seed. */
-  top?: { owner: string; seed: string; zoom: number };
+  /** What stands at the top of the page: whose picture, or the map with this seed. `beside`: see `place`; `stale`: it is still the last page's. */
+  top?: { owner: string; seed: string; zoom: number; beside?: number; stale?: boolean };
   /** Gives the list of commands what can be adjusted here. */
   actions?: RefObject<(() => MenuItem[]) | null>;
   reload?: unknown;
@@ -115,15 +115,25 @@ export function PageMenu({
   const all = useSyncExternalStore(listen, () => chosen);
 
   /** What is being placed; `cards` holds a card's size, without it the top of the page. */
-  const [adjusting, setAdjusting] = useState<{ owner: string; name: string; cards?: [number, number] } | null>(null);
+  const [adjusting, setAdjusting] = useState<{ owner: string; name: string; sha: string; cards?: [number, number] } | null>(null);
+  // Placed was the picture it opened with: another one keeps its own place.
+  const gone = !!adjusting && all[adjusting.owner] !== adjusting.sha;
+  useEffect(() => {
+    if (!gone) return;
+    setAdjusting(null);
+    onError(T.adjust.changed);
+  }, [gone]);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** A picture just chosen, which may want adjusting. */
   const [fresh, setFresh] = useState<{ owner: string; name: string } | null>(null);
+  const offer = useRef<HTMLParagraphElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!fresh) return;
-    const timer = setTimeout(() => setFresh(null), 10000);
-    return () => clearTimeout(timer);
+    // Not while it is being used.
+    const timer = setInterval(() => offer.current?.contains(document.activeElement) || offer.current?.matches(":hover") || setFresh(null), 10000);
+    return () => clearInterval(timer);
   }, [fresh]);
 
   /** `offer`: whose picture this chooses, to be adjusted next. */
@@ -198,15 +208,15 @@ export function PageMenu({
         : []),
     ];
   };
-  const adjustItem = (what: NonNullable<typeof adjusting>, label: string): MenuItem => ({
+  const adjustItem = (what: Omit<NonNullable<typeof adjusting>, "sha">, label: string): MenuItem => ({
     label,
     icon: <MoveIcon {...icon} />,
     disabled: busy,
-    run: () => (setFresh(null), setProblem(null), setAdjusting(what)),
+    run: () => (setFresh(null), setProblem(null), setAdjusting({ ...what, sha: all[what.owner]! })),
   });
   /** Adjusting the picture at the top of the page that is open. */
   const adjustTop = (): MenuItem[] => {
-    if (!shown || !all[shown.owner]) return [];
+    if (!shown || shown.stale || !all[shown.owner]) return [];
     const of = /^background:type:(.*)/.exec(shown.owner)?.[1];
     const type = of && typesOf?.(page)?.find((t) => t.type_id === of);
     // One set for a type moves on the pages of all its entries.
@@ -242,7 +252,7 @@ export function PageMenu({
     };
   };
   const top = menu && !menu.bare && typesOf ? backgrounds(menu) : { items: [] };
-  const adjusted = ({ owner, name }: { owner: string; name: string }) => ({
+  const adjusted = ({ owner, name, sha }: NonNullable<typeof adjusting>) => ({
     owner,
     name,
     framing: framings[owner] ?? {},
@@ -252,12 +262,16 @@ export function PageMenu({
     onSave: (framing: Framing) => {
       setSaving(true);
       setProblem(null);
-      setFraming(owner, all[owner]!, framing)
+      setFraming(owner, sha, framing)
         .then(loadPictures)
         // shortcut: the page has this long to draw it finely before the quick drawing over it goes; let `fill` tell if a slow computer shows the old place in between.
         .then(() => new Promise((r) => setTimeout(r, 250)))
         .then(() => setAdjusting(null))
-        .catch((err) => setProblem(errorMessage(err)))
+        .catch((err) => {
+          setProblem(errorMessage(err));
+          // It may be refused because of another picture, which only the store knows yet.
+          return loadPictures().catch(() => {});
+        })
         .finally(() => setSaving(false));
     },
   });
@@ -279,6 +293,7 @@ export function PageMenu({
   return (
     <>
       {!page.bare && <button
+        ref={button}
         type="button"
         className="ghost icon"
         aria-label={typesOf ? T.pictures.both : T.pictures.page}
@@ -304,17 +319,21 @@ export function PageMenu({
           if (picked) run(() => setPicture(target.current.owner, picked), target.current);
         }}
       />
-      <p aria-live="polite" className={offered && !adjusting ? "toast" : "sr-only"}>
+      <p ref={offer} aria-live="polite" className={offered && !adjusting ? "toast" : "sr-only"}>
         {offered && !adjusting && (
           <>
             <span>{T.adjust.chosen}</span>
-            <button type="button" className="ghost" onClick={offered.run}>
+            <button type="button" className="ghost" onClick={() => {
+              // This button goes; where the focus is now, the dialog gives it back.
+              (button.current ?? opener.current)?.focus();
+              offered.run();
+            }}>
               <MoveIcon size={14} aria-hidden="true" /> {T.adjust.offer}
             </button>
           </>
         )}
       </p>
-      {adjusting && all[adjusting.owner] && (adjusting.cards
+      {adjusting && !gone && (adjusting.cards
         ? <AdjustCards {...adjusted(adjusting)} map={{ seed: adjusting.owner.replace(/^\w+:/, ""), zoom: 85 }} shape={adjusting.cards} rounds={adjusting.owner.startsWith("entry:")} />
         : <AdjustTop {...adjusted(adjusting)} map={shown!} />)}
       {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}

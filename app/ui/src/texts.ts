@@ -780,6 +780,8 @@ export const T = {
     how: "Drag it, or use the arrow keys. For the size turn the wheel, pinch, or press + and −.",
     dimmed: "Behind the title it will be darker, so that the text stays readable.",
     surface: "The picture's position",
+    stands: ([x, y, size]: [number, number, number]) => `${Math.round(x * 100)} % from the left, ${Math.round(y * 100)} % from the top, size ${T.adjust.percent(size)}`,
+    changed: "The picture was changed or removed meanwhile, so its position was not saved.",
     behindBar: "Behind the bar",
     size: "Size of the picture",
     smaller: "Smaller",
