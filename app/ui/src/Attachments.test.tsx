@@ -74,7 +74,7 @@ beforeEach(() => {
     }
     return {
       list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "place", key: "place", name: "Places", count: 2 }],
-      list_entries: Object.values(world), get_entry: world[a.id], list_pictures: {}, calendar_year_days: 365, save_copy: "C:/Downloads/harbour.png",
+      list_entries: Object.values(world), get_entry: world[a.id], list_pictures: {}, save_copy: "C:/Downloads/harbour.png",
       entry_history: saves, past_entry: { ...saves[0].state, attachments: [{ sha256: "h", name: "harbour.png", caption: "Old words", in_box: false, framing: {}, gone: false }, { sha256: "z", name: "lost.png", caption: "", in_box: false, framing: {}, gone: true }] },
       unused_files: { count: unused.length, bytes: 7e6, files: unused },
     }[cmd];

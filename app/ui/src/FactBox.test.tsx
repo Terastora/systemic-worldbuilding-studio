@@ -39,7 +39,7 @@ beforeEach(() => {
     if (cmd === "update_entry") return { entry: (war = { ...war, ...args.patch }), problems: [] };
     return {
       preview_type_change: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "war", key: "war", name: "Wars", count: 1, parent_type_id: null }],
-      list_entries: [{ id: "war", name: "The Two Fords", summary: "", aliases: [] }], get_entry: war, list_pictures: pictures, relationships: [], relationship_types: [], calendar_year_days: 365,
+      list_entries: [{ id: "war", name: "The Two Fords", summary: "", aliases: [] }], get_entry: war, list_pictures: pictures, relationships: [], relationship_types: [],
       get_type: { id: "war", key: "war", name: "War", parent_type_id: "conflict", schema_version: 1, fields: type.fields, inherited: type.inherited.map((f) => ({ from_type_id: "conflict", from_type_name: "Conflict", field: f })), entry_count: 1, child_count: 0 },
     }[cmd];
   });

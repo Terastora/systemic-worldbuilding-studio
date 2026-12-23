@@ -37,7 +37,7 @@ beforeEach(() => {
       graph_presets: views,
       neighbourhood: { nodes: [{ id: "crown", name: "The Crown", type_id: "house", type_name: "House", step: 0, via: null, archived: false, canon_status: "canon", from: "", to: "", more: 0 }], edges: [], cut: false, cut_ties: false, hidden: 0 },
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "house", key: "house", name: "House", count: 1 }],
-      list_entries: [{ id: "crown", name: "The Crown", summary: "", aliases: [] }], get_entry: page("crown"), list_canon_statuses: [], calendar_year_days: 365,
+      list_entries: [{ id: "crown", name: "The Crown", summary: "", aliases: [] }], get_entry: page("crown"), list_canon_statuses: [],
       list_pictures: {}, relationship_types: [kind("blood", "Blood"), kind("oath", "Oath")], relationships: [],
     }[cmd];
   });

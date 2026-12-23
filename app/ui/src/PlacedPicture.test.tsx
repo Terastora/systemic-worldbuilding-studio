@@ -56,7 +56,7 @@ beforeEach(() => {
       list_pictures: {},
       relationships: [],
       list_canon_statuses: [],
-      calendar_year_days: 365,
+     
     };
     return answers[cmd];
   });

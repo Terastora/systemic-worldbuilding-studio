@@ -1366,7 +1366,6 @@ textarea.edit:focus,
 }
 .sentence .blank .date-box.on .date-help {
   width: max-content;
-  max-width: min(20rem, 78vw);
 }
 .infobox.editing input:not([type="checkbox"]),
 .infobox.editing select,

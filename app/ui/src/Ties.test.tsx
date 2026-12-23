@@ -41,7 +41,7 @@ beforeEach(() => {
       list_categories: [{ type_id: "house", key: "house", name: "House", count: 1 }],
       list_entries: [{ id: "crown", name: "The Crown", summary: "", aliases: [] }],
       get_entry: page(args.id as string), list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
-      calendar_year_days: 365, list_pictures: {}, relationship_types: [kind("blood", "Blood"), kind("oath", "Oath"), kind("reign", "Reign")], relationships: related,
+      list_pictures: {}, relationship_types: [kind("blood", "Blood"), kind("oath", "Oath"), kind("reign", "Reign")], relationships: related,
       entry_history: [], history_info: { changes: 0, bytes: 0, keep_days: 90 },
     }[cmd];
   });

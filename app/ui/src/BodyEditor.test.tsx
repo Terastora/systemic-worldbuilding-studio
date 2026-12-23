@@ -64,7 +64,7 @@ beforeEach(() => {
       get_entry: args?.id === ilse.id ? ilse : { ...ilse, id: args?.id, name: "Saltmarch", body_md: "", archived_links: [], box_caption: "", links: [] },
       list_link_targets: [],
       list_canon_statuses: [],
-      calendar_year_days: 365,
+     
     };
     return answers[cmd];
   });

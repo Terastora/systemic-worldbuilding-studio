@@ -54,7 +54,7 @@ beforeEach(() => {
     return {
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }],
       list_categories: [{ type_id: "war", key: "war", name: "Wars", count: 1, parent_type_id: null }, { type_id: "realm", key: "realm", name: "Realm", count: 4, parent_type_id: null }],
-      list_entries: [{ id: "war", name: "The Two Fords", summary: "", aliases: [] }], get_entry: war, list_pictures: {}, relationship_types: kinds, calendar_year_days: 365, preview_type_change: [],
+      list_entries: [{ id: "war", name: "The Two Fords", summary: "", aliases: [] }], get_entry: war, list_pictures: {}, relationship_types: kinds, preview_type_change: [],
       find_entries: [{ id: "ferry", name: "Free Ferrymen", type_name: "Realm", summary: "", aliases: [] }, { id: "e-lantern", name: "The Lantern", type_name: "Realm", summary: "", aliases: [] }],
       list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
       get_type: { id: "war", key: "war", name: "War", parent_type_id: null, schema_version: 1, fields, inherited: [], entry_count: 1, child_count: 0 },

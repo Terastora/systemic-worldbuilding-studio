@@ -43,7 +43,7 @@ beforeEach(() => {
       list_entries: [{ id: "land", name: "Orrenmark", summary: "", aliases: [] }],
       get_entry: args.id === "land" ? land : { ...land, id: args.id, name: "Aldric I" },
       list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
-      calendar_year_days: 365, list_pictures: {}, relationship_types: [reign], relationships: related,
+      list_pictures: {}, relationship_types: [reign], relationships: related,
     })[cmd],
   );
 });

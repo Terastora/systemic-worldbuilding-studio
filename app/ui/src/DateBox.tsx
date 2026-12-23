@@ -87,7 +87,9 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
     const room = el?.closest(".sentence");
     if (!el || !room) return;
     el.style.left = "0px";
-    const [mine, all] = [el.getBoundingClientRect(), room.getBoundingClientRect()];
+    const all = room.getBoundingClientRect();
+    el.style.maxWidth = on ? `min(20rem, ${all.width - 16}px)` : "";
+    const mine = el.getBoundingClientRect();
     el.style.left = `${Math.max(Math.min(0, all.right - mine.right - 8), all.left - mine.left + 8)}px`;
   });
 

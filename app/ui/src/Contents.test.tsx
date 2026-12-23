@@ -63,7 +63,7 @@ beforeEach(() => {
   });
   invoke.mockImplementation(async (cmd: string) => ({
     list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "war", key: "war", name: "War", count: 1, parent_type_id: null }],
-    list_entries: [{ id: "fords", name: "The Two Fords", summary: "", aliases: [] }], calendar_year_days: 365, list_pictures: {}, relationships: [], relationship_types: [],
+    list_entries: [{ id: "fords", name: "The Two Fords", summary: "", aliases: [] }], list_pictures: {}, relationships: [], relationship_types: [],
     get_entry: entry(), update_entry: { entry: entry(), problems: [] },
   })[cmd]);
 });

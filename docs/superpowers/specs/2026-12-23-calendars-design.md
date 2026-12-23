@@ -1,6 +1,6 @@
 # Calendars and uncertain dates (#25)
 
-**Status:** approved with every recommendation (see the end). Steps 1 and 2 of 5 are built: the arithmetic and the reading (`crates/sws-core/src/calendar.rs`), and storing it (`dates.rs`, `seconds.rs`; what was settled on the way is under "Settled while storing it"). Written 2026-12-23 against `b292f22`, whose line numbers it gives. The storing step has migration **0014** and export format **10**; 0013 and 9 belong to the sides of a war, 0012 and 8 to the fact box. The screens (`mockup.html`) are not in the repository yet.
+**Status:** approved with every recommendation (see the end). Steps 1 to 3 of 5 are built: the arithmetic and the reading (`crates/sws-core/src/calendar.rs`), and storing it (`dates.rs`, `seconds.rs`; what was settled on the way is under "Settled while storing it"), and the date box (`DateBox.tsx`, `look_at_date`; see "Settled while building the date box"). Written 2026-12-23 against `b292f22`, whose line numbers it gives. The storing step has migration **0014** and export format **10**; 0013 and 9 belong to the sides of a war, 0012 and 8 to the fact box. The screens (`mockup.html`) are not in the repository yet.
 
 **Goal:** the author describes the calendars of their world, types dates the way they think of them, and sees how each was understood. Nothing they typed is ever changed for them.
 
@@ -42,7 +42,6 @@ In one transaction, after the usual backup. The number is multiplied by 86,400 a
 - **For drawing, a new year stands where an old one does**, at its beginning, so the bars of old and new dates are alike.
 - **The page sorts by text, not by numbers:** where a date stands comes with `exact`, a text that sorts as the date does. The sides of a war order people by it (#19).
 - **Old and new years beside each other give no hints:** tested with every mixture for three reigns that follow each other.
-- **The hint "couldn't be read" comes with the save**, because the page can't read dates any more. Step 3 brings an answer while typing.
 - **Days per year at creation** changes the main calendar only while it is a plain count.
 - **A damaged calendar in an export doesn't stop the import**; a main calendar that isn't there does.
 
@@ -133,6 +132,15 @@ Dates that could no longer be read ("28 Frostfall" when it loses a day) always k
 - **Right-click** gives the full list on a calendar and on a month; moving months works with Alt+↑/↓.
 - **Narrow:** wheel, months, dates, eras and rules in one column; lines are 44 pixels high. The wheel is never the only way: the list beside it holds the same months.
 - A date stored without words is shown in the main calendar's writing (first half of KI-036).
+
+### Settled while building the date box
+- **Nothing moves:** the line has its room under every box from the start. What needs more (a long line, the offers) lies over what follows, only while the box is used. Left, the box says at most one short line, and nothing if the words say it already.
+- **The core is asked with the place** (entry or relationship, field, end), not with bounds: it compares the words with what is stored there, so it alone knows a kept date.
+- **"Count the whole year" sends the same words with `anew`**, which is never stored. For other kept dates it says "Count it: ...", with what they would mean.
+- **A range offers "It lasted from 412 to 415"** only while the other end is empty, and not for "between".
+- **A year is "Some time in 412 AF"**; a day also says its day of the week.
+- **Left for step 4**, when there can be a second calendar: the calendar of a date in its box, with Alt+↓, the same date in the other calendars, and "It is only words".
+- **Timelines have no dates in the app yet**; the box takes them when branches come (#28).
 
 ## Order of work
 | Pull request | Tests, including the nasty ones |

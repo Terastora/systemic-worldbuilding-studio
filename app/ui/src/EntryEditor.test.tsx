@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { DateLook } from "./bindings/DateLook";
 import type { Entry } from "./bindings/Entry";
 import type { FieldDef } from "./bindings/FieldDef";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
@@ -94,7 +95,7 @@ beforeEach(() => {
         { id: "varn", name: "House Varn", summary: "", aliases: [] },
         { id: "holt", name: "House Holt", summary: "", aliases: [] },
       ],
-      calendar_year_days: 365,
+      look_at_date: lookAt(String(args?.text)),
       list_archived: [],
       create_entry: { ...ilse, id: "new1", name: "Untitled entry", attributes: "{}" },
       delete_entry: { deleted: false, referrers: [{ id: "oren", name: "Oren the Elder", via: "field house" }] },
@@ -104,6 +105,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const lookAt = (text: string): DateLook =>
+  text === "year 961" && ilse.dates_meta.includes("961") && !ilse.dates_meta.includes('"lo"')
+    ? { line: "Counts as year 961 day 1, as before", read: true, offers: [], anew: "Count the whole year", lasted: null }
+    : /^year \d+$/.test(text) ? { line: `Some time in ${text}`, read: true, offers: [], anew: null, lasted: null }
+      : { line: `“${text}” isn't understood.`, read: false, offers: [], anew: null, lasted: null };
 /** The core says how it read each end of a date: here "year N" and nothing else. */
 const asRead = (dates: Record<string, { entered: string; lo?: number }>) =>
   Object.fromEntries(Object.entries(dates).map(([end, { entered }]) => [end, { calendar: "plain", entered, ...(/^year \d+$/.test(entered) && { lo: 1, hi: 2 }) }]));
@@ -169,9 +175,9 @@ test("dates_take_year_and_day_and_flag_what_they_cannot_read", async () => {
   await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string).to).toEqual({ entered: "sometime" }), { timeout: 2000 });
   // The date that wasn't touched goes back as the core sent it, calendar and all.
   expect(JSON.parse(lastPatch().dates_meta as string).from).toEqual({ calendar: "plain", entered: "year 389", lo: 1, hi: 2 });
-  expect(await within(details()).findByText(/Use "year N" or "year N day D"/)).toBeTruthy();
+  expect(await within(details()).findByText("Not understood")).toBeTruthy();
   fireEvent.change(within(details()).getByLabelText("To"), { target: { value: "year 4" } });
-  expect(within(details()).queryByText(/Use "year N"/)).toBeNull();
+  await waitFor(() => expect(within(details()).queryByText("Not understood")).toBeNull());
 });
 
 test("aliases_and_tags_are_added_as_chips", async () => {
@@ -382,6 +388,18 @@ test("undo_leaves_an_inherited_entry_alone", async () => {
   expect(invoke.mock.calls.some((c) => c[0] === "restore_revision")).toBe(false);
 });
 
+test("a_year_from_before_can_be_counted_whole_and_keeps_its_words", async () => {
+  ilse.dates_meta = '{"from":{"calendar":"plain","entered":"year 961"}}';
+  await edit();
+  const from = await within(details()).findByLabelText<HTMLInputElement>("From");
+  act(() => from.focus());
+  fireEvent.click(await within(details()).findByRole("button", { name: "Count the whole year" }));
+  await waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string)).toEqual({ from: { calendar: "plain", entered: "year 961", anew: true } }), { timeout: 2000 });
+  // Asked again after the save.
+  expect(await within(details()).findByText("Some time in year 961", { selector: "p" })).toBeTruthy();
+  expect(from.value).toBe("year 961");
+});
+
 const born = (value: unknown) => {
   personType.fields = [f("born", { kind: "date" })];
   ilse.attributes = JSON.stringify(value === undefined ? {} : { born: value });
@@ -398,7 +416,7 @@ test("a_date_field_has_a_start_and_an_end_and_emptying_both_removes_it", async (
   await vi.waitFor(() => expect(bornSaved()).toEqual({ born: { from: { entered: "year 961" } } }), { timeout: 2000 });
   fireEvent.change(to, { target: { value: "sometime" } });
   await waitFor(() => expect(to.getAttribute("aria-invalid")).toBe("true"), { timeout: 2000 });
-  expect(document.getElementById(to.getAttribute("aria-describedby")!)!.textContent).toMatch(/Use "year N"/);
+  expect(document.getElementById(to.getAttribute("aria-describedby")!)!.textContent).toBe("“sometime” isn't understood. Your words are kept.");
   expect(from.getAttribute("aria-invalid")).toBeNull();
   await vi.waitFor(() => expect(bornSaved().born.to).toEqual({ entered: "sometime" }), { timeout: 2000 });
   fireEvent.change(from, { target: { value: "" } });
@@ -418,7 +436,7 @@ test("what_the_core_says_about_a_date_field_is_tied_to_both_boxes", async () => 
   for (const name of ["Born From", "Born To"]) {
     const box = await dateBox(name);
     expect(box.getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe("Born: the start is after the end");
+    expect(box.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent)).toContain("Born: the start is after the end");
   }
 });
 

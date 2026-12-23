@@ -33,7 +33,7 @@ beforeEach(() => {
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }],
       list_categories: [category("being", "Being", null), category("noble", "Noble", "person"), category("person", "Person", "being")],
       list_entries: [{ id: "maud", name: "Maud", summary: "", aliases: [] }], get_entry: maud, get_type: { id: "noble", key: "noble", name: "Noble", parent_type_id: "person", schema_version: 1, fields: [field("epithet", "Epithet")], inherited: [], entry_count: 1, child_count: 0 },
-      list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "draft", label: "Draft" }], calendar_year_days: 365, list_pictures: {}, relationships: [], relationship_types: [],
+      list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "draft", label: "Draft" }], list_pictures: {}, relationships: [], relationship_types: [],
     }[cmd];
   });
 });

@@ -124,7 +124,7 @@ test("what isn't understood is said, kept, and its offers are buttons right behi
 test("left, it takes one line and says only what the words don't", async () => {
   render(<Two start="3 Frostfal 412" />);
   await wait(0);
-  expect(shown()).toBe("Not understood; kept as words");
+  expect(shown()).toBe("Not understood");
   expect(told()).toContain("Frostfal");
   expect(screen.queryByRole("group")).toBeNull();
   act(() => box().focus());

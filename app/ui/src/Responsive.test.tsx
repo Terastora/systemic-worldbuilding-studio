@@ -18,7 +18,7 @@ beforeEach(() => {
   window.matchMedia = ((query: string) => ({ get matches() { return width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1); }, addEventListener: (_: string, f: () => void) => watching.add(f), removeEventListener: (_: string, f: () => void) => watching.delete(f) })) as unknown as typeof window.matchMedia;
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string) =>
-    ({ list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "person", key: "person", name: "People", count: 1 }], list_entries: [ilse], get_entry: ilse, list_pictures: {}, calendar_year_days: 365 })[cmd],
+    ({ list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "person", key: "person", name: "People", count: 1 }], list_entries: [ilse], get_entry: ilse, list_pictures: {} })[cmd],
   );
 });
 afterEach(() => {

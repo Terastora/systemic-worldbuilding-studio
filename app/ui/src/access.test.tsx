@@ -68,7 +68,7 @@ beforeEach(() => {
       folders: { folders: withFolders ? [{ id: "crown", name: "Crown", parent_id: null, count: 1 }] : [], unfiled: 1 }, folder_entries: [salt],
       list_entries: [ilse, salt], list_archived: [{ ...salt, id: "old", name: "Oren" }],
       get_entry: entry && { ...entry, body_md: entry.body_md && entry.body_md + chapters }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
-      calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
+      look_at_date: { line: "No month is called that.", read: false, offers: ["3 Thaw 412"], anew: null, lasted: null }, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
         { file: "dd.png", name: "blurred.png", kind: "PNG", bytes: 2e6, last_used_in: "Saltmarch", used_until: "2026-12-09T10:00:00Z" },
         { file: "ee.bin", name: "draft.pdf", kind: "PDF", bytes: 5e6, last_used_in: null, used_until: null },
         { file: "ff.tmp", name: "ff.tmp", kind: "", bytes: 2e6, last_used_in: null, used_until: null },
@@ -380,7 +380,7 @@ test("a_box_with_a_problem_says_so", async () => {
   expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe("motto is required");
   expect(box.getAttribute("aria-required")).toBe("true");
   const from = screen.getByLabelText("From");
-  expect(document.getElementById(from.getAttribute("aria-describedby")!)!.textContent).toMatch(/year N/);
+  expect(document.getElementById(from.getAttribute("aria-describedby")!)!.textContent).toMatch(/Your words are kept/);
 });
 
 test("home_and_end_reach_the_ends_of_the_menu", async () => {

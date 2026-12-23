@@ -46,7 +46,7 @@ beforeEach(() => {
     if (cmd === "get_entry") await holdEntry;
     return {
       list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [type("conflict", "Conflict"), type("war", warName, "conflict")],
-      list_entries: [ford], get_entry: ford, list_pictures: { ...stored }, calendar_year_days: 365, picture_data: new ArrayBuffer(1), unused_files: { count: 0, bytes: 0, files: [] },
+      list_entries: [ford], get_entry: ford, list_pictures: { ...stored }, picture_data: new ArrayBuffer(1), unused_files: { count: 0, bytes: 0, files: [] },
     }[cmd];
   });
 });

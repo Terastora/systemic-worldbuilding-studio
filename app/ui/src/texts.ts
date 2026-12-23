@@ -349,7 +349,7 @@ export const T = {
   dates: {
     example: "year 412 day 30",
     kept: "Your words are kept.",
-    onlyWords: "Not understood; kept as words",
+    onlyWords: "Not understood",
     lasted: (from: string, to: string) => `It lasted from ${from} to ${to}`,
     instead: "What it could mean instead",
     offers: (n: number) => (n === 1 ? "One suggestion, with Tab." : `${n} suggestions, with Tab.`),

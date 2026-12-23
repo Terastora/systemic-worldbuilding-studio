@@ -66,7 +66,7 @@ beforeEach(() => {
             list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
             entry_history: [2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Relationships"] })),
             restore_revision: { entry: land, problems: [], relationships_changed: true },
-            calendar_year_days: 365, list_pictures: {}, relationship_types: kinds,
+            list_pictures: {}, relationship_types: kinds,
           } as Record<string, unknown>
         )[cmd];
     }
@@ -212,12 +212,30 @@ test("a_line_stays_where_it_is_while_it_is_edited", async () => {
   expect(within(section()).getByRole("heading", { name: "rules" })).toBeTruthy();
 });
 
+test("a_range_typed_as_one_date_can_fill_both_ends_and_a_date_from_before_is_read_anew", async () => {
+  instead = (cmd, args) => (cmd !== "look_at_date" ? undefined : args.text === "412-415"
+    ? { line: "Some time from 412 to 415", read: true, offers: [], anew: null, lasted: ["412", "415"] }
+    : { line: "Counts as day 1, as before", read: true, offers: [], anew: "Count the whole year", lasted: null });
+  await open();
+  await openLine("Osric");
+  type("To", "");
+  type("From", "412-415");
+  await wait(400);
+  await click("It lasted from 412 to 415");
+  await wait(700);
+  expect([box("From").value, box("To").value]).toEqual(["412", "415"]);
+  expect(calls("update_relationship").at(-1)!.patch).toMatchObject({ from: "412", to: "415" });
+  await click("Count the whole year");
+  await wait(700);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ anew: ["from"] });
+});
+
 test("problems_stand_beside_the_box_they_are_about", async () => {
-  store[1].problems = [{ key: "from", message: "Can't be read" }, { key: "metadata.seat", message: "Too long" }, { key: "limit", message: "Two at once" }];
+  store[1].problems = [{ key: "dates", message: "Before Osric was born" }, { key: "metadata.seat", message: "Too long" }, { key: "limit", message: "Two at once" }];
   await open();
   await openLine("Osric");
   const described = (name: string) => document.getElementById(box(name).getAttribute("aria-describedby")!)!.textContent;
-  expect(described("From")).toBe("Can't be read");
+  expect([described("From"), described("To")]).toEqual(["Before Osric was born", "Before Osric was born"]);
   expect(described("Seat")).toBe("Too long");
   expect(section().textContent).toContain("Two at once");
 });
