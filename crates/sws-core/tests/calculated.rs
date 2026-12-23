@@ -1073,6 +1073,24 @@ fn a_calculation_is_tried_before_it_is_saved() {
         "they need it"
     );
 
+    // The ready-made ones, as recipes.ts writes them.
+    for text in [
+        "years(entry._from, entry._to)",
+        "days(entry._from, entry._to)",
+        "years(entry._from, inYear(1100))",
+        "entry.heirs / 2.5",
+        "entry.heirs * entry.age",
+        "count(entry.fiefs)",
+        "count(entry.fiefs.filter(x, has(x.income)))",
+        "entry.home._name",
+        r#"entry.heirs < 10 ? "Yes" : "a \"No\" \\""#,
+        r#"entry.rank == "high" ? "Yes" : "No""#,
+        r#"!has(entry.rank) ? "Yes" : "No""#,
+    ] {
+        expression(&mut fields, "new", text);
+        assert_eq!(check(&fields, "f-new").mistakes, [], "{text}");
+    }
+
     // Mistakes have their place, and other fields may be unfinished meanwhile.
     fields.push(f("empty", "", "calculated", json!({})));
     expression(&mut fields, "new", "entry.age + entry.died");

@@ -505,3 +505,29 @@ test("a_calculated_field_shows_its_result_and_has_no_box", async () => {
   expect(await within(details()).findByText("47", undefined, { timeout: 2000 })).toBeTruthy();
   expect(lastPatch()).toEqual({ summary: "Exiled queen" });
 });
+
+test("a_result_explains_itself_and_leads_to_its_calculation", async () => {
+  personType.fields = [f("age", { kind: "calculated", calculation: { expression: "1.0" } })];
+  ilse = { ...ilse, attributes: "{}", calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "Only the year" }] };
+  const answer = invoke.getMockImplementation()!;
+  const explained = { type_id: "person", type_name: "Characters", field_id: "f-age", reads: [{ text: "Whole years from ", name: false }, { text: "From", name: true }], inputs: [{ label: "From", shown: "year 924" }, { label: "To", shown: "" }], note: "It is 45 or 46.", span: false };
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => (cmd === "explain_calculation" ? Promise.resolve(explained) : answer(cmd, args)));
+  await openIlse();
+  const how = await within(details()).findByRole("button", { name: "How Age is worked out" });
+  fireEvent.click(how);
+  const why = await screen.findByRole("dialog", { name: "How Age is worked out" });
+  expect(document.activeElement).toBe(why);
+  await within(why).findByText("It is 45 or 46.");
+  expect(document.getElementById(why.getAttribute("aria-describedby")!)!.textContent).toBe("Whole years from FromFromyear 924Tonot filled inIt is 45 or 46.");
+  fireEvent.keyDown(why, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(how);
+
+  // The right-click menu has it too, with what an entry's page offers.
+  fireEvent.contextMenu(how);
+  const items = screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
+  expect(items.slice(0, 3)).toEqual(["How it is worked out", "Copy the result", "Change this calculation"]);
+  expect(items.some((i) => i.startsWith("History"))).toBe(true);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Change this calculation" }));
+  expect(((await screen.findByLabelText("Label")) as HTMLInputElement).value).toBe("Age");
+});

@@ -819,9 +819,7 @@ export function EntryDetails({ ed, kept, onOpen, onShared, onEditType }: { ed: E
               <dt>
                 {/* A date has two boxes, each with a label of its own. A calculated field has none. */}
                 {f.kind === "calculated" ? (
-                  <>
-                    {f.label} <CalculatorIcon size={13} className="calc-mark" aria-hidden="true" />
-                  </>
+                  f.label
                 ) : (
                   <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
                     {f.label}

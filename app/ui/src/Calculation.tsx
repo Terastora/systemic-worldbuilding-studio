@@ -154,7 +154,7 @@ function NumberBox({ label, value, whole, onChange }: { label: string; value: st
     <input
       aria-label={label}
       inputMode={whole ? "numeric" : "decimal"}
-      style={{ width: `${Math.max(3, typed.length + 1)}ch` }}
+      size={Math.max(2, typed.length)}
       value={typed}
       onChange={(e) => {
         const text = e.target.value.trim().replace(",", ".");
@@ -166,7 +166,7 @@ function NumberBox({ label, value, whole, onChange }: { label: string; value: st
 }
 
 const TextBox = ({ label, value, onChange }: { label: string; value: string; onChange: (piece: string) => void }) => (
-  <input aria-label={label} style={{ width: `${Math.max(4, value.length + 1)}ch` }} value={value} onChange={(e) => onChange(quoted(e.target.value))} />
+  <input aria-label={label} size={Math.max(3, value.length)} value={value} onChange={(e) => onChange(quoted(e.target.value))} />
 );
 
 /** The chosen calculation as a sentence, each blank a list of what fits. */

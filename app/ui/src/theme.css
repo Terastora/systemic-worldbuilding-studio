@@ -3177,9 +3177,6 @@ button.primary.danger {
   flex: none;
   color: var(--muted);
 }
-.infobox dt .calc-mark {
-  vertical-align: -2px;
-}
 .calc-how {
   display: flex;
   flex-wrap: wrap;
@@ -3236,9 +3233,14 @@ button.primary.danger {
 }
 .form .calc-sentence select,
 .form .calc-sentence input {
+  /* As wide as what is in it; where that isn't known, `size` says it. */
   field-sizing: content;
+  box-sizing: content-box;
   width: auto;
-  max-width: 100%;
+  min-width: 1.5ch;
+  max-width: calc(100% - 0.2rem);
+  height: 1.45em;
+  min-height: 0;
   padding: 0 0.1rem;
   border: 0;
   border-bottom: 2px solid var(--accent);
