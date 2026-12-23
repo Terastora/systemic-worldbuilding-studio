@@ -22,8 +22,13 @@ const ilse = {
   body_md: "## Youth\n\nBorn in [Saltmarch](swu://entity/salt).\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] one",
   attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
+  attachments: [
+    { sha256: "aa", name: "harbour.png", caption: "The harbour", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380 },
+    { sha256: "bb", name: "arms.png", caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 340, height: 380 },
+    { sha256: "cc", name: "ledger.pdf", caption: "Tolls", picture: false, kind: "PDF", bytes: 3e6, width: 0, height: 0 },
+  ],
 };
-const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [] };
+const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], links: [], attachments: [] };
 const kinds = [{
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "", inverse_past: "", by_field: { field: "f-rank", words: {} } },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,
@@ -43,6 +48,7 @@ beforeEach(() => {
   withFolders = false;
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> = {}) => {
+    if (cmd === "attach") throw { kind: "Refused", message: "Programs can't be attached" };
     const entry = { ilse, salt }[args.id as string];
     return {
       list_universes: [{ path: vael.path, last_opened: "2026-12-22T10:00:00Z", info: vael, problem: null }, { path: "F:/Gone", last_opened: "2026-12-20T10:00:00Z", info: null, problem: "F:/Gone is not a universe" }],
@@ -51,7 +57,11 @@ beforeEach(() => {
       folders: { folders: withFolders ? [{ id: "crown", name: "Crown", parent_id: null, count: 1 }] : [], unfiled: 1 }, folder_entries: [salt],
       list_entries: [ilse, salt], list_archived: [{ ...salt, id: "old", name: "Oren" }],
       get_entry: entry && { ...entry }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
-      calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 0, bytes: 0 },
+      calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
+        { file: "dd.png", name: "blurred.png", kind: "PNG", bytes: 2e6, last_used_in: "Saltmarch", used_until: "2026-12-09T10:00:00Z" },
+        { file: "ee.bin", name: "draft.pdf", kind: "PDF", bytes: 5e6, last_used_in: null, used_until: null },
+        { file: "ff.tmp", name: "ff.tmp", kind: "", bytes: 2e6, last_used_in: null, used_until: null },
+      ] },
       list_backups: [{ path: "F:/a.swsarchive", created_at: "2026-12-22T10:00:00Z", automatic: true, bytes: 5 }],
       entry_files: { on: true, path: "F:\\Worlds\\Vael\\Entries", writing: false, waiting: false, ended_at: "2026-12-22T10:00:00Z", stopped: null, report: { path: "", last_change: 1, entries: 2, written: 0, removed: 0, left_alone: ["Oren.md"], skipped: [{ file: "Edda.md", why: "another program is using it" }] } },
       history_info: { changes: 4, bytes: 900, keep_days: 90 },
@@ -157,6 +167,15 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the places to move to": async () => (await openFolder(), fireEvent.contextMenu(button("Saltmarch")), await use(screen.getByRole("menuitem", { name: "Move to folder…" }))),
   "a selection among the folders": async () => (await openFolder(), fireEvent.click(button("Saltmarch"), { ctrlKey: true }), expect(screen.getByText("1 entry selected")).toBeTruthy()),
   "the folders in a drawer": async () => (atWidth(480), (withFolders = true), await universe(), await use(button("Sidebar"))),
+  "a file that was refused": async () => {
+    await openIlse();
+    await use(button("Edit"));
+    fireEvent.change(screen.getByLabelText("Pictures and files to add"), { target: { files: [new File(["x"], "setup.exe")] } });
+    await waitFor(() => expect(screen.getByText(/was not added/)).toBeTruthy());
+  },
+  "a picture shown large": async () => (await openIlse(), await use(button("View large: The harbour")), screen.getByRole("dialog", { name: "The harbour" })),
+  "a picture's menu over the large view": async () => (await openIlse(), await use(button("View large: The harbour")), fireEvent.contextMenu(screen.getByRole("dialog")), screen.getByRole("menu")),
+  "the question before deleting unused files": async () => (await universe(), fireEvent.click(screen.getByLabelText("Pick draft.pdf")), await use(button("Delete…")), screen.getByRole("dialog")),
   "a universe being renamed": async () => (await universe(), await use(button("Rename universe"))),
   "a universe card being renamed": async () => {
     render(<App />);

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, Universe, links};
+use crate::{Attachment, CoreError, Universe, links};
 
 /// An entity type with how many entries are visible in the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -63,6 +63,8 @@ pub struct Entry {
     pub own_version: bool,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
+    /// Pictures and files, in the author's order.
+    pub attachments: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -182,6 +184,7 @@ impl Universe {
                     own_version: r.get(11)?,
                     aliases: Vec::new(),
                     tags: Vec::new(),
+                    attachments: Vec::new(),
                 };
                 Ok((entry, r.get::<_, String>(12)?))
             })
@@ -225,6 +228,7 @@ impl Universe {
         entry.tags = list(
             "SELECT t.name FROM entity_tag et JOIN tag t ON t.id = et.tag_id WHERE et.entity_id = ?1 ORDER BY t.name COLLATE NOCASE",
         )?;
+        entry.attachments = self.attachments(id)?;
         Ok(Some(entry))
     }
 

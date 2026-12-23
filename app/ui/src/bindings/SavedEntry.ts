@@ -9,4 +9,8 @@ export type SavedEntry = { entry: Entry, problems: Array<FieldError>,
 /**
  * Whether an undo put relationships back. They aren't part of `entry`, which may be the same as before.
  */
-relationships_changed: boolean, };
+relationships_changed: boolean, 
+/**
+ * The names of files a restore had to leave out, because they were deleted since.
+ */
+files_gone: Array<string>, };

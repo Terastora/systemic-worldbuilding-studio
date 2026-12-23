@@ -525,3 +525,28 @@ A release build with its own identifier and profile, dark, on the scratch copy o
 | 9 | Rename… on the start page, type, Esc | Pass: the name stays |
 
 Not run: Linux by hand, where the tabs may snap back instead of sliding; a screen reader; reduced motion.
+
+## 2026-12-23: pictures and files on entries, closing with something unsaved, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark, driven with real mouse and key events. Files were dropped through the web view's own drag events, not from Explorer; pictures were pasted by an event, not from the clipboard.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Drop a picture on the page while reading, and on the sidebar | Pass: nothing happens |
+| 2 | While editing: drop on the text, on the title, on the Markdown | Pass: added below the article, nothing in the text |
+| 3 | Eight at once: 24 megapixels, 64 × 64, very wide, very tall, text, 36 MB zip, a program, 45 MB | Pass in 1.6 s: six are in, the last two are refused by name with the reason |
+| 4 | A phone photo taken sideways | Pass: upright in the gallery |
+| 5 | Move, undo, redo; Ctrl+→; remove and Undo; caption | Pass; the focus stays on the picture |
+| 6 | The large view: arrow keys, its menu, Save a copy, Esc | Pass: says where the copy went |
+| 7 | Use as page picture | Pass |
+| 8 | 40 pictures of 2400 × 1600 in one entry, scrolled through | Pass: stored in 1.8 s, longest frame 14 ms, 10 of 40 drawn at a time, 96 MB more memory |
+| 9 | Restore the version before them; undo; redo | Pass: 0, 40, 0 pictures |
+| 10 | Delete three of the 39 unused files for good, then undo the restore | Pass: 37 come back, the three are named as gone |
+| 11 | X on the window with a changed type; X again; wait 6 s; Keep editing; the same while minimised | Pass: asks, stays, and comes back up |
+| 12 | The same with "Discard changes" | Pass: closed after half a second |
+| 13 | Drop eight files of 38 MB, X at once, go on typing | Pass: "Going on once the files are stored…", closed after 8 s; on reopening all eight and the words are there |
+| 14 | Paste a picture into the article; into the title | Pass: added; ignored |
+| 15 | At 480 pixels | Pass: nothing runs out of the window |
+| 16 | Change the screen's scaling with the page open | Pictures keep the resolution they were drawn with until the page is opened again (KI-040) |
+
+Not run: dragging from Explorer and pasting from the clipboard by hand; Linux by hand; a screen reader; high contrast; leaving the question open for more than ten minutes.

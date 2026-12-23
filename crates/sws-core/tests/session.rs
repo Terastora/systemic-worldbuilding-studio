@@ -31,6 +31,24 @@ fn path(info: &sws_core::UniverseInfo) -> PathBuf {
 }
 
 #[test]
+fn work_begun_in_one_universe_does_not_end_in_another() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = s.create(tmp.path(), "Ash", None, &sink).unwrap();
+    // It has the same ids, so an entry of the one is found in the other.
+    let copy = s.duplicate(&path(&a)).unwrap();
+    let before = s.current();
+    assert!(s.still_open(before.clone()).is_ok());
+    s.open(&path(&copy), &sink).unwrap();
+    let refused = s.still_open(before.clone());
+    assert!(matches!(refused, Err(CoreError::Refused(_))));
+    s.close(&sink);
+    assert!(s.still_open(before.clone()).is_err());
+    s.open(&path(&a), &sink).unwrap();
+    assert!(s.still_open(before).is_ok());
+}
+
+#[test]
 fn switching_opens_the_next_then_closes_and_releases_the_previous() {
     let (tmp, mut s) = setup();
     let sink = Recorder::default();

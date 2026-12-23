@@ -29,6 +29,18 @@ impl Session {
         self.current.as_ref().map(Universe::info)
     }
 
+    /// For work that began without the lock: refuses if the universe open then (`before`, its `current`) isn't
+    /// the open one now. A duplicate has the same ids, so the folder decides.
+    pub fn still_open(&self, before: Option<UniverseInfo>) -> Result<(), CoreError> {
+        match self.current().map(|u| u.path) == before.map(|u| u.path) {
+            true => Ok(()),
+            false => Err(CoreError::Refused(
+                "The universe this file was for is no longer open, so the file was not added"
+                    .into(),
+            )),
+        }
+    }
+
     /// Runs a change on the open universe.
     pub fn with_current_mut<T>(
         &mut self,

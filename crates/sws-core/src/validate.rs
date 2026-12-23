@@ -22,6 +22,7 @@ pub struct Validation {
     /// limits, relationships that run in a circle or join types their kind doesn't allow.
     pub entry_problems: Vec<EntryProblem>,
     pub entries_checked: u32,
+    /// Pictures and attached files.
     pub pictures_checked: u32,
 }
 
@@ -170,6 +171,13 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
         Err(e) => found
             .damage
             .push(format!("the folders can't be checked: {e}")),
+    }
+
+    match crate::attachments::not_allowed(&tx) {
+        Ok(why) => found.damage.extend(why),
+        Err(e) => found
+            .damage
+            .push(format!("the stored files can't be checked: {e}")),
     }
 
     match universe.relationship_problems(&mut found.damage) {

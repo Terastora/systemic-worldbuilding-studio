@@ -152,6 +152,7 @@ export default function EntryHistory({
 
   const text = useMemo(() => (past ? compareTexts(past.body_md, now.body_md) : []), [past, now.body_md]);
   const values = past ? compareValues(past, now, ed) : [];
+  const gone = past?.attachments.filter((a) => a.gone && !now.attachments.some((x) => x.sha256 === a.sha256)) ?? [];
   const changed = text.some((p) => p.change !== "same");
   // Unchanged text further than one block from a change is folded.
   const near = (i: number) => [i - 1, i, i + 1].some((k) => text[k] && text[k].change !== "same");
@@ -253,6 +254,7 @@ export default function EntryHistory({
               </tbody>
             </table>
           )}
+          {gone.length > 0 && <p className="muted">{T.history.filesGone(gone.map((a) => a.name).join(", "))}</p>}
           {changed && (
             <>
               <div className="past-heading">
@@ -312,7 +314,13 @@ function compareValues(then: PastEntry, now: Entry, ed: Editor): [string, string
     [T.history.otherNames, list(now.aliases), list(then.aliases)],
     [T.common.tags, list(now.tags), list(then.tags)],
   ];
-  return all.filter(([, a, b]) => a !== b);
+  const changed = all.filter(([, a, b]) => a !== b);
+  // Compared by what they are: two files can have the same name. What is gone for good stays out.
+  const kept = then.attachments.filter((a) => !a.gone || now.attachments.some((x) => x.sha256 === a.sha256));
+  const [here, there] = [now.attachments, kept].map((files) => files.map((a) => [a.sha256, a.name, a.caption]));
+  const words = (files: string[][]) => files.map(([, name, caption]) => (caption ? `${name} (${caption})` : name)).join(", ");
+  if (JSON.stringify(here) !== JSON.stringify(there)) changed.push([T.files.change, words(here), words(there)]);
+  return changed;
 }
 
 /** On the universe's overview: how large the history is and how long it is kept. */
