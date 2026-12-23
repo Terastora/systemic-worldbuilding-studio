@@ -732,7 +732,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           ] as Command[])
         : []),
       ...(isTies(active) ? (tiesActions.current?.chart() ?? []).map(({ label, icon, run }): Command => ({ label, icon, run })) : []),
-      ...saved.list.map((v): Command => ({ label: T.savedViews.use(named(v.name)), icon: <Network {...icon} />, run: () => saved.use(v) })),
+      ...saved.list.filter((v) => !v.broken).map((v): Command => ({ label: T.savedViews.use(named(v.name)), icon: <Network {...icon} />, run: () => saved.use(v) })),
       ...(active === OVERVIEW ? [{ label: T.rename.universe, icon: <Pencil {...icon} />, run: () => setRenaming(true) }] : []),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
       ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
@@ -1116,7 +1116,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                 return (
                   <li key={v.id}>
                     <button type="button" data-picture={SAVED_VIEW + v.id} data-name={v.name} data-bare aria-current={inUse || undefined} className={`tree-item${inUse ? " selected" : ""}`} onClick={() => saved.use(v)}>
-                      <span className="grow">{named(v.name)}</span>
+                      <span className="grow">{named(v.name)}</span> {v.broken && <TriangleAlert size={13} role="img" aria-label={T.savedViews.broken} />}
                     </button>
                   </li>
                 );

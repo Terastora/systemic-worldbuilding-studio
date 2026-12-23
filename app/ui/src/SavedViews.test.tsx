@@ -17,7 +17,7 @@ const kind = (id: string, name: string) => ({
   id, key: id, name, forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null }, directed: true, acyclic: false,
   source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: null, max_targets: null, fields: [], used: 0,
 });
-const view = (id: string, name: string, more: Partial<GraphPreset> = {}): GraphPreset => ({ id, name, depth: 3, kinds: ["blood"], archived: true, unsure: false, ...more });
+const view = (id: string, name: string, more: Partial<GraphPreset> = {}): GraphPreset => ({ id, name, depth: 3, kinds: ["blood"], archived: true, unsure: false, broken: false, ...more });
 type Args = { id?: string; preset?: GraphPreset; query?: { centre: string } };
 let views: GraphPreset[];
 beforeEach(() => {
@@ -26,7 +26,8 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, { id, preset }: Args = {}) => {
     if (cmd === "save_graph_preset") {
-      if (preset!.name === "Taken") throw { kind: "Refused", message: "There is already a saved view called \"Taken\"" };
+      if (preset!.name === "Taken" || views.some((v) => v.name === preset!.name && v.id !== preset!.id)) throw { kind: "Refused", message: "There is already a saved view called that" };
+      if (preset!.id && !views.some((v) => v.id === preset!.id)) throw { kind: "NotFound", message: "This saved view was not found" };
       const saved = { ...preset!, id: preset!.id || "new" };
       views = [...views.filter((v) => v.id !== saved.id), saved];
       return saved;
@@ -92,7 +93,7 @@ test("what_is_shown_is_saved_under_a_name_and_a_refusal_keeps_the_dialog", async
   fireEvent.change(name, { target: { value: "Kin" } });
   await click(dialog.getByRole("button", { name: "Save" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(sent().at(-1)).toEqual(["save_graph_preset", { id: "", name: "Kin", depth: 2, kinds: ["blood"], archived: false, unsure: true }]);
+  expect(sent().at(-1)).toEqual(["save_graph_preset", { id: "", name: "Kin", depth: 2, kinds: ["blood"], archived: false, unsure: true, broken: false }]);
   expect(button("Saved views: Kin")).toBeTruthy();
 });
 
@@ -131,8 +132,86 @@ test("right_click_on_a_view_lists_all_that_can_be_done_with_it", async () => {
   expect(sent().at(-1)).toEqual(["delete_graph_preset", "v1"]);
   expect(sidebar().queryByRole("button", { name: /^Kin/ })).toBeNull();
   await click(button("Undo"));
-  expect(sent().at(-1)![1]).toEqual(view("v1", "Kin"));
+  expect(sent().at(-1)![1]).toEqual(view("", "Kin"));
   expect(sidebar().getByRole("button", { name: /^Kin/ })).toBeTruthy();
+});
+
+const inSidebar = (name: string) => sidebar().queryByRole("button", { name });
+const menuOf = (name: string) => fireEvent.contextMenu(inSidebar(name)!);
+
+test("undoing_a_replacement_keeps_a_name_given_since", async () => {
+  await openTies();
+  menuOf("Bloodlines");
+  await choose("Replace with what is shown now");
+  expect(views.find((v) => v.id === "v1")).toMatchObject({ depth: 2, kinds: null });
+  views = views.map((v) => (v.id === "v1" ? { ...v, name: "Kin" } : v)); // in another window
+  await click(button("Undo"));
+  expect(views.find((v) => v.id === "v1")).toEqual(view("v1", "Kin"));
+});
+
+test("a_deleted_view_whose_name_was_taken_comes_back_under_a_free_one", async () => {
+  await openTies();
+  await click(inSidebar("Bloodlines")!);
+  menuOf("Bloodlines");
+  await choose("Delete “Bloodlines”");
+  views = [...views, view("v3", "bloodlines"), view("v4", "Bloodlines 2")];
+  await click(button("Undo"));
+  expect(views.at(-1)).toEqual(view("new", "Bloodlines 3"));
+  expect(screen.getByText("Brought back as “Bloodlines 3”")).toBeTruthy();
+  expect(button("Saved views: Bloodlines 3")).toBeTruthy();
+});
+
+test("bringing_a_view_back_is_offered_again_if_it_fails", async () => {
+  await openTies();
+  menuOf("Bloodlines");
+  await choose("Delete “Bloodlines”");
+  invoke.mockImplementationOnce(async () => { throw { kind: "Io", message: "the disk is full" }; });
+  await click(button("Undo"));
+  expect(screen.getByText(/the disk is full/)).toBeTruthy();
+  await click(button("Undo"));
+  expect(inSidebar("Bloodlines")).toBeTruthy();
+});
+
+test("the_list_is_read_again_when_a_menu_opens_and_after_a_failure", async () => {
+  await openTies();
+  views = [...views, view("v3", "From another window")];
+  await click(button("Saved views"));
+  expect(items()[2]).toBe("From another window3 steps");
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  menuOf("Bloodlines");
+  await settle();
+  views = views.filter((v) => v.id !== "v1");
+  await choose("Replace with what is shown now");
+  expect(views.map((v) => v.id)).toEqual(["v2", "v3"]);
+  expect(screen.getByText(/This saved view was not found/)).toBeTruthy();
+  expect(inSidebar("Bloodlines")).toBeNull();
+});
+
+test("renaming_keeps_what_another_window_made_of_the_view", async () => {
+  await openTies();
+  menuOf("Bloodlines");
+  await choose("Rename “Bloodlines”…");
+  views = views.map((v) => (v.id === "v1" ? { ...v, depth: 4 } : v));
+  const box = screen.getByRole<HTMLInputElement>("textbox", { name: "Name" });
+  fireEvent.change(box, { target: { value: "Kin" } });
+  fireEvent.submit(box.form!);
+  await settle();
+  expect(views.find((v) => v.id === "v1")).toEqual(view("v1", "Kin", { depth: 4 }));
+});
+
+test("a_view_that_cannot_be_read_can_only_be_deleted", async () => {
+  views = [view("v1", "Worn", { broken: true, kinds: [] })];
+  await openTies();
+  const before = query();
+  await click(screen.getByRole("button", { name: "Worn can't be read" }));
+  expect(screen.getByText(/^“Worn” can't be read/)).toBeTruthy();
+  expect(query()).toEqual(before);
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Worn can't be read" }));
+  expect(items()).toEqual(["Delete “Worn”"]);
+  await choose("Delete “Worn”");
+  expect(views).toEqual([]);
+  expect(screen.getByText("Deleted the saved view “Worn”")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });
 
 test("without_a_chart_a_view_offers_only_what_works", async () => {

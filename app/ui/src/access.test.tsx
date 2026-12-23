@@ -75,7 +75,7 @@ beforeEach(() => {
       past_entry: { ...ilse, name: "Ilse", body_md: "Old." }, find_entries: [], preview_type_change: [{ description: "Rename motto", entries_affected: 1 }],
       search: { hits: [{ id: "salt", name: "Saltmarch", type_name: "People", canon_label: "Canon", alias: null, excerpt: "" }], more: false },
       delete_entry: { deleted: !refused, referrers: [{ id: "salt", name: "Saltmarch", via: "home" }] },
-      neighbourhood: ties, graph_presets: [{ id: "v1", name: "Bloodlines", depth: 3, kinds: ["gone"], archived: false, unsure: true }], relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
+      neighbourhood: ties, graph_presets: [{ id: "v1", name: "Bloodlines", depth: 3, kinds: ["gone"], archived: false, unsure: true, broken: false }, { id: "v2", name: "Worn", depth: 1, kinds: [], archived: false, unsure: false, broken: true }], relationships: reigns, relationship_types: kinds, preview_relationship_type: [],
       update_entry: { entry: ilse, problems: [{ key: "motto", message: "motto is required" }] },
     }[cmd];
   });

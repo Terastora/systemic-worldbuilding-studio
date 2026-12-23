@@ -1,5 +1,5 @@
 import { Check, Pencil, Save, Trash2 } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { deleteGraphPreset, errorMessage, type GraphPreset, graphPresets, type RelationshipType, saveGraphPreset } from "./api";
 import { keepFocus, useDialogFocus } from "./dialog";
 import type { MenuItem } from "./pictures";
@@ -30,33 +30,69 @@ export function useSavedViews({ kinds, view, onView, shown, onShow, onSay, onErr
   const [dialog, setDialog] = useState<GraphPreset | null>(null);
   const load = () => graphPresets().then((all) => setList(all ?? []));
   const kept = (saved: GraphPreset) => load().then(() => saved);
+  /** What was refused may be because the list is old. */
+  const failed = (err: unknown) => (onError(err), void load().catch(() => {}));
+  /** Changes this much of a view as it is now, which another window may have changed; also says how it was. */
+  const change = async (p: GraphPreset, part: Partial<GraphPreset>) => {
+    const before = (await graphPresets()).find((v) => v.id === p.id) ?? p;
+    return { before, saved: await kept(await saveGraphPreset({ ...before, ...part })) };
+  };
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => void ((e.target as Element).closest?.(`[data-picture^="${SAVED_VIEW}"]`) && load().catch(() => {}));
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
 
   const follows = (p: GraphPreset, id: string) => p.kinds === null || p.kinds.includes(id);
   const off = view.off.filter((id) => kinds.some((k) => k.id === id));
-  const now = { depth: view.steps, kinds: off.length ? kinds.map((k) => k.id).filter((id) => !off.includes(id)) : null, archived: view.archived, unsure: view.unsure };
+  const now = { depth: view.steps, kinds: off.length ? kinds.map((k) => k.id).filter((id) => !off.includes(id)) : null, archived: view.archived, unsure: view.unsure, broken: false };
   const isShown = (p: GraphPreset) => p.depth === now.depth && p.archived === now.archived && p.unsure === now.unsure && kinds.every((k) => follows(p, k.id) === !off.includes(k.id));
   const used = list.find((p) => p.id === using);
 
   const use = (p: GraphPreset) => {
+    if (p.broken) return onSay(T.savedViews.whyBroken(named(p.name)));
     onView((v) => ({ ...v, steps: p.depth, off: kinds.map((k) => k.id).filter((id) => !follows(p, id)), archived: p.archived, unsure: p.unsure }));
     setUsing(p.id);
     onShow();
   };
-  const putBack = (p: GraphPreset, text: string) => () => void saveGraphPreset(p).then(kept).then(() => onSay(T.folders.undone(text))).catch(onError);
-  const offerUndo = (p: GraphPreset, text: string) => onSay(text, putBack(p, text));
   const replace: (p: GraphPreset) => MenuItem["run"] = (p) => () =>
-    void saveGraphPreset({ ...p, ...now }).then(kept).then(() => (setUsing(p.id), offerUndo(p, T.savedViews.replaced(named(p.name))))).catch(onError);
+    void change(p, now)
+      .then(({ before }) => {
+        const text = T.savedViews.replaced(named(before.name));
+        const { depth, kinds, archived, unsure } = before;
+        setUsing(p.id);
+        onSay(text, () => void change(p, { depth, kinds, archived, unsure }).then(() => onSay(T.folders.undone(text))).catch(failed));
+      })
+      .catch(failed);
+  /** Made anew, under another name if its own was taken meanwhile. */
+  const bringBack = async (p: GraphPreset) => {
+    const taken = new Set((await graphPresets()).map((v) => v.name.toLowerCase()));
+    let name = p.name;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${[...p.name].slice(0, 90).join("")} ${n}`;
+    const saved = await kept(await saveGraphPreset({ ...p, id: "", name }));
+    setUsing((id) => (id === p.id ? saved.id : id));
+    return name;
+  };
+  const offerBack = (p: GraphPreset) => {
+    const text = T.savedViews.deleted(named(p.name));
+    const undo = () =>
+      void bringBack(p)
+        .then((name) => onSay(name === p.name ? T.folders.undone(text) : T.savedViews.broughtBack(named(name))))
+        .catch((err) => (failed(err), offerBack(p)));
+    onSay(text, p.broken ? undefined : undo);
+  };
   const rename = (p: GraphPreset): MenuItem => ({ label: T.savedViews.rename(named(p.name)), icon: <Pencil {...icon} />, run: () => setDialog(p) });
   const remove = (p: GraphPreset): MenuItem => ({
     label: T.savedViews.delete(named(p.name)),
     icon: <Trash2 {...icon} />,
-    run: () => void deleteGraphPreset(p.id).then(load).then(() => offerUndo(p, T.savedViews.deleted(named(p.name)))).catch(onError),
+    run: () => void deleteGraphPreset(p.id).then(load).then(() => offerBack(p)).catch(failed),
   });
   const saveThis: MenuItem = { label: T.savedViews.saveThis, icon: <Save {...icon} />, run: () => setDialog({ id: "", name: "", ...now }) };
 
   /** What can be done with one view, or with the chart's button for all of them. */
   const menu = (id: string): MenuItem[][] => {
     const one = list.find((p) => p.id === id);
+    if (one?.broken) return [[remove(one)]];
     if (one)
       return [
         [
@@ -71,7 +107,7 @@ export function useSavedViews({ kinds, view, onView, shown, onShow, onSay, onErr
     return [
       list.map((p) => ({
         label: named(p.name),
-        keys: T.savedViews.about(p.depth, p.kinds?.filter((k) => !kinds.some((x) => x.id === k)).length ?? 0),
+        keys: p.broken ? T.savedViews.broken : T.savedViews.about(p.depth, p.kinds?.filter((k) => !kinds.some((x) => x.id === k)).length ?? 0),
         icon: p === used ? <Check size={15} role="img" aria-label={T.savedViews.inUse} /> : <span className="no-icon" />,
         run: () => use(p),
       })),
@@ -97,7 +133,16 @@ export function useSavedViews({ kinds, view, onView, shown, onShow, onSay, onErr
         view={dialog}
         keeps={dialog.id ? "" : T.savedViews.keeps(dialog.depth, dialog.kinds && kinds.filter((k) => follows(dialog, k.id)).map((k) => named(k.name)), dialog.unsure, dialog.archived)}
         onClose={() => setDialog(null)}
-        onSave={(p) => saveGraphPreset(p).then(kept).then((saved) => (!p.id && setUsing(saved.id), setDialog(null)))}
+        onSave={async (p) => {
+          try {
+            if (p.id) await change(p, { name: p.name });
+            else setUsing((await kept(await saveGraphPreset(p))).id);
+            setDialog(null);
+          } catch (err) {
+            void load().catch(() => {});
+            throw err;
+          }
+        }}
       />
     ),
   };

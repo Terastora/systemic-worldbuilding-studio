@@ -2,7 +2,7 @@
 -- gone; it then matches nothing.
 CREATE TABLE saved_query (
   id    TEXT PRIMARY KEY,
-  kind  TEXT NOT NULL CHECK (kind = 'graph'),
+  kind  TEXT NOT NULL, -- 'graph' so far; checked by the app, as a CHECK can't be widened without a new table
   name  TEXT NOT NULL CHECK (trim(name) <> ''),
   body  TEXT NOT NULL CHECK (json_valid(body))
 );

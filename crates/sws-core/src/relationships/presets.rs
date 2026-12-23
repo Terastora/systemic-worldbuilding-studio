@@ -1,9 +1,13 @@
 //! Saved views of the chart of ties (#22). A view is what to follow, not a place, so it can be used from any
 //! entry. Design: docs/superpowers/specs/2026-12-23-relationship-graph-design.md.
 
+use std::collections::HashSet;
+
 use rusqlite::Connection;
 
 use super::*;
+
+const MAX_NAME: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -17,6 +21,9 @@ pub struct GraphPreset {
     pub kinds: Option<Vec<String>>,
     pub archived: bool,
     pub unsure: bool,
+    /// It can't be read, so it can only be deleted; the rest of the fields say nothing.
+    #[serde(default)]
+    pub broken: bool,
 }
 
 /// What is stored of it as JSON.
@@ -31,85 +38,121 @@ struct Body {
     unsure: bool,
 }
 
-/// Every saved view by name, and the names of those that can't be read.
-fn read(conn: &Connection) -> Result<(Vec<GraphPreset>, Vec<String>), CoreError> {
-    let (mut views, mut unreadable) = (vec![], vec![]);
-    let mut stmt =
-        conn.prepare("SELECT id, name, body FROM saved_query WHERE kind = 'graph' ORDER BY id")?;
+fn gone() -> CoreError {
+    CoreError::NotFound("This saved view".into())
+}
+
+fn read(conn: &Connection) -> Result<Vec<GraphPreset>, CoreError> {
+    let mut views = vec![];
+    let mut stmt = conn.prepare("SELECT id, name, body, kind FROM saved_query ORDER BY id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
-        let (id, name, body): (_, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        match serde_json::from_str::<Body>(&body) {
-            Ok(b) if (1..=4).contains(&b.depth) => views.push(GraphPreset {
-                id,
-                name,
-                depth: b.depth,
-                kinds: b.kinds,
-                archived: b.archived,
-                unsure: b.unsure,
-            }),
-            _ => unreadable.push(name),
-        }
+        let (body, kind): (String, String) = (row.get(2)?, row.get(3)?);
+        let body = serde_json::from_str::<Body>(&body)
+            .ok()
+            .filter(|b| kind == "graph" && (1..=4).contains(&b.depth));
+        let broken = body.is_none();
+        // Follows nothing if it can't be read, never everything.
+        let body = body.unwrap_or(Body {
+            depth: 1,
+            kinds: Some(vec![]),
+            archived: false,
+            unsure: false,
+        });
+        views.push(GraphPreset {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            depth: body.depth,
+            kinds: body.kinds,
+            archived: body.archived,
+            unsure: body.unsure,
+            broken,
+        });
     }
     views.sort_by_cached_key(|v| v.name.to_lowercase());
-    Ok((views, unreadable))
+    Ok(views)
+}
+
+/// Why a view can't have this name, whatever the others are called.
+fn unfit(name: &str) -> Option<String> {
+    if name.trim().is_empty() {
+        return Some("A saved view needs a name".into());
+    }
+    if name.chars().count() > MAX_NAME {
+        return Some(format!(
+            "A saved view's name can have {MAX_NAME} characters at most"
+        ));
+    }
+    name.chars()
+        .any(char::is_control)
+        .then(|| "A saved view's name can't have line breaks or other control characters".into())
 }
 
 /// What no universe made by the app holds, in words; for imports and `validate`.
 pub(crate) fn not_allowed(conn: &Connection) -> Result<Vec<String>, CoreError> {
-    let names = read(conn)?.1.into_iter();
-    Ok(names
-        .map(|name| format!("the saved view \"{name}\" can't be read"))
-        .collect())
+    let (mut found, mut names) = (vec![], HashSet::new());
+    for view in read(conn)? {
+        let name = &view.name;
+        if view.broken {
+            found.push(format!("the saved view \"{name}\" can't be read"));
+        }
+        found.extend(unfit(name));
+        if !names.insert(name.trim().to_lowercase()) {
+            found.push(format!("two saved views are called \"{name}\""));
+        }
+    }
+    Ok(found)
 }
 
 impl Universe {
-    /// The saved views by name. One that can't be read is left out here; `validate` names it.
+    /// The saved views by name, with those that can't be read.
     pub fn graph_presets(&self) -> Result<Vec<GraphPreset>, CoreError> {
-        Ok(read(&self.conn)?.0)
+        read(&self.conn)
     }
 
-    /// Adds a view (an empty id) or writes over the one with this id, which also brings back a deleted one.
+    /// Adds a view (an empty id) or writes over the one with this id, which has to be there still.
     pub fn save_graph_preset(&self, preset: &GraphPreset) -> Result<GraphPreset, CoreError> {
         let mut p = preset.clone();
-        p.name = p.name.trim().into();
-        if p.name.is_empty() {
-            return Err(refused("A saved view needs a name"));
+        (p.name, p.broken) = (p.name.trim().into(), false);
+        if let Some(why) = unfit(&p.name) {
+            return Err(refused(why));
         }
         if !(1..=4).contains(&p.depth) {
             return Err(refused("The ties of an entry are shown for 1 to 4 steps"));
         }
         let tx = self.writing()?;
         let name = p.name.to_lowercase();
-        let same = |v: &GraphPreset| v.id != p.id && v.name.to_lowercase() == name;
+        let same = |v: &GraphPreset| v.id != p.id && v.name.trim().to_lowercase() == name;
         if let Some(other) = self.graph_presets()?.into_iter().find(same) {
             return Err(refused(format!(
                 "There is already a saved view called \"{}\"",
                 other.name
             )));
         }
-        if p.id.is_empty() {
+        let sql = if p.id.is_empty() {
             p.id = uuid::Uuid::now_v7().to_string();
-        }
+            "INSERT INTO saved_query(id, kind, name, body) VALUES (?1, 'graph', ?2, ?3)"
+        } else {
+            "UPDATE saved_query SET name = ?2, body = ?3 WHERE id = ?1 AND kind = 'graph'"
+        };
         let body = Body {
             depth: p.depth,
             kinds: p.kinds.clone(),
             archived: p.archived,
             unsure: p.unsure,
         };
-        tx.execute(
-            "INSERT INTO saved_query(id, kind, name, body) VALUES (?1, 'graph', ?2, ?3)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, body = excluded.body",
-            [&p.id, &p.name, &json!(body).to_string()],
-        )?;
+        if tx.execute(sql, [&p.id, &p.name, &json!(body).to_string()])? == 0 {
+            return Err(gone());
+        }
         tx.commit()?;
         Ok(p)
     }
 
+    /// Also deletes one that can't be read, whatever its kind.
     pub fn delete_graph_preset(&self, id: &str) -> Result<(), CoreError> {
-        let sql = "DELETE FROM saved_query WHERE id = ?1 AND kind = 'graph'";
+        let sql = "DELETE FROM saved_query WHERE id = ?1";
         match self.conn.execute(sql, [id])? {
-            0 => Err(CoreError::NotFound("this saved view is gone".into())),
+            0 => Err(gone()),
             _ => Ok(()),
         }
     }

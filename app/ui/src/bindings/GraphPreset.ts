@@ -12,4 +12,8 @@ depth: number,
 /**
  * The kinds to follow; `None` is all of them. One that is no longer there stays, and matches nothing.
  */
-kinds: Array<string> | null, archived: boolean, unsure: boolean, };
+kinds: Array<string> | null, archived: boolean, unsure: boolean, 
+/**
+ * It can't be read, so it can only be deleted; the rest of the fields say nothing.
+ */
+broken: boolean, };

@@ -26,6 +26,7 @@ fn view(name: &str, kinds: Option<&[&str]>) -> GraphPreset {
         kinds: kinds.map(|k| k.iter().map(|k| k.to_string()).collect()),
         archived: true,
         unsure: false,
+        broken: false,
     }
 }
 fn kind(u: &Universe, name: &str) -> String {
@@ -59,8 +60,17 @@ fn a_view_is_saved_renamed_replaced_deleted_and_brought_back() {
         u.delete_graph_preset(&held.id),
         Err(CoreError::NotFound(_))
     ));
-    // What Undo does.
-    u.save_graph_preset(&held).unwrap();
+    // Writing to one that is gone must not bring it back; Undo makes it anew.
+    assert!(matches!(
+        u.save_graph_preset(&held),
+        Err(CoreError::NotFound(_))
+    ));
+    assert_eq!(u.graph_presets().unwrap(), [other.clone()]);
+    let anew = GraphPreset {
+        id: String::new(),
+        ..held
+    };
+    let held = u.save_graph_preset(&anew).unwrap();
     assert_eq!(u.graph_presets().unwrap(), [held, other]);
     let ops: Vec<String> = db(&u)
         .prepare("SELECT op FROM revision WHERE record_kind = 'saved_query' ORDER BY seq")
@@ -76,7 +86,15 @@ fn a_view_is_saved_renamed_replaced_deleted_and_brought_back() {
 fn a_view_without_a_name_with_a_name_in_use_or_an_odd_depth_is_refused() {
     let (_tmp, u) = universe();
     u.save_graph_preset(&view("Ärger", None)).unwrap();
-    for (name, depth) in [("  ", 2), ("ärger", 2), ("New", 0), ("New", 5)] {
+    let long = "é".repeat(101);
+    for (name, depth) in [
+        ("  ", 2),
+        ("ärger", 2),
+        (&long, 2),
+        ("Two\nlines", 2),
+        ("New", 0),
+        ("New", 5),
+    ] {
         let refused = u.save_graph_preset(&GraphPreset {
             depth,
             ..view(name, None)
@@ -87,6 +105,53 @@ fn a_view_without_a_name_with_a_name_in_use_or_an_odd_depth_is_refused() {
         );
     }
     assert_eq!(u.graph_presets().unwrap().len(), 1);
+    u.save_graph_preset(&view(&"é".repeat(100), None)).unwrap();
+}
+
+/// What the app refuses to save, it must not take from a file or call whole.
+#[test]
+fn a_name_the_app_would_refuse_is_named_and_not_imported() {
+    let long = "x".repeat(101);
+    for (name, why) in [
+        ("GOOD", "two saved views are called \"GOOD\""),
+        ("\u{a0}", "needs a name"),
+        (&long, "100 characters at most"),
+        ("a\tb", "line breaks or other control characters"),
+    ] {
+        let (tmp, u) = universe();
+        u.save_graph_preset(&view("Good", None)).unwrap();
+        let other = u.save_graph_preset(&view("Other", None)).unwrap();
+        db(&u)
+            .execute(
+                "UPDATE saved_query SET name = ?1 WHERE id = ?2",
+                [name, &other.id],
+            )
+            .unwrap();
+        let damage = validate(&dir(&u)).unwrap().damage;
+        assert_eq!(damage.len(), 1, "{damage:?}");
+        assert!(damage[0].contains(why), "{damage:?}");
+        let made = export(&dir(&u), None, false).unwrap();
+        let error = import(Path::new(&made.path), &tmp.path().join("new")).unwrap_err();
+        assert!(error.to_string().contains(why), "{error}");
+        // The author gets out of it by renaming.
+        u.save_graph_preset(&other).unwrap();
+        assert_eq!(validate(&dir(&u)).unwrap().damage, Vec::<String>::new());
+    }
+}
+
+/// Later versions keep other kinds of views in the same table; this one can only delete them.
+#[test]
+fn a_view_of_an_unknown_kind_is_listed_as_broken() {
+    let (_tmp, u) = universe();
+    let other = u.save_graph_preset(&view("Other", None)).unwrap();
+    db(&u)
+        .execute("UPDATE saved_query SET kind = 'list'", [])
+        .unwrap();
+    assert!(u.graph_presets().unwrap()[0].broken);
+    assert!(u.save_graph_preset(&other).is_err());
+    assert_eq!(validate(&dir(&u)).unwrap().damage.len(), 1);
+    u.delete_graph_preset(&other.id).unwrap();
+    assert_eq!(u.graph_presets().unwrap(), []);
 }
 
 #[test]
@@ -158,11 +223,10 @@ fn a_view_that_cannot_be_read_is_named_and_the_others_stay() {
                 [body],
             )
             .unwrap();
-        assert_eq!(
-            u.graph_presets().unwrap(),
-            std::slice::from_ref(&good),
-            "{body}"
-        );
+        let listed = u.graph_presets().unwrap();
+        assert_eq!(listed[1], good, "{body}");
+        assert_eq!((&*listed[0].name, listed[0].broken), ("Bad", true));
+        assert_eq!(listed[0].kinds, Some(vec![]), "never all of them");
         let damage = validate(&dir(&u)).unwrap().damage;
         assert_eq!(damage, ["the saved view \"Bad\" can't be read"], "{body}");
         let made = export(&dir(&u), None, false).unwrap();
@@ -175,5 +239,11 @@ fn a_view_that_cannot_be_read_is_named_and_the_others_stay() {
             [whole],
         )
         .unwrap();
-    assert_eq!(u.graph_presets().unwrap().len(), 2);
+    assert!(!u.graph_presets().unwrap()[0].broken);
+    db(&u)
+        .execute("UPDATE saved_query SET body = '[]' WHERE name = 'Bad'", [])
+        .unwrap();
+    let bad = u.graph_presets().unwrap().remove(0);
+    u.delete_graph_preset(&bad.id).unwrap();
+    assert_eq!(validate(&dir(&u)).unwrap().damage, Vec::<String>::new());
 }
