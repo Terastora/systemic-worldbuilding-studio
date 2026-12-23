@@ -13,4 +13,4 @@ Rules are data documents (scope, condition, constraint or effects). Expressions 
 JSON-Logic (verbose, untyped), Rhai/Lua as primary (Turing-complete; harder to analyse), custom DSL (maintenance).
 
 ## Consequences
-`cel-rust` is pre-1.0 (0.16), so it is pinned and wrapped. Shared content packages can carry rules without executing arbitrary code.
+`cel-rust` is pre-1.0, so it is pinned and wrapped: the crate `cel`, 0.16.1 or later, because 0.16.0 can be crashed by a short expression (GHSA-w5mq-phvp-8pqm). It is used without its default features, which bring the unmaintained `chrono`. Only `crates/sws-core/src/expression.rs` names it, which also decides what may be written and sets the limits. Its security notices don't reach CI (KI-044). Shared content packages can carry rules without executing arbitrary code.
