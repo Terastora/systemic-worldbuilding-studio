@@ -8,6 +8,20 @@ import { T } from "./texts";
 export type Ink = Record<"fg" | "strong" | "muted" | "accent" | "panel" | "mark", string> & { font: string };
 export const INKS = ["fg", "strong", "muted", "accent", "panel", "mark"] as const;
 
+/** Reads them; with Windows' high contrast, which leaves a canvas alone, the system's own. */
+export function readInk(): Ink {
+  const css = getComputedStyle(document.documentElement);
+  const font = css.getPropertyValue("--display") || "sans-serif";
+  if (!window.matchMedia?.(HIGH_CONTRAST).matches) return { ...(Object.fromEntries(INKS.map((c) => [c, css.getPropertyValue(`--${c}`)])) as Omit<Ink, "font">), font };
+  const probe = document.body.appendChild(document.createElement("span"));
+  probe.style.setProperty("forced-color-adjust", "none");
+  const system = (name: string) => ((probe.style.color = name), getComputedStyle(probe).color || name);
+  const [text, ground, mark] = ["CanvasText", "Canvas", "Highlight"].map(system);
+  probe.remove();
+  return { fg: text, strong: text, muted: text, mark: text, accent: mark, panel: ground, font };
+}
+export const HIGH_CONTRAST = "(forced-colors: active)";
+
 /** A kind's line, never told by colour alone. After the last they start again. */
 export const LINES: { dash: number[]; width: number; double?: boolean }[] = [
   { dash: [], width: 2 },

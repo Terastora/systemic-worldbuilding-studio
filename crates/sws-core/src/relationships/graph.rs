@@ -9,6 +9,8 @@ const EDGES: usize = 2000;
 /// How many new entries the centre brings in, and any other entry.
 const OF_CENTRE: usize = 200;
 const OF_OTHERS: usize = 40;
+/// The status of what is new.
+const DRAFT: &str = "draft";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -58,7 +60,9 @@ pub struct GraphEdge {
     pub from: String,
     pub to: String,
     pub canon_status: String,
-    /// Somebody's claim, or of a status that isn't fact, unless that is only as unfinished as an entry it ties.
+    /// Whether that status counts as fact.
+    pub fact: bool,
+    /// Somebody's claim, or of a status that isn't fact, except a draft that ties a draft.
     pub unsure: bool,
     /// The claimant's name.
     pub claimed_by: Option<String>,
@@ -70,8 +74,12 @@ pub struct Graph {
     /// The centre first, then step by step.
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
-    /// Something within `depth` was left out because there is too much.
+    /// Entries within `depth` were left out because there are too many.
     pub cut: bool,
+    /// Ties among those shown were left out because there are too many.
+    pub cut_ties: bool,
+    /// The centre's ties to archived entries, left out because `archived` is off.
+    pub hidden: u32,
 }
 
 /// An entry's ties at one end. Whether the other entry is in the timeline is asked for all of a step at once.
@@ -110,7 +118,7 @@ impl Universe {
             ties: 0,
         }];
         let mut index = HashMap::from([(query.centre.clone(), 0)]);
-        let (mut ties, mut cut, mut ring) = (vec![], false, 0..1);
+        let (mut ties, mut cut, mut hidden, mut ring) = (vec![], false, 0, 0..1);
         // The outermost entries are asked too, for the ties among them and the count of those that lead on.
         for step in 0..=query.depth {
             // shortcut: all ties of an entry are read before cutting, add a LIMIT if ten thousand turn out slow.
@@ -128,9 +136,15 @@ impl Universe {
                 let other = |r: &Row| if r.source == id { &r.target } else { &r.source }.clone();
                 rows.retain(|r| {
                     let other = other(r);
-                    let life = look.lives.get(&other);
-                    life.is_some_and(|l| query.archived || !l.archived || other == query.centre)
-                        && (query.unsure || !look.unsure(r, &facts))
+                    let Some(life) = look.lives.get(&other) else {
+                        return false;
+                    };
+                    if !query.unsure && look.unsure(r, &facts) {
+                        return false;
+                    }
+                    let shown = query.archived || !life.archived || other == query.centre;
+                    hidden += u32::from(step == 0 && !shown);
+                    shown
                 });
                 rows.sort_by_cached_key(|r| {
                     let kind = look.rules[&r.kind].kind.name.to_lowercase();
@@ -170,7 +184,7 @@ impl Universe {
         // First those that found an entry: without them it would hang in the air.
         let via: HashSet<&String> = found.iter().filter_map(|f| f.via.as_ref()).collect();
         ties.sort_by_key(|r| !via.contains(&r.lineage));
-        cut |= ties.len() > EDGES;
+        let cut_ties = ties.len() > EDGES;
         ties.truncate(EDGES);
         for row in &ties {
             for end in BTreeSet::from([&row.source, &row.target]) {
@@ -200,6 +214,7 @@ impl Universe {
                 from: line.from,
                 to: line.to,
                 claimed_by: line.claimed_by.map(|c| c.name),
+                fact: facts.contains(&row.canon_status),
                 unsure,
                 id: row.lineage,
                 kind: row.kind,
@@ -230,20 +245,21 @@ impl Universe {
             }
         };
         let nodes = found.into_iter().map(node).collect();
-        Ok(Graph { nodes, edges, cut })
+        Ok(Graph {
+            nodes,
+            edges,
+            cut,
+            cut_ties,
+            hidden,
+        })
     }
 }
 
 impl Look<'_> {
     /// New entries are drafts and so are their ties: a mark on each of those would say nothing.
     fn unsure(&self, row: &Row, facts: &HashSet<String>) -> bool {
-        let as_its_entry = |id: &String| {
-            let life = self.lives.get(id);
-            life.is_some_and(|l| l.canon_status == row.canon_status)
-        };
-        row.perspective.is_some()
-            || !facts.contains(&row.canon_status)
-                && !as_its_entry(&row.source)
-                && !as_its_entry(&row.target)
+        let draft = |id: &String| self.lives.get(id).is_some_and(|l| l.canon_status == DRAFT);
+        let excused = row.canon_status == DRAFT && (draft(&row.source) || draft(&row.target));
+        row.perspective.is_some() || !facts.contains(&row.canon_status) && !excused
     }
 }

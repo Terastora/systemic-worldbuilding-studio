@@ -1,7 +1,7 @@
 import { Archive, BookOpen, CircleHelp, Crosshair, EyeOff, Filter, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CanonStatus, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType } from "./api";
-import { drawGraph, type Ink, INKS, LINES, SHAPES } from "./drawGraph";
+import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType } from "./api";
+import { drawGraph, HIGH_CONTRAST, type Ink, LINES, readInk, SHAPES } from "./drawGraph";
 import { chain, finders, fit, hit, layout, routes, toScreen, type View } from "./graphLayout";
 import type { MenuItem } from "./pictures";
 import { named, when } from "./shown";
@@ -21,6 +21,8 @@ type Props = {
   timelineName: string;
   centre: { id: string; name: string };
   kinds: RelationshipType[];
+  /** Null while they are read. */
+  types: Category[] | null;
   statuses: CanonStatus[];
   view: TiesView;
   onView: (change: (v: TiesView) => TiesView) => void;
@@ -32,15 +34,17 @@ type Props = {
   onEditTie: (tie: string, on: { id: string; name: string }) => void;
 };
 type Chosen = { node: string } | { edge: string } | null;
+/** Within it, Windows takes a second press for a double click unless the author chose otherwise. */
+const DOUBLE_CLICK = 500;
 const icon = { size: 15, "aria-hidden": true } as const;
 /** Set aside for the names of the outermost entries. */
 const MARGIN = { left: 70, right: 70, top: 34, bottom: 44 };
 
 /** Who and what is tied to an entry, and how (#22): a chart, or the same as a list. */
-export default function Ties({ timeline, timelineName, centre, kinds, statuses, view, onView, save, actions, onOpen, onCentre, onEditTie }: Props) {
-  const [answer, setAnswer] = useState<{ at: string; graph: Graph } | null>(null);
+export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, save, actions, onOpen, onCentre, onEditTie }: Props) {
+  const [answer, setAnswer] = useState<{ at: string; steps: number; graph: Graph } | null>(null);
   const [problem, setProblem] = useState<{ at: string; text: string; gone: boolean } | null>(null);
-  const [choice, setChoice] = useState<{ at: string; what: Chosen }>({ at: "", what: null });
+  const [choice, setChoice] = useState<{ at: string; what: Chosen; held?: boolean }>({ at: "", what: null });
   const here = `${timeline}|${centre.id}`;
   // Any write may change what is drawn: a relationship, a name, a kind, the archive.
   const written = useSyncExternalStore(changes.subscribe, changes.done);
@@ -56,7 +60,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
       .then(() => neighbourhood(timeline, { centre: centre.id, depth: view.steps, kinds: follow, archived: view.archived, unsure: view.unsure }))
       .then((graph) => {
         if (!live || !graph) return;
-        setAnswer({ at: here, graph });
+        setAnswer({ at: here, steps: view.steps, graph });
         setProblem(null);
       })
       .catch((err) => live && setProblem({ at: here, text: errorMessage(err), gone: (err as { kind?: string } | null)?.kind === "NotFound" }));
@@ -73,7 +77,13 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
     if (at !== here || !graph || !what) return null;
     return ("node" in what ? graph.nodes.some((n) => n.id === what.node) : graph.edges.some((e) => e.id === what.edge)) ? what : null;
   }, [choice, here, graph]);
-  const choose = (what: Chosen) => setChoice({ at: here, what });
+  /** `held`: by a press that may be the first of two, so nothing moves and the card takes no presses for a moment. */
+  const choose = (what: Chosen, held = false) => setChoice({ at: here, what, held });
+  useEffect(() => {
+    if (!choice.held) return;
+    const timer = setTimeout(() => setChoice((c) => ({ ...c, held: false })), DOUBLE_CLICK);
+    return () => clearTimeout(timer);
+  }, [choice]);
 
   const nodes = useMemo(() => new Map(graph?.nodes.map((n) => [n.id, n])), [graph]);
   const nameOf = (id: string) => named(nodes.get(id)?.name ?? "");
@@ -85,7 +95,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
   };
   const doubts = (e: GraphEdge) =>
     [
-      e.unsure && e.canon_status !== "canon" && (statuses.find((s) => s.key === e.canon_status)?.label ?? e.canon_status),
+      !e.fact && (statuses.find((s) => s.key === e.canon_status)?.label ?? e.canon_status),
       e.claimed_by !== null && T.ties.claimed(named(e.claimed_by)),
     ].filter(Boolean) as string[];
   const title = named(graph?.nodes[0].name ?? centre.name);
@@ -131,9 +141,11 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
     },
   }));
 
-  // Types in the order they come, so that each has a mark of its own as far as marks go.
-  const types = useMemo(() => [...new Map(graph?.nodes.map((n) => [n.type_id, n.type_name]))].sort((a, b) => a[1].localeCompare(b[1]) || (a[0] < b[0] ? -1 : 1)), [graph]);
-  const shapeOf = (type: string) => Math.max(0, types.findIndex(([id]) => id === type)) % SHAPES.length;
+  // By all the types there are, the oldest first: a mark stays the same on every chart, and when a type is added.
+  const known = useRef<string[]>([]);
+  if (types) known.current = types.map((t) => t.type_id).sort();
+  const shapeOf = (type: string) => Math.max(0, known.current.indexOf(type)) % SHAPES.length;
+  const shown = useMemo(() => [...new Map(graph?.nodes.map((n) => [n.type_id, n.type_name]))].sort((a, b) => a[1].localeCompare(b[1]) || (a[0] < b[0] ? -1 : 1)), [graph]);
   const lineOf = (kind: string) => Math.max(0, kinds.findIndex((k) => k.id === kind)) % LINES.length;
   const counts = useMemo(() => {
     const all = new Map<string, number>();
@@ -145,8 +157,9 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
   const edge = chosen && "edge" in chosen ? graph!.edges.find((e) => e.id === chosen.edge)! : null;
   const way = useMemo(() => (graph && node ? chain(graph, node.id) : []), [graph, node]);
   /** From the centre to the chosen entry, one sentence for each step. */
-  const sentences = way.slice(1).map((s, i) => ({ from: way[i].node, text: reads(s.edge!, way[i].node.id), doubts: doubts(s.edge!) }));
+  const sentences = way.slice(1).map((s, i) => ({ from: way[i].node, tie: s.edge!, text: reads(s.edge!, way[i].node.id), doubts: doubts(s.edge!) }));
   const wholeTie = (e: GraphEdge) => `${nameOf(e.source)} ${reads(e, e.source)}`;
+  const words = { reads, doubts, kindName, wholeTie };
   const drawn = node ? graph!.edges.filter((e) => e.source === node.id || e.target === node.id).length : 0;
   const said = edge
     ? [wholeTie(edge), ...doubts(edge)].join(", ")
@@ -157,7 +170,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
   const others = (graph?.nodes.length ?? 1) - 1;
   const toggle = (id: string) => change({ off: off.includes(id) ? off.filter((k) => k !== id) : [...off, id] });
   const key = (
-    <KeyPanel list={view.list}>
+    <KeyPanel list={view.list} onFold={() => chart.current?.redraw()}>
       <ul>
         {kinds.map((k) => (
           <li key={k.id}>
@@ -175,7 +188,9 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
           <label>
             <input type="checkbox" checked={view.unsure} onChange={() => change({ unsure: !view.unsure })} />
             <Sample dash={[6, 5]} width={2} />
-            <span className="grow">{T.ties.unsure}</span>
+            <span className="grow">
+              {T.ties.unsure} <small>{T.ties.unsureWhy}</small>
+            </span>
           </label>
         </li>
         <li>
@@ -186,11 +201,11 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
           </label>
         </li>
       </ul>
-      {!view.list && types.length > 1 && (
+      {!view.list && shown.length > 1 && (
         <>
           <h3>{T.ties.marks}</h3>
           <ul className="ties-marks">
-            {types.map(([id, name]) => (
+            {shown.map(([id, name]) => (
               <li key={id}>
                 <Mark shape={shapeOf(id)} /> {name}
               </li>
@@ -201,7 +216,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
     </KeyPanel>
   );
   const card = chosen && !view.list && (
-    <aside className="ties-card" aria-label={T.ties.chosen}>
+    <aside className={`ties-card${choice.held ? " held" : ""}`} aria-label={T.ties.chosen}>
       <button type="button" className="ghost icon" aria-label={T.ties.unchoose} title={T.ties.unchoose} onClick={() => (choose(null), chart.current?.focus())}>
         <X {...icon} />
       </button>
@@ -217,7 +232,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
               <ol className="ties-way">
                 {sentences.map((s) => (
                   <li key={s.from.id}>
-                    {named(s.from.name)} <small>{s.text}</small>
+                    {named(s.from.name)} <small><TieButton tie={s.tie} words={words}>{s.text}</TieButton></small>
                     {s.doubts.map((d) => <small key={d} className="tag">{d}</small>)}
                   </li>
                 ))}
@@ -244,6 +259,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
             {[...new Set([edge.source, edge.target])].map((id) => (
               <button key={id} type="button" onClick={() => onOpen(nodes.get(id)!)}>{T.workspace.openNamed(nameOf(id))}</button>
             ))}
+            <TieButton tie={edge} words={words} className="">{T.ties.actions}</TieButton>
           </div>
         </>
       )}
@@ -256,9 +272,13 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
         <div className="title-block">
           <h1 className="title">{T.ties.of(title)}</h1>
           <p className="subtitle" aria-live="polite">
-            {graph && !failed && (graph.cut ? T.ties.cut(others) : T.ties.reach(graph.nodes[0].type_name, others, view.steps, timelineName))}
-            {graph && !failed && others === 0 && ` ${off.length || !view.unsure || !view.archived && graph.nodes[0].more ? T.ties.nothingTicked : T.ties.nothing}`}
+            {graph && !failed && (graph.cut ? T.ties.cut(others, view.steps) : T.ties.reach(graph.nodes[0].type_name, others, view.steps, timelineName))}
+            {graph && !failed && graph.cut_ties && ` ${T.ties.cutTies}`}
+            {graph && !failed && others === 0 && !graph.edges.length && ` ${graph.hidden ? T.ties.hidden(graph.hidden) : off.length || !view.unsure ? T.ties.nothingTicked : T.ties.nothing}`}
           </p>
+          {graph && !failed && others === 0 && graph.hidden > 0 && (
+            <button type="button" onClick={() => (chart.current?.focus(), change({ archived: true }))}>{T.ties.showArchived}</button>
+          )}
         </div>
         <span className="ties-bar">
           <span className="switch" role="group" aria-label={T.ties.stepsName}>
@@ -281,19 +301,21 @@ export default function Ties({ timeline, timelineName, centre, kinds, statuses, 
         (view.list ? (
           <div className="ties-body">
             {key}
-            {graph && <TiesList graph={graph} centre={title} chosen={node?.id} words={{ reads, doubts, kindName }} onOpen={onOpen} onCentre={onCentre} />}
+            {graph && <TiesList graph={graph} centre={title} chosen={node?.id} words={words} onOpen={onOpen} onCentre={onCentre} />}
           </div>
         ) : (
           <Chart
             graph={graph}
             place={here}
+            fitted={`${here}|${answer?.steps}`}
+            held={!!choice.held}
             name={title}
             chosen={chosen}
             onChoose={choose}
             onCentre={onCentre}
             actions={chart}
             looks={{ lineOf, shapeOf, directed: (id) => kinds.find((k) => k.id === id)?.directed ?? true }}
-            words={{ kindName, wholeTie }}
+            words={words}
           >
             {key}
             {card}
@@ -319,20 +341,41 @@ function Mark({ shape, hollow }: { shape: number; hollow?: boolean }) {
 }
 
 /** Open where there is room for it beside the chart. */
-function KeyPanel({ list, children }: { list: boolean; children: ReactNode }) {
+function KeyPanel({ list, onFold, children }: { list: boolean; onFold: () => void; children: ReactNode }) {
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (window.matchMedia?.("(max-width: 899px)").matches && box.current) box.current.open = false;
+    if (window.matchMedia?.("(max-width: 899px), (max-height: 599px)").matches && box.current) box.current.open = false;
   }, [list]);
   return (
-    <details ref={box} className="ties-key" open>
+    <details ref={box} className="ties-key" open onToggle={onFold}>
       <summary><h2>{T.ties.key}</h2></summary>
       {children}
     </details>
   );
 }
 
-type Words = { reads: (e: GraphEdge, from: string) => string; doubts: (e: GraphEdge) => string[]; kindName: (id: string) => string };
+type Words = { reads: (e: GraphEdge, from: string) => string; doubts: (e: GraphEdge) => string[]; kindName: (id: string) => string; wholeTie: (e: GraphEdge) => string };
+/** What the menu needs to know of a tie, as attributes. */
+const tieData = (e: GraphEdge, words: Words): Record<string, string> => ({ picture: TIE + e.id, name: words.wholeTie(e), bare: "true", kind: e.kind, kindName: words.kindName(e.kind) });
+const attributes = (of: Record<string, string>) => Object.fromEntries(Object.entries(of).map(([k, v]) => [`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, v]));
+/** A tie in words: a press opens its right-click menu, as the menu key does. */
+function TieButton({ tie, words, className = "ties-tie", children }: { tie: GraphEdge; words: Words; className?: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-haspopup="menu"
+      {...attributes(tieData(tie, words))}
+      onClick={(e) => {
+        const at = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.focus(); // WebKit doesn't by itself
+        e.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left, clientY: at.bottom }));
+      }}
+    >
+      {children}
+    </button>
+  );
+}
 /** The same ties as text, for reading, the keyboard and screen readers: every tie stands at the later of its two entries. */
 function TiesList({ graph, centre, chosen, words, onOpen, onCentre }: { graph: Graph; centre: string; chosen?: string; words: Words } & Pick<Props, "onOpen" | "onCentre">) {
   const finder = finders(graph);
@@ -346,7 +389,7 @@ function TiesList({ graph, centre, chosen, words, onOpen, onCentre }: { graph: G
   }
   const line = (n: GraphNode, e: GraphEdge) => (
     <span key={e.id}>
-      {words.reads(e, n.id)} {words.doubts(e).map((d) => <small key={d} className="tag">{d}</small>)}
+      <TieButton tie={e} words={words}>{words.reads(e, n.id)}</TieButton> {words.doubts(e).map((d) => <small key={d} className="tag">{d}</small>)}
     </span>
   );
   const steps = [...new Set(graph.nodes.map((n) => n.step))];
@@ -378,6 +421,7 @@ function TiesList({ graph, centre, chosen, words, onOpen, onCentre }: { graph: G
                   </span>
                   <small>
                     {n.step ? n.type_name : T.ties.centre(n.type_name)}
+                    {when(n.from, n.to) && ` · ${when(n.from, n.to)}`}
                     {n.archived && ` · ${T.relationships.archived}`}
                   </small>
                   <button type="button" className="ghost icon" aria-label={T.workspace.openNamed(name)} title={T.workspace.openNamed(name)} onClick={() => onOpen(n)}>
@@ -393,19 +437,23 @@ function TiesList({ graph, centre, chosen, words, onOpen, onCentre }: { graph: G
   );
 }
 
-type ChartActions = { fit: () => void; zoom: (by: number) => void; focus: () => void };
+type ChartActions = { fit: () => void; redraw: () => void; zoom: (by: number) => void; focus: () => void };
 type Looks = { lineOf: (kind: string) => number; shapeOf: (type: string) => number; directed: (kind: string) => boolean };
 /** The canvas. What is chosen has a button of its own over it, which holds the focus and says what the keyboard is on. */
-function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks, words, children }: {
+function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, actions, looks, words, children }: {
   graph: Graph | null;
   place: string;
+  /** When it changes, all of the chart is shown again. */
+  fitted: string;
+  /** Nothing moves yet: this press may be the first of two. */
+  held: boolean;
   name: string;
   chosen: Chosen;
-  onChoose: (what: Chosen) => void;
+  onChoose: (what: Chosen, held?: boolean) => void;
   onCentre: Props["onCentre"];
   actions: Ref<ChartActions>;
   looks: Looks;
-  words: { kindName: (id: string) => string; wholeTie: (e: GraphEdge) => string };
+  words: Words;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -415,13 +463,13 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
   const [theme] = useTheme();
   const [ink, setInk] = useState<Ink | null>(null);
   useEffect(() => {
-    const read = () => {
-      const css = getComputedStyle(document.documentElement);
-      setInk({ ...(Object.fromEntries(INKS.map((c) => [c, css.getPropertyValue(`--${c}`)])) as Omit<Ink, "font">), font: css.getPropertyValue("--display") || "sans-serif" });
-    };
+    const read = () => setInk(readInk());
     read();
     // The names are measured, so they wait for their letters.
     void document.fonts?.ready.then(read);
+    const contrast = window.matchMedia?.(HIGH_CONTRAST);
+    contrast?.addEventListener("change", read);
+    return () => contrast?.removeEventListener("change", read);
   }, [theme]);
 
   useLayoutEffect(() => {
@@ -442,10 +490,10 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
     return { graph, layout: places, routes: routes(graph, places) };
   }, [graph, stretch]);
 
-  /** Where the author moved the chart to; null shows all of it. */
-  const moved = useRef<View | null>(null);
-  const shownAt = useRef(place);
-  if (shownAt.current !== place) [shownAt.current, moved.current] = [place, null];
+  /** Where the chart was moved to, by the author or aside for what is chosen (`aside`); null shows all of it. */
+  const moved = useRef<(View & { aside?: boolean }) | null>(null);
+  const shownAt = useRef("");
+  if (shownAt.current !== place + fitted) [shownAt.current, moved.current] = [place + fitted, null];
   const hover = useRef<string | null>(null);
   const rect = (selector: string) => {
     const [outer, inner] = [box.current!.getBoundingClientRect(), box.current!.querySelector(selector)?.getBoundingClientRect()];
@@ -492,10 +540,8 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
     waiting.current = requestAnimationFrame(() => drawRef.current());
   };
   useEffect(() => () => cancelAnimationFrame(waiting.current), []);
-  useLayoutEffect(() => drawRef.current());
-
-  // What was chosen is moved out from under the key and the card, and into the window.
-  useEffect(() => {
+  /** Moves what is chosen out from under the key and the card, and into the window. */
+  const makeRoom = () => {
     if (!plan || !nodeId || !size.w) return;
     const view = seen();
     const p = toScreen(view, plan.layout.places.get(nodeId)!);
@@ -511,9 +557,20 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
     x = Math.max(40, Math.min(size.w - 40, x));
     y = Math.max(30, Math.min(size.h - 50, y));
     if (x === p.x && y === p.y) return;
-    moved.current = { ...view, x: view.x + x - p.x, y: view.y + y - p.y };
-    redraw();
-  }, [nodeId, plan]);
+    moved.current = { k: view.k, x: view.x + x - p.x, y: view.y + y - p.y, aside: !moved.current || moved.current.aside };
+  };
+  const roomFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (held) return;
+    // The same one on a chart read again or of another size: where the author moved it to, it stays.
+    if (roomFor.current === nodeId) {
+      if (moved.current && !moved.current.aside) return;
+      moved.current = null;
+    }
+    roomFor.current = nodeId;
+    makeRoom();
+  }, [nodeId, held, plan, size]);
+  useLayoutEffect(() => drawRef.current());
 
   const zoom = (by: number, x = size.w / 2, y = size.h / 2) => {
     if (!plan) return;
@@ -524,9 +581,10 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
   };
   const whole = () => {
     moved.current = null;
+    makeRoom();
     redraw();
   };
-  useImperativeHandle(actions, () => ({ fit: whole, zoom, focus: () => at.current?.focus() }));
+  useImperativeHandle(actions, () => ({ fit: whole, zoom, redraw, focus: () => at.current?.focus() }));
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   useEffect(() => {
@@ -547,13 +605,16 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
     return hit(plan.layout, plan.routes, seen(), e.clientX - from.left, e.clientY - from.top);
   };
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
+  /** What the first of two presses hit: by the second, something else may be there. */
+  const pressed = useRef<Chosen>(null);
   const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current;
     if (d && plan) {
       const [dx, dy] = [e.clientX - d.x, e.clientY - d.y];
       if (!d.moved && Math.hypot(dx, dy) < 5) return;
       d.moved = true;
-      moved.current = { ...d.view, x: d.view.x + dx, y: d.view.y + dy };
+      pressed.current = null;
+      moved.current = { k: d.view.k, x: d.view.x + dx, y: d.view.y + dy };
       e.currentTarget.style.cursor = "grabbing";
       return redraw();
     }
@@ -569,7 +630,7 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
     drag.current = null;
     e.currentTarget.style.cursor = "";
     if (d && !d.moved && e.type === "pointerup") {
-      onChoose(pointed(e));
+      onChoose(pointed(e), true);
       at.current?.focus({ preventScroll: true });
     }
   };
@@ -580,13 +641,12 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
     if (!graph || !what) return {};
     if ("edge" in what) {
       const e = graph.edges.find((x) => x.id === what.edge)!;
-      return { picture: TIE + e.id, name: words.wholeTie(e), bare: "true", kind: e.kind, kindName: words.kindName(e.kind) };
+      return tieData(e, words);
     }
     const n = graph.nodes.find((x) => x.id === what.node)!;
     const via = finder.get(n.id)?.edge;
     return { picture: `entry:${n.id}`, name: n.name, title: `${named(n.name)}, ${n.type_name}`, ties: "true", ...(n.archived && { archived: "true" }), ...(via && { kind: via.kind, kindName: words.kindName(via.kind) }) };
   };
-  const attributes = (of: Record<string, string>) => Object.fromEntries(Object.entries(of).map(([k, v]) => [`data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, v]));
 
   const onKey = (e: React.KeyboardEvent) => {
     if (!graph || !focused || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -627,10 +687,17 @@ function Chart({ graph, place, name, chosen, onChoose, onCentre, actions, looks,
           hover.current = null;
           redraw();
         }}
-        onDoubleClick={(e) => {
-          const over = pointed(e);
-          const n = over && "node" in over && over.node !== graph!.nodes[0].id && graph!.nodes.find((x) => x.id === over.node);
-          if (n) onCentre(n);
+        // Only mouse events count presses.
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          const first = pressed.current;
+          if (e.detail !== 2) return void (pressed.current = pointed(e));
+          const n = first && "node" in first && first.node !== graph?.nodes[0].id && graph?.nodes.find((x) => x.id === first.node);
+          if (!n) return;
+          e.preventDefault(); // the focus stays on the chart
+          drag.current = pressed.current = null;
+          at.current?.focus({ preventScroll: true });
+          onCentre(n);
         }}
         // The menu asks what it was opened on, and here that is a point of a picture.
         onContextMenu={(e) => {

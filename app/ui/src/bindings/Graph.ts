@@ -8,6 +8,14 @@ export type Graph = {
  */
 nodes: Array<GraphNode>, edges: Array<GraphEdge>, 
 /**
- * Something within `depth` was left out because there is too much.
+ * Entries within `depth` were left out because there are too many.
  */
-cut: boolean, };
+cut: boolean, 
+/**
+ * Ties among those shown were left out because there are too many.
+ */
+cut_ties: boolean, 
+/**
+ * The centre's ties to archived entries, left out because `archived` is off.
+ */
+hidden: number, };

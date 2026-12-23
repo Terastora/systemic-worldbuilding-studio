@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import css from "./theme.css?raw";
+import { readInk } from "./drawGraph";
 
 // The theme's own colours (#14). Text over maps and pictures needs real pixels, and is measured in the running app.
 type Rgb = number[];
@@ -54,3 +55,18 @@ for (const [theme, color] of Object.entries(themes))
     });
     expect(low).toEqual([]);
   });
+
+test("the chart of ties follows Windows' high contrast", () => {
+  const forced = css.slice(css.indexOf("@media (forced-colors: active)"));
+  const bordered = forced.slice(0, forced.indexOf("border: 1px solid;"));
+  for (const panel of [".ties-key", ".ties-card", ".ties-list", ".ties-zoom"]) expect(bordered).toContain(panel);
+  window.matchMedia = ((query: string) => ({ matches: query === "(forced-colors: active)" })) as unknown as typeof window.matchMedia;
+  try {
+    const ink = readInk();
+    expect(ink.panel).not.toBe(ink.fg);
+    expect(ink.accent).not.toBe(ink.fg);
+    expect([ink.fg, ink.panel, ink.accent].every(Boolean)).toBe(true);
+  } finally {
+    Reflect.deleteProperty(window, "matchMedia");
+  }
+});

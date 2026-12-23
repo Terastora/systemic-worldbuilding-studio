@@ -15,16 +15,16 @@ const names: Record<string, string> = { crown: "The Crown", aldric: "Aldric", ma
 const page = (id: string) => ({ id, type_id: "house", type_name: "House", name: names[id], summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [] });
 const kind = (id: string, name: string, directed = true) => ({ id, key: id, name, forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null }, directed, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: null, max_targets: null, fields: [], used: 1 });
 const node = (id: string, step: number, via: string | null, more: Partial<GraphNode> = {}): GraphNode => ({ id, name: names[id], type_id: "house", type_name: "House", step, via, archived: false, canon_status: "canon", from: "", to: "", more: 0, ...more });
-const edge = (id: string, of: string, source: string, target: string, phrase: string, inverse_phrase: string, more: Partial<GraphEdge> = {}): GraphEdge => ({ id, kind: of, source, target, phrase, inverse_phrase, from: "", to: "", canon_status: "canon", unsure: false, claimed_by: null, ...more });
+const edge = (id: string, of: string, source: string, target: string, phrase: string, inverse_phrase: string, more: Partial<GraphEdge> = {}): GraphEdge => ({ id, kind: of, source, target, phrase, inverse_phrase, from: "", to: "", canon_status: "canon", fact: true, unsure: false, claimed_by: null, ...more });
 const crown = (): Graph => ({
   nodes: [node("crown", 0, null), node("aldric", 1, "t1"), node("vail", 1, "t2"), node("maud", 2, "t3", { more: 4 })],
   edges: [
     edge("t1", "reign", "aldric", "crown", "rules", "ruled by", { from: "year 1", to: "year 9" }),
-    edge("t2", "oath", "vail", "crown", "sworn to", "holds the oath of", { unsure: true, canon_status: "disputed", claimed_by: "Maud" }),
+    edge("t2", "oath", "vail", "crown", "sworn to", "holds the oath of", { unsure: true, fact: false, canon_status: "disputed", claimed_by: "Maud" }),
     edge("t3", "blood", "aldric", "maud", "parent of", "child of"),
     edge("t4", "oath", "maud", "vail", "sworn to", "holds the oath of"),
   ],
-  cut: false,
+  cut: false, cut_ties: false, hidden: 0,
 });
 type Args = Record<string, unknown> & { query?: { centre: string; depth: number } };
 let answer: (args: Args) => unknown;
@@ -32,7 +32,7 @@ let related: unknown[];
 beforeEach(() => {
   localStorage.clear();
   related = [];
-  answer = ({ query }) => (query!.centre === "crown" ? crown() : { nodes: [node(query!.centre, 0, null)], edges: [], cut: false });
+  answer = ({ query }) => (query!.centre === "crown" ? crown() : { nodes: [node(query!.centre, 0, null)], edges: [], cut: false, cut_ties: false, hidden: 0 });
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Args = {}) => {
     if (cmd === "neighbourhood") return answer(args);
@@ -89,7 +89,7 @@ test("steps_kinds_and_ticks_ask_again_and_stay_for_the_next_entry", async () => 
   await openTies();
   await click(button("3 steps"));
   await click(screen.getByRole("checkbox", { name: /^Oath/ }));
-  await click(screen.getByRole("checkbox", { name: /^unsure/ }));
+  await click(screen.getByRole("checkbox", { name: /^not settled/ }));
   await click(screen.getByRole("checkbox", { name: /^archived/ }));
   const query = { depth: 3, kinds: ["blood", "reign"], archived: true, unsure: false };
   expect(asked().at(-1)).toEqual({ timeline: "canon", query: { centre: "crown", ...query } });
@@ -147,7 +147,7 @@ test("a_slow_answer_for_another_entry_or_timeline_is_not_shown", async () => {
   fireEvent.change(screen.getByRole("combobox", { name: /timeline/i }), { target: { value: "alt" } });
   await settle();
   expect(waiting).toHaveLength(2);
-  await act(async () => waiting[1]({ nodes: [node("crown", 0, null)], edges: [], cut: false }));
+  await act(async () => waiting[1]({ nodes: [node("crown", 0, null)], edges: [], cut: false, cut_ties: false, hidden: 0 }));
   await act(async () => waiting[0](crown()));
   expect(screen.getByText(/^House\. No entry within 2 steps, in No crown\./)).toBeTruthy();
 });
@@ -186,7 +186,7 @@ test("an_entrys_menu_on_the_chart_lists_everything", async () => {
   expect(items().map((i) => i.replace(/(Enter|Alt\+.*|Ctrl\+.*|[0+−])$/, ""))).toEqual([
     "Make Aldric the centre", "Open Aldric", "Edit Aldric", "History of Aldric", "Add a relationship…", "Archive Aldric",
     "Show only ties of “Reign”", "Hide ties of “Reign”", "Edit the kind “Reign”",
-    "Fit the whole chart", "Zoom in", "Zoom out", "Show as a list", "One step more", "One step less", "Hide unsure ties", "Show archived entries",
+    "Fit the whole chart", "Zoom in", "Zoom out", "Show as a list", "One step more", "One step less", "Hide ties that aren't settled", "Show archived entries",
     "Back", "All commands", "Choose a picture…",
   ]);
   await choose(/^Show only ties/);
@@ -285,4 +285,169 @@ test("a_save_that_fails_is_not_tried_for_ever", async () => {
   await settle();
   expect(asked().length).toBeLessThan(6);
   expect(invoke.mock.calls.filter(([cmd]) => cmd === "update_entry").length).toBeLessThan(6);
+});
+
+test("a_doubt_is_named_even_if_the_tie_is_not_marked", async () => {
+  const graph = crown();
+  Object.assign(graph.edges[0], { fact: false, canon_status: "disputed", unsure: false });
+  answer = () => graph;
+  await openTies();
+  await key("ArrowUp");
+  expect(card().textContent).toContain("Disputed");
+});
+
+test("ties_to_archived_entries_are_told_and_one_press_shows_them", async () => {
+  answer = () => ({ nodes: [node("crown", 0, null)], edges: [], cut: false, cut_ties: false, hidden: 2 });
+  await openTies();
+  expect(screen.getByText(/2 ties lead to archived entries/)).toBeTruthy();
+  expect(screen.queryByText(/Nothing is tied/)).toBeNull();
+  await click(button("Show archived entries"));
+  expect(asked().at(-1)!.query).toMatchObject({ archived: true });
+});
+
+test("what_was_cut_is_said_as_it_is", async () => {
+  answer = () => ({ ...crown(), cut_ties: true });
+  await openTies();
+  expect(screen.getByText(/^House\. 3 entries within 2 steps, in Canon\. .*not every tie/i)).toBeTruthy();
+  answer = () => ({ ...crown(), cut: true });
+  await click(button("1 step"));
+  expect(screen.getByText("3 entries shown of more. Untick a kind to see others.")).toBeTruthy();
+  await click(button("3 steps"));
+  expect(screen.getByText("3 entries shown of more. Untick a kind or take fewer steps to see others.")).toBeTruthy();
+});
+
+test("a_ties_own_actions_can_be_reached_from_the_list_and_the_card", async () => {
+  await openTies();
+  await key("ArrowUp");
+  const inCard = within(card()).getByRole("button", { name: /^ruled by Aldric/ });
+  await click(inCard);
+  expect(items().slice(0, 4)).toEqual(["Make Aldric the centre", "Open Aldric", "Open The Crown", "Edit this relationship…"]);
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  await settle();
+  await click(button("List"));
+  const line = within(document.querySelector<HTMLElement>(".ties-list")!).getByRole("button", { name: /^sworn to House Vail/ });
+  fireEvent.contextMenu(line);
+  expect(items().slice(0, 3)).toEqual(["Make Maud the centre", "Make House Vail the centre", "Open Maud"]);
+  expect(items()).toContain("Hide ties of “Oath”");
+});
+
+test("the_list_has_the_entries_own_dates", async () => {
+  const graph = crown();
+  graph.nodes[1] = { ...graph.nodes[1], from: "year 990", to: "year 1042" };
+  answer = () => graph;
+  await openTies();
+  await click(button("List"));
+  expect(document.querySelectorAll(".ties-list li")[1].textContent).toContain("year 990 to year 1042");
+});
+
+test("the_key_starts_folded_in_a_low_window_and_a_types_mark_never_changes", async () => {
+  window.matchMedia = ((query: string) => ({ matches: query.includes("max-height"), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  const graph = crown();
+  Object.assign(graph.nodes[1], { type_id: "z", type_name: "Aaa" });
+  answer = () => graph;
+  const before = invoke.getMockImplementation()!;
+  const types = [{ type_id: "z", key: "z", name: "Aaa", count: 1 }, { type_id: "house", key: "house", name: "House", count: 1 }];
+  invoke.mockImplementation(async (cmd: string, args: Args) => (cmd === "list_categories" ? types : before(cmd, args)));
+  try {
+    await openTies();
+  } finally {
+    Reflect.deleteProperty(window, "matchMedia");
+  }
+  expect(document.querySelector<HTMLDetailsElement>(".ties-key")!.open).toBe(false);
+  // By the universe's types, in an order that a new one doesn't change; not by what is on this chart.
+  const marks = [...document.querySelectorAll(".ties-marks li")];
+  expect(marks.map((m) => [m.textContent!.trim(), !!m.querySelector("circle")])).toEqual([["Aaa", false], ["House", true]]);
+});
+
+/** A chart of 900 by 600, with the key at the left and the card at the bottom right. */
+const laidOut = () => {
+  Element.prototype.setPointerCapture = () => {};
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const box = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top }) as DOMRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return this.matches(".ties-key") ? box(0, 300, 240, 600) : this.matches(".ties-card") ? box(600, 250, 900, 600) : box(0, 0, 900, 600);
+  });
+};
+const where = () => at().style.translate.split(" ").map(parseFloat);
+const canvas = () => document.querySelector(".ties-chart > canvas")!;
+const press = (x: number, y: number, detail = 1, to = [x, y]) => {
+  fireEvent.pointerDown(canvas(), { button: 0, clientX: x, clientY: y });
+  fireEvent.mouseDown(canvas(), { button: 0, clientX: x, clientY: y, detail });
+  if (to[0] !== x || to[1] !== y) fireEvent.pointerMove(canvas(), { clientX: to[0], clientY: to[1] });
+  fireEvent.pointerUp(canvas(), { button: 0, clientX: to[0], clientY: to[1] });
+};
+const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+/** Chooses an entry with the keyboard to learn where it is, and lets go of it. */
+const placeOf = async (name: string) => {
+  const plan = layout(crown(), 1.5);
+  const id = Object.keys(names).find((k) => names[k] === name)!;
+  return toScreen(fit(plan, { w: 900, h: 600 }, { left: 310, right: 70, top: 34, bottom: 44 }), plan.places.get(id)!);
+};
+
+test("a_double_click_centres_what_the_first_press_hit_and_nothing_moves_before", async () => {
+  laidOut();
+  await openTies();
+  const vail = await placeOf("House Vail");
+  press(vail.x, vail.y);
+  await settle();
+  // Marked at once, and still under the pointer; the card is there but lets presses through.
+  expect(at().getAttribute("aria-label")).toBe("House Vail");
+  expect(where()[0]).toBeCloseTo(vail.x, 0);
+  expect(card().className).toContain("held");
+  press(vail.x + 2, vail.y, 2);
+  await settle();
+  expect(current()).toBe("Ties of House Vail");
+});
+
+test("after_one_click_the_card_settles_and_a_whole_chart_leaves_it_room", async () => {
+  laidOut();
+  await openTies();
+  const maud = await placeOf("Maud");
+  const vail = await placeOf("House Vail");
+  const under = [maud, vail].find((p) => p.x > 560 && p.y > 200)!;
+  press(under.x, under.y);
+  await wait(560);
+  expect(card().className).not.toContain("held");
+  const free = () => where()[0] <= 560 || where()[1] <= 200;
+  expect(free()).toBe(true);
+  await click(button("Fit the whole chart"));
+  await wait(40);
+  expect(free()).toBe(true);
+});
+
+test("folding_the_key_and_other_steps_fit_again_but_a_write_leaves_the_chart_where_it_is", async () => {
+  laidOut();
+  await openTies();
+  const [x] = where();
+  const details = document.querySelector<HTMLDetailsElement>(".ties-key")!;
+  await act(async () => {
+    details.open = false;
+    fireEvent(details, new Event("toggle"));
+  });
+  await wait(40);
+  expect(where()[0]).toBeLessThan(x);
+  const fitted = where();
+  press(450, 20, 1, [500, 60]);
+  await wait(40);
+  expect(where()).not.toEqual(fitted);
+  await click(button("3 steps"));
+  await wait(40);
+  expect(where()).toEqual(fitted);
+  // Chosen, then moved out of the window: what is read again after a write must not fetch it back.
+  await key("ArrowUp");
+  press(450, 20, 1, [2450, 20]);
+  await settle();
+  await key("ArrowUp");
+  press(450, 20, 1, [2450, 20]);
+  await wait(40);
+  const away = where();
+  expect(away[0]).toBe(900);
+  const before = asked().length;
+  fireEvent.contextMenu(at());
+  await choose(/^Archive/);
+  await wait(40);
+  expect(asked().length).toBeGreaterThan(before);
+  expect(where()).toEqual(away);
 });

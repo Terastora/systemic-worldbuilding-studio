@@ -1003,6 +1003,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               timelineName={timelines.find((t) => t.id === timeline)?.name ?? timeline}
               centre={tiesOf}
               kinds={kinds}
+              types={categories}
               statuses={ed.statuses}
               view={tiesView}
               onView={setTiesView}

@@ -14,7 +14,11 @@ phrase: string, inverse_phrase: string,
  */
 from: string, to: string, canon_status: string, 
 /**
- * Somebody's claim, or of a status that isn't fact, unless that is only as unfinished as an entry it ties.
+ * Whether that status counts as fact.
+ */
+fact: boolean, 
+/**
+ * Somebody's claim, or of a status that isn't fact, except a draft that ties a draft.
  */
 unsure: boolean, 
 /**

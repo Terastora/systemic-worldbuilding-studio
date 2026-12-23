@@ -37,8 +37,8 @@ const reigns = [1, 2, 3, 4].map((n) => ({
 const tied = (id: string, name: string, step: number, via: string | null) => ({ id, name, type_id: "person", type_name: "People", step, via, archived: step === 1, canon_status: "canon", from: "", to: "", more: step });
 const ties = {
   nodes: [tied("ilse", "Ilse Varn", 0, null), tied("salt", "Saltmarch", 1, "r1")],
-  edges: [{ id: "r1", kind: "reign", source: "salt", target: "ilse", phrase: "rules", inverse_phrase: "ruled by", from: "year 1", to: "", canon_status: "canon", unsure: true, claimed_by: "Oren" }],
-  cut: false,
+  edges: [{ id: "r1", kind: "reign", source: "salt", target: "ilse", phrase: "rules", inverse_phrase: "ruled by", from: "year 1", to: "", canon_status: "canon", fact: true, unsure: true, claimed_by: "Oren" }],
+  cut: false, cut_ties: false, hidden: 0,
 };
 let refused = false;
 /** A universe with a folder opens its sidebar by folder. */

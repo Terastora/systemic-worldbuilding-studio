@@ -2498,6 +2498,22 @@ button.primary.danger {
   overflow: hidden;
   padding: 1.1rem 1.2rem 1rem 1.6rem;
 }
+/* In a low window the page scrolls rather than leave the chart no height. */
+.page.whole > .ties {
+  min-height: 21rem;
+}
+@media (max-height: 599px) {
+  .page.whole {
+    overflow-y: auto;
+    padding-top: 0.5rem;
+  }
+  .ties-head .title.title {
+    font-size: 24px;
+  }
+  .ties-chart .ties-card {
+    max-height: 100%;
+  }
+}
 .page.whole > * {
   max-width: none;
 }
@@ -2673,6 +2689,24 @@ button.primary.danger {
   max-height: calc(100% - 7.5rem);
   overflow-y: auto;
   padding: 0.8rem 1rem 0.9rem;
+}
+/* For the time of a double click it lies over the chart, but presses go through it. */
+.ties-card.held {
+  pointer-events: none;
+}
+.ties-tie,
+.ties-tie:hover {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.ties-tie:hover {
+  text-decoration: underline;
 }
 .ties-card h2 {
   font: 600 26px/1.1 var(--display);
@@ -3371,8 +3405,19 @@ button.primary.danger {
   .pole,
   .kind-cols > section,
   .way::after,
-  .track {
+  .track,
+  .ties-key,
+  .ties-card,
+  .ties-list,
+  .ties-zoom {
     border: 1px solid;
+  }
+  .mark {
+    fill: CanvasText;
+  }
+  .mark.hollow {
+    fill: none;
+    stroke: CanvasText;
   }
   .track b {
     forced-color-adjust: none;

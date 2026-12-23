@@ -256,6 +256,53 @@ fn archived_entries_and_unsure_ties_are_left_out_unless_asked_for() {
 }
 
 #[test]
+fn only_a_draft_is_excused_by_an_entry_that_is_as_unfinished() {
+    let w = world();
+    let [a, b] = w.entries(["A", "B"]);
+    let id = w.tie("canon", &a, &w.parent, &b);
+    let of = |tie: &str, from: &str, to: &str| {
+        w.patch("canon", &a, &id, json!({ "canon_status": tie }));
+        w.sql(&format!(
+            "UPDATE entity_version SET canon_status = '{from}' WHERE entity_id = '{a}';
+             UPDATE entity_version SET canon_status = '{to}' WHERE entity_id = '{b}';"
+        ));
+        let g = w.graph("canon", &around(&a, 1));
+        (g.edges[0].unsure, g.edges[0].fact)
+    };
+    assert_eq!(of("draft", "draft", "canon"), (false, false));
+    assert_eq!(of("draft", "canon", "canon"), (true, false));
+    assert_eq!(of("disputed", "disputed", "canon"), (true, false));
+    assert_eq!(of("disputed", "disputed", "disputed"), (true, false));
+    assert_eq!(of("canon", "disputed", "draft"), (false, true));
+}
+
+#[test]
+fn ties_of_the_centre_to_archived_entries_are_counted_while_left_out() {
+    let w = world();
+    let [a, b, c, d] = w.entries(["A", "B", "C", "D"]);
+    w.tie("canon", &a, &w.parent, &b);
+    w.tie("canon", &c, &w.holds, &a);
+    w.tie("canon", &c, &w.holds, &d);
+    for id in [&b, &c, &d] {
+        w.u.archive_entry(id).unwrap();
+    }
+    let g = w.graph("canon", &around(&a, 2));
+    assert_eq!((g.nodes.len(), g.nodes[0].more, g.hidden), (1, 0, 2));
+    // Only those the tick would bring.
+    let parents = GraphQuery {
+        kinds: Some(vec![w.parent.clone()]),
+        ..around(&a, 2)
+    };
+    assert_eq!(w.graph("canon", &parents).hidden, 1);
+    let shown = GraphQuery {
+        archived: true,
+        ..around(&a, 2)
+    };
+    let g = w.graph("canon", &shown);
+    assert_eq!((g.nodes.len(), g.hidden), (4, 0));
+}
+
+#[test]
 fn depth_outside_1_to_4_and_a_centre_that_is_not_here_are_refused() {
     let w = world();
     let [a] = w.entries(["A"]);
@@ -322,7 +369,9 @@ fn at_most_2000_ties_are_drawn_and_every_entry_keeps_the_one_that_found_it() {
         holds = w.holds,
     ));
     let g = w.graph("canon", &around(&hub, 1));
-    assert_eq!((g.nodes.len(), g.edges.len(), g.cut), (101, 2000, true));
+    assert_eq!((g.nodes.len(), g.edges.len()), (101, 2000));
+    // Every entry is there: only lines were left out.
+    assert_eq!((g.cut, g.cut_ties), (false, true));
     let drawn = edges(&g);
     let mut via = g.nodes.iter().filter_map(|n| n.via.as_deref());
     assert!(via.all(|v| drawn.contains(v)));
@@ -419,7 +468,7 @@ proptest! {
         prop_assert_eq!(&found, &near.map(|n| (who[n].as_str(), far[n])).collect());
         let among = ties.iter().zip(&ids).filter(|(t, _)| counts(t) && far[t.ends.0] <= depth && far[t.ends.1] <= depth);
         prop_assert_eq!(edges(&g), among.map(|(_, id)| id.as_str()).collect());
-        prop_assert!(!g.cut);
+        prop_assert!(!g.cut && !g.cut_ties);
         for n in &g.nodes {
             let me = who.iter().position(|id| *id == n.id).unwrap();
             let mine = |t: &&Tie| t.ends.0 == me || t.ends.1 == me;

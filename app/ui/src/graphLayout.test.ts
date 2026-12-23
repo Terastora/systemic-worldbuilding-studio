@@ -3,10 +3,10 @@ import type { Graph, GraphEdge, GraphNode } from "./api";
 import { type Box, chain, fit, hit, layout, place, routes, toScreen } from "./graphLayout";
 
 const node = (id: string, step = 0, via: string | null = null): GraphNode => ({ id, name: id.toUpperCase(), type_id: "p", type_name: "Person", step, via, archived: false, canon_status: "canon", from: "", to: "", more: 0 });
-const edge = (id: string, source: string, target: string): GraphEdge => ({ id, kind: "k", source, target, phrase: "parent of", inverse_phrase: "child of", from: "", to: "", canon_status: "canon", unsure: false, claimed_by: null });
+const edge = (id: string, source: string, target: string): GraphEdge => ({ id, kind: "k", source, target, phrase: "parent of", inverse_phrase: "child of", from: "", to: "", canon_status: "canon", fact: true, unsure: false, claimed_by: null });
 /** A tree: each entry `kids(n)` times, breadth first, up to `most`. */
 function tree(depth: number, kids: (n: number) => number, most = 500): Graph {
-  const g: Graph = { nodes: [node("n0")], edges: [], cut: false };
+  const g: Graph = { nodes: [node("n0")], edges: [], cut: false, cut_ties: false, hidden: 0 };
   for (let i = 0; i < g.nodes.length; i++) {
     const at = g.nodes[i];
     for (let k = 0; at.step < depth && k < kids(i) && g.nodes.length < most; k++) {

@@ -3,11 +3,13 @@
 **Status:** approved by the owner on 2026-12-23 with every recommendation. Parts 1 (core) and 2 (chart and list) are built; part 3 (saved views) is not. Drawings: `2026-12-23-relationship-graph-screens.html` (they also show part 3).
 
 ## Built differently from the proposal
-- **Unsure** is a tie that is claimed, or whose status isn't fact *and* differs from the status of both its entries. New entries start as drafts, so with the plain rule every tie of a new world would be marked.
-- `GraphNode` also has `type_name`, `from` and `to`; `GraphEdge` also has `unsure`, and `claimed_by` holds the name. `more` counts only ties that the ticks let through.
+- **Unsure** is a tie that is claimed, or whose status isn't fact, except a draft with a draft at either end. New entries start as drafts, so with the plain rule every tie of a new world would be marked. Once both entries are more than drafts, a tie that is still one is marked; the key says so. A status that isn't fact is always named, marked or not.
+- `GraphNode` also has `type_name`, `from` and `to`; `GraphEdge` also has `unsure`, `fact`, and `claimed_by` holds the name. `Graph` has `cut` (entries left out), `cut_ties` (lines left out) and `hidden` (the centre's ties to archived entries while those are off). `more` counts only ties that the ticks let through.
 - Types have a mark of their own (circle, square, and so on), explained in the key.
 - The sidebar's "Graph, later" is now **Chart of ties**: it opens the ties of the entry that is open.
 - Making another entry the centre reuses the chart's tab; Back returns. Depth, ticks and Chart or List stay as they are until the universe is closed.
+- A tie's own actions are reached by a right-click on its line, and from its sentence in the list and on the card.
+- After a click the entry is marked at once; the chart makes room, and the card takes presses, only after the time of a double click.
 - Removing a relationship is left to the entry's page, where it can be undone.
 
 ## Goal
