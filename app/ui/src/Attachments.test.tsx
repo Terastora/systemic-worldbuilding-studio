@@ -52,7 +52,7 @@ beforeEach(() => {
       if (/exe$/.test(name)) throw { kind: "Refused", message: "Programs can't be attached" };
       world[id] = { ...world[id], attachments: [...world[id].attachments, file(name, name, { picture: /png$/.test(name) })] };
       keepSave(id, ["Pictures and files"]);
-      return world[id].attachments;
+      return { sha256: name, list: world[id].attachments };
     }
     const a = args as { id: string; list: AttachmentEdit[]; seq: number; files: string[]; patch: object };
     if (cmd === "set_attachments") {
@@ -160,11 +160,11 @@ test("the_large_view_goes_on_with_the_arrow_keys_and_gives_the_focus_back", asyn
 
 test("the_menus_list_everything_that_can_be_done", async () => {
   await start();
-  const picture = ["View large", "Save a copy", "Edit caption", "Use as page picture", "Move earlier", "Move later", "Remove from this entry"];
+  const picture = ["View large", "Save a copy", "Edit caption", "Place in the text", "Use as page picture", "Move earlier", "Move later", "Remove from this entry"];
   expect(menu(button("View large: The harbour"))).toEqual(picture);
   expect(screen.getByRole("menuitem", { name: /Move earlier/ }).getAttribute("aria-disabled")).toBe("true");
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|page picture/.test(x)));
+  expect(menu(button("Save a copy of ledger.pdf"))).toEqual(picture.filter((x) => !/large|in the text|page picture/.test(x)));
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   menu(button("View large: arms.png"));
   await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Use as page picture" })));
