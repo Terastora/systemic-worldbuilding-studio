@@ -9,10 +9,10 @@ use std::sync::{LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use sws_core::{
-    Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked, Copier,
-    CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary, EventSink,
-    Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Framing, Graph, GraphPreset,
-    GraphQuery, HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair,
+    Attached, Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked,
+    Copier, CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary,
+    EventSink, Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Framing, Graph,
+    GraphPreset, GraphQuery, HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair,
     RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session,
     TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles, Upload,
 };
@@ -620,7 +620,7 @@ fn delete_unused_files(state: State<'_, AppState>, files: Vec<String>) -> Result
 fn attach(
     state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
-) -> Result<Vec<Attachment>, CoreError> {
+) -> Result<Attached, CoreError> {
     let _working = working();
     let (id, filename, bytes) = sent(&request)?;
     let before = session(&state).current();
@@ -628,7 +628,9 @@ fn attach(
     let upload = Upload::read(&filename, bytes)?;
     let s = session(&state);
     s.still_open(before)?;
-    s.with_current(|u| u.attach(&id, &upload))
+    let list = s.with_current(|u| u.attach(&id, &upload))?;
+    let sha256 = upload.sha256().into();
+    Ok(Attached { sha256, list })
 }
 
 /// `known`: the SHA-256s the page showed; what was attached since stays.

@@ -17,7 +17,7 @@ const invoke = vi.fn(async (cmd: string, args: Record<string, unknown> | Uint8Ar
     if (refuse[name]) throw refuse[name];
     const sha = name.split(".")[0];
     if (!lists[id].some((a) => a.sha256 === sha)) lists[id] = [...lists[id], file(sha, { name })];
-    return lists[id];
+    return { sha256: sha, list: lists[id] };
   }
   const a = args as { id: string; known: string[]; list: AttachmentEdit[] };
   if (cmd === "get_entry") {

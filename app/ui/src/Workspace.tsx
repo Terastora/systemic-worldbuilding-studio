@@ -60,6 +60,8 @@ import Ties, { FIRST_VIEW, TIE, type TiesActions } from "./Ties";
 import TypeEditor, { FIELD, type FieldMenu, type Keep, newKeep } from "./TypeEditor";
 import { useMedia } from "./media";
 import UnusedFiles from "./UnusedFiles";
+import { PLACED } from "./PlacedPicture";
+import type { Placing } from "./placing";
 import { useUndo } from "./undo";
 import { keepFocus } from "./dialog";
 import { named } from "./shown";
@@ -267,6 +269,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   /** The open entry's editor, which counts its pictures and files among what is saved. */
   const ed = { ...text, status: files.status(active, text.status), saveError: text.saveError ?? files.of(active).problem };
   const fileActions = useRef<FileActions>(null);
+  /** The article's text, as far as its pictures go. */
+  const placing = useRef<Placing>(null);
   const fieldActions = useRef<FieldMenu>(null);
   useEffect(() => stale(), [active, timeline]);
   useEffect(() => {
@@ -649,7 +653,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (page.current) page.current.scrollTop = 0;
     if (backdrop.current) backdrop.current.style.translate = "";
   }, [active]);
-  const holding = useTaking(page, ed.editing && entry?.id === active ? (list) => inArticle(() => files.add(active, list)) : null);
+  const holding = useTaking(page, ed.editing && entry?.id === active ? (list, e) => inArticle(() => files.add(active, list, placing.current?.expect(e, list))) : null, (e) => placing.current?.hold(e));
   const toPage = () => page.current?.focus({ preventScroll: true });
   // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
   useEffect(() => {
@@ -873,6 +877,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
     if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
+    if (at.owner === PLACED) return placing.current?.menu() ?? [];
     if (at.owner.startsWith(LINE)) return [...(contents.current?.menu(at.owner.slice(LINE.length)) ?? []), ...menu({ owner, name: at.name }, false)];
     if (at.owner.startsWith(SAVED_VIEW)) return saved.menu(at.owner.slice(SAVED_VIEW.length));
     const many = at.filed === undefined ? null : folderActions.current?.many(id);
@@ -1327,6 +1332,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               contents={contents}
               facts={entryView === "facts" ? <Facts ed={ed} onOpen={open} onEditType={editType} /> : undefined}
               onTies={() => openTies(entry)}
+              pictures={{
+                list: files.list(entry.id),
+                placing,
+                files: fileActions,
+                open: !(ed.draft ?? entry).archived,
+                onEdit: () => ed.setEditing(true),
+                onKeep: (sha) => files.keep(timeline, entry.id, sha),
+                onSay: say,
+              }}
             >
               {ed.draft && entryView === "article" && (
                 <Attachments
@@ -1338,6 +1352,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   editing={ed.editing}
                   open={!ed.draft.archived}
                   actions={fileActions}
+                  text={ed.draft.body_md}
+                  placing={placing}
                   onEdit={() => ed.setEditing(true)}
                   onSay={say}
                   // The answer can come when another page is open: its Undo would take back something else.

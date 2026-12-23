@@ -116,6 +116,33 @@ fn addresses(text: &str) -> Vec<String> {
     links.collect()
 }
 
+/// Puts `line(checksum, caption)` in the place of each stored picture, `![caption](swu://asset/<sha256> …)`.
+pub(crate) fn without_pictures(body: &str, line: impl Fn(&str, &str) -> String) -> String {
+    let mut edits: Vec<(Range<usize>, String)> = vec![];
+    let mut open: Option<(String, Range<usize>, String)> = None;
+    for (event, range) in parser(body).into_offset_iter() {
+        match (event, &mut open) {
+            (Event::Start(Tag::Image { dest_url, .. }), None) => {
+                let sha = dest_url.strip_prefix("swu://asset/");
+                open = sha.map(|sha| (sha.to_string(), range, String::new()));
+            }
+            (Event::End(TagEnd::Image), Some((_, all, _))) if range == *all => {
+                if let Some((sha, all, caption)) = open.take() {
+                    edits.push((all, line(&sha, &caption)));
+                }
+            }
+            (Event::Text(t) | Event::Code(t), Some((.., caption))) => caption.push_str(&t),
+            (Event::SoftBreak | Event::HardBreak, Some((.., caption))) => caption.push(' '),
+            _ => {}
+        }
+    }
+    let mut out = body.to_string();
+    for (range, new) in edits.into_iter().rev() {
+        out.replace_range(range, &new);
+    }
+    out
+}
+
 /// Gives links to entries another address: `to(id)` is the entry's name and that address, or `None` to leave the
 /// link as it is. Returns `None` when nothing changed.
 pub(crate) fn readdress(

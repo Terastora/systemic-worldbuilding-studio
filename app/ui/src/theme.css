@@ -3655,6 +3655,262 @@ input.line:focus {
   border-radius: 5px;
   font: 12px var(--sans);
 }
+/* Pictures in the text (docs/superpowers/specs/2026-12-23-pictures-in-text-design.md). `--w`: the part of the column. */
+.doc {
+  /* Holds the pictures beside its last lines, so that none reaches into what follows. */
+  display: flow-root;
+}
+.doc,
+.picture-area {
+  container: text / inline-size;
+}
+.picture-area {
+  position: relative;
+  max-width: 72ch;
+}
+.placed {
+  position: relative;
+  clear: both; /* always below the picture before it */
+  width: var(--w);
+  margin: 1.4rem auto;
+}
+.placed.left {
+  float: left;
+  margin: 0.4rem 1.6rem 0.9rem 0;
+}
+.placed.right {
+  float: right;
+  margin: 0.4rem 0 0.9rem 1.6rem;
+}
+/* Too wide to leave room for text beside it. */
+.placed.alone {
+  float: none;
+  margin: 1.4rem 0;
+}
+.placed.right.alone {
+  margin-left: auto;
+}
+/* A picture that comes first leaves the first lines at the top, where they would be without it. */
+.doc > :is(.node-picture, .placed):first-child + * {
+  margin-top: 0;
+}
+.doc:has(.placed) > :is(ul, ol, blockquote, hr, table, pre, .raw-block, .tableWrapper) {
+  display: flow-root; /* as a whole beside a picture, with its marks and edges */
+}
+.doc:has(.placed) > table {
+  display: table;
+}
+/* These go below the picture when less than this is left beside it. */
+.doc:has(.placed) > :is(table, pre, .raw-block, .tableWrapper) {
+  min-width: min(100%, 20rem);
+}
+.doc:has(.placed) > hr {
+  overflow: hidden;
+}
+@container text (width < 480px) {
+  .placed.placed.placed {
+    float: none;
+    width: 100%;
+    margin: 1.2rem 0;
+  }
+  .placed .grip {
+    display: none;
+  }
+}
+.placed figcaption,
+.placed textarea.edit {
+  margin: 0.5rem 0.1rem 0;
+  font: italic 14px/1.45 var(--serif);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.placed textarea.edit {
+  margin: 0.25rem 0 0;
+  min-height: 0;
+  resize: none;
+  field-sizing: content;
+}
+.placed-gone {
+  display: block;
+  padding: 1.1rem 0.8rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  text-align: center;
+  font: 14px/1.45 var(--display);
+  color: var(--muted);
+}
+.placed-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8rem;
+  margin: 0.4rem 0.1rem 0;
+  font: 13.5px/1.5 var(--display);
+  color: var(--muted);
+}
+.placed-note button {
+  padding: 0.1rem 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 600;
+}
+.placed-note button:hover {
+  text-decoration: underline;
+}
+.placed .frame {
+  position: relative;
+}
+.placed .hold {
+  cursor: grab;
+}
+.placed.chosen .plate,
+.placed.chosen .placed-gone {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.node-picture.ProseMirror-selectednode {
+  outline: none;
+}
+/* The outline says it is chosen; the browser would colour its words too. */
+.node-picture.ProseMirror-selectednode :not(textarea:focus)::selection {
+  background: transparent;
+}
+.placed .grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.placed .grip.before {
+  left: -9px;
+}
+.placed .grip.after {
+  right: -9px;
+}
+/* The grip on it. */
+.placed .grip::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 22px);
+  left: 6px;
+  width: 6px;
+  height: 44px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  opacity: 0;
+}
+.placed:is(:hover, .chosen, .sizing) .grip::after {
+  opacity: 1;
+}
+.placed .percent {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  translate: -50%;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: 600 15px var(--display);
+}
+.picture-bar.popup {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  translate: -50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  padding: 0.25rem;
+}
+.placed.left > .picture-bar {
+  left: 10px;
+  translate: none;
+}
+.placed.right > .picture-bar {
+  left: auto;
+  right: 10px;
+  translate: none;
+}
+.picture-bar .icon {
+  padding: 0.4rem;
+  border-radius: 9px;
+}
+.picture-bar button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.picture-bar small {
+  padding: 0 0.5rem 0 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+/* Where a picture that is being dragged will land. */
+.placed-spot {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  height: 0;
+  border-top: 3px solid var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.placed-spot > .placed.placed {
+  position: absolute;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  float: none;
+  margin: 0;
+  max-height: 60vh;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: var(--selected);
+}
+.placed-spot .left {
+  left: 0;
+}
+.placed-spot .right {
+  right: 0;
+}
+.placed-spot :is(.middle, .full) {
+  left: 50%;
+  translate: -50%;
+}
+.placed-spot b {
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: 600 14px var(--display);
+}
+.placed-coming {
+  margin: 0.8rem 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  font: 14px var(--display);
+  color: var(--muted);
+}
+/* In the gallery, while editing. */
+.in-text {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--strong);
+  font: 12.5px var(--display);
+  box-shadow: 0 0 0 1px var(--ring);
+  pointer-events: none;
+}
 /* A file is being held over the page. */
 .page.taking {
   box-shadow: inset 0 0 0 3px var(--accent);

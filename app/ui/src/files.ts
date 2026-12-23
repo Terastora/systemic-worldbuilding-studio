@@ -6,7 +6,9 @@ import { ONE_SAVE } from "./undo";
 
 /** What an edit makes of the list. `after`: it is a save of its own, and this is told once it is done. */
 type Edit = { to: (list: Attachment[]) => Attachment[]; after?: () => void };
-type Upload = { key: number; id: string; file: File };
+type Upload = { key: number; id: string; file: File; done?: Done };
+/** Told of each file once it is stored: its checksum, or null if it wasn't or can't be drawn. */
+type Done = (file: File, sha: string | null) => void;
 /** What the author must hear about: a file that wasn't added, or that is gone. */
 export type Note = { name: string; text: string };
 type State = { name: string; timeline: string; list: Attachment[]; edits: Edit[]; timer?: ReturnType<typeof setTimeout>; added: number; notes: Note[]; problem: string | null; saved: boolean };
@@ -53,12 +55,15 @@ function newFiles(render: () => void, on: () => On) {
   };
   const store = async (u: Upload) => {
     const s = of(u.id);
+    let sha: string | null = null;
     on().writing();
     try {
       const before = s.list.length;
-      const list = await attach(u.id, u.file);
+      const { list, sha256 } = await attach(u.id, u.file);
+      if (list.find((a) => a.sha256 === sha256)?.picture) sha = sha256;
       if (list.length > before) s.added++;
-      else s.notes = [...s.notes, { name: u.file.name, text: T.files.already }];
+      // One that goes into the text may well be here already.
+      else if (!u.done || !sha) s.notes = [...s.notes, { name: u.file.name, text: T.files.already }];
       s.saved = true;
       put(u.id, list);
     } catch (err) {
@@ -66,6 +71,7 @@ function newFiles(render: () => void, on: () => On) {
     }
     uploads = uploads.filter((x) => x !== u);
     render();
+    u.done?.(u.file, sha);
   };
   const pump = () =>
     (running ??= (async () => {
@@ -167,9 +173,9 @@ function newFiles(render: () => void, on: () => On) {
       of(id).notes = [];
       render();
     },
-    add: (id: string, picked: File[]) => {
+    add: (id: string, picked: File[], done?: Done) => {
       if (!coming(id).length) Object.assign(of(id), { added: 0, notes: [] });
-      uploads = [...uploads, ...picked.map((file) => ({ key: ++keys, id, file }))];
+      uploads = [...uploads, ...picked.map((file) => ({ key: ++keys, id, file, done }))];
       if (picked.length) void pump();
       render();
     },
@@ -185,6 +191,12 @@ function newFiles(render: () => void, on: () => On) {
         rest.splice(list.indexOf(past), 0, what);
         return rest;
       }),
+    /** Adds a picture that is stored already, as it is known from another entry. */
+    keep: (timeline: string, id: string, sha256: string) => {
+      const it: Attachment = { sha256, name: "", caption: "", picture: true, kind: "", bytes: 0, width: 0, height: 0 };
+      edit(timeline, id, (list) => (list.some((a) => a.sha256 === sha256) ? list : [...list, it]));
+      void save(id);
+    },
     remove: (timeline: string, id: string, sha: string, removed: () => void) => edit(timeline, id, (list) => list.filter((a) => a.sha256 !== sha), removed),
     save,
     alone,

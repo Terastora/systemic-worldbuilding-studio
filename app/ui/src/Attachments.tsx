@@ -1,8 +1,10 @@
-import { Captions, Download, FileText, ImageUp, MoveLeft, MoveRight, Plus, Trash2, Wallpaper, X, ZoomIn } from "lucide-react";
+import { Captions, Download, FileText, ImagePlus, ImageUp, MoveLeft, MoveRight, Plus, Trash2, Wallpaper, X, ZoomIn } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type Attachment, errorMessage, saveCopy, useAsPicture as makePicture } from "./api";
 import type { Files } from "./files";
+import { picturesIn } from "./placed";
 import { backgroundOf, loadPictures, type MenuItem } from "./pictures";
+import { held, type Placing } from "./placing";
 import Print from "./Print";
 import Terrain from "./Terrain";
 import { T } from "./texts";
@@ -11,8 +13,15 @@ import Viewer from "./Viewer";
 /** The owner a picture or file has for the right-click menu (see `PageMenu`). */
 export const FILE = "file:";
 /** What the right-click menu and the command list ask of the pictures and files on the page. */
-export type FileActions = { menu: (which: string) => MenuItem[][]; choose?: () => void };
-const DRAWN = /^image\/(png|jpeg|webp|gif)$/;
+export type FileActions = {
+  menu: (which: string) => MenuItem[][];
+  choose?: () => void;
+  /** Shows a picture large; `caption`: what the text calls it. */
+  view?: (sha: string, caption: string) => void;
+  /** What can be done with a picture wherever it is shown. */
+  about?: (sha: string, caption: string) => MenuItem[];
+};
+export const DRAWN = /^image\/(png|jpeg|webp|gif)$/;
 const icon = { size: 15, "aria-hidden": true } as const;
 /** The room a picture asks for: as wide as it is, within reason. */
 const shape = (a: Attachment) => ({ "--r": Math.min(2.4, Math.max(0.6, a.width / a.height || 1)).toFixed(2) }) as CSSProperties;
@@ -22,12 +31,14 @@ export const KEPT = { pictures: "kept-pictures", files: "kept-files" };
 /**
  * While `add` is given, takes files dropped on `page`, or pasted with the focus anywhere but in a box. Listened for before
  * the text editors, which would put a file's contents or name into the text; App.tsx lets only this through.
- * Answers whether a file is being held over it.
+ * Answers whether a file is being held over it, and tells `hold` where (null: nowhere).
  */
-export function useTaking(page: RefObject<HTMLElement | null>, add: ((files: File[]) => void) | null): boolean {
+export function useTaking(page: RefObject<HTMLElement | null>, add: ((files: File[], e: DragEvent | ClipboardEvent) => void) | null, hold?: (e: DragEvent | null) => void): boolean {
   const [over, setOver] = useState(false);
   const now = useRef(add);
   now.current = add;
+  const held = useRef(hold);
+  held.current = hold;
   const taking = !!add;
   useEffect(() => {
     const el = page.current;
@@ -38,12 +49,17 @@ export function useTaking(page: RefObject<HTMLElement | null>, add: ((files: Fil
       e.stopPropagation();
       if (e.type === "drop") {
         setOver(false);
-        return now.current?.([...e.dataTransfer.files]);
+        return now.current?.([...e.dataTransfer.files], e);
       }
+      held.current?.(e);
       e.dataTransfer.dropEffect = "copy";
       setOver(true);
     };
-    const leave = (e: DragEvent) => !el.contains(e.relatedTarget as Node | null) && setOver(false);
+    const leave = (e: DragEvent) => {
+      if (el.contains(e.relatedTarget as Node | null)) return;
+      setOver(false);
+      held.current?.(null);
+    };
     const paste = (e: ClipboardEvent) => {
       const on = e.target instanceof Element ? e.target : document.body;
       // Only the article takes pictures; a name or another box doesn't, nor does a dialog.
@@ -53,7 +69,7 @@ export function useTaking(page: RefObject<HTMLElement | null>, add: ((files: Fil
       if (!files.length || e.clipboardData!.getData("text/plain").trim()) return;
       e.preventDefault();
       e.stopPropagation();
-      now.current?.(files);
+      now.current?.(files, e);
     };
     const drags = ["dragenter", "dragover", "drop"] as const;
     el.dataset.takesFiles = "";
@@ -80,6 +96,9 @@ type Props = {
   /** Not in the archive. */
   open: boolean;
   actions: RefObject<FileActions | null>;
+  /** The article's text, which shows some of the pictures and takes more. */
+  text: string;
+  placing: RefObject<Placing | null>;
   onEdit: () => void;
   onSay: (text: string) => void;
   onRemoved: (text: string) => void;
@@ -89,13 +108,25 @@ type Props = {
 };
 
 /** Under an entry's article: its pictures and files; while editing also their captions and the place to bring in more. */
-export default function Attachments({ files, id, timeline, canon, editing, open, actions, onEdit, onSay, onRemoved, onError, onEmptied }: Props) {
+export default function Attachments({ files, id, timeline, canon, editing, open, actions, text, placing, onEdit, onSay, onRemoved, onError, onEmptied }: Props) {
   const list = files.list(id);
   const pictures = list.filter((a) => a.picture);
   const papers = list.filter((a) => !a.picture);
   const coming = files.coming(id);
   const { added, notes, problem } = files.of(id);
   const [viewing, setViewing] = useState<string | null>(null);
+  const inText = picturesIn(text);
+  /** One that only the text still has, shown large. */
+  const [loose, setLoose] = useState<{ sha256: string; name: string; caption: string } | null>(null);
+  const large = loose && viewing === loose.sha256 && !pictures.some((p) => p.sha256 === viewing) ? [loose] : pictures;
+  /** What goes into the text once that can be written. */
+  const toPlace = useRef<string | null>(null);
+  const place = () => {
+    if (!toPlace.current || !editing || !placing.current) return;
+    placing.current.put(toPlace.current);
+    toPlace.current = null;
+  };
+  useEffect(place);
   const [told, setTold] = useState("");
   const input = useRef<HTMLInputElement>(null);
   /** What gets the focus once it is there: an element's id, or whose button. */
@@ -151,11 +182,44 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
       else onEmptied();
     }
     files.remove(timeline, id, a.sha256, () => {
-      if (inView.current) setTold(T.files.removed(nameOf(a)));
-      onRemoved(T.files.removed(nameOf(a)));
+      const words = (inText.has(a.sha256) ? T.placed.removedStill : T.files.removed)(nameOf(a));
+      if (inView.current) setTold(words);
+      onRemoved(words);
     });
   };
+  /** Of a stored picture, whether the entry still has it or not. */
+  const about = (sha: string, kept: Attachment | undefined, name: string, caption = ""): MenuItem[] => [
+    ...(viewing
+      ? []
+      : [
+          {
+            label: T.files.view,
+            icon: <ZoomIn {...icon} />,
+            run: () => {
+              if (!kept) setLoose({ sha256: sha, name, caption });
+              setViewing(sha);
+            },
+          },
+        ]),
+    ...(kept ? [{ label: T.files.saveCopy, icon: <Download {...icon} />, run: () => copy(sha) }] : []),
+  ];
+  const uses = (sha: string, name: string): MenuItem[] => {
+    const use = (owner: string, done: string) => () =>
+      void makePicture(owner, sha)
+        .then(loadPictures)
+        .then(() => say(done))
+        .catch(fail);
+    return [
+      { label: T.files.asPicture, icon: <ImageUp {...icon} />, run: use(`entry:${id}`, T.files.isPicture(name)) },
+      { label: T.files.asBackground, icon: <Wallpaper {...icon} />, run: use(backgroundOf(`entry:${id}`), T.files.isBackground(name)) },
+    ];
+  };
   useImperativeHandle(actions, () => ({
+    view: (sha, caption) => about(sha, pictures.find((p) => p.sha256 === sha), T.placed.picture, caption)[0]?.run(),
+    about: (sha, caption) => {
+      const kept = pictures.find((p) => p.sha256 === sha);
+      return [...about(sha, kept, T.placed.picture, caption), ...(open ? uses(sha, caption || (kept ? nameOf(kept) : T.placed.picture)) : [])];
+    },
     choose: open
       ? () => {
           onEdit();
@@ -167,16 +231,8 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
       if (!a) return [];
       const kind = a.picture ? pictures : papers;
       const at = kind.indexOf(a);
-      const use = (owner: string, done: string) => () =>
-        void makePicture(owner, sha)
-          .then(loadPictures)
-          .then(() => say(done))
-          .catch(fail);
       return [
-        [
-          ...(a.picture && !viewing ? [{ label: T.files.view, icon: <ZoomIn {...icon} />, run: () => setViewing(sha) }] : []),
-          { label: T.files.saveCopy, icon: <Download {...icon} />, run: () => copy(sha) },
-        ],
+        about(sha, a, a.name).slice(a.picture ? 0 : -1),
         open
           ? [
               {
@@ -191,8 +247,17 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
               },
               ...(a.picture
                 ? [
-                    { label: T.files.asPicture, icon: <ImageUp {...icon} />, run: use(`entry:${id}`, T.files.isPicture(nameOf(a))) },
-                    { label: T.files.asBackground, icon: <Wallpaper {...icon} />, run: use(backgroundOf(`entry:${id}`), T.files.isBackground(nameOf(a))) },
+                    {
+                      label: T.placed.place,
+                      icon: <ImagePlus {...icon} />,
+                      run: () => {
+                        toPlace.current = sha;
+                        shut();
+                        onEdit();
+                        if (!viewing) place();
+                      },
+                    },
+                    ...uses(sha, nameOf(a)),
                   ]
                 : []),
               { label: T.files.earlier, keys: "Ctrl+←", icon: <MoveLeft {...icon} />, disabled: at === 0, run: () => move(a, -1) },
@@ -230,10 +295,22 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
           <ul className={`gallery${editing ? " editing" : ""}`}>
             {pictures.map((a) => (
               <li key={a.sha256} style={shape(a)} onKeyDown={keys(a)}>
-                <span className="plate" {...mark(a)}>
+                <span
+                  className="plate"
+                  {...mark(a)}
+                  draggable={editing}
+                  onDragStart={(e) => {
+                    if (!editing) return;
+                    e.dataTransfer.setData(FILE, a.sha256);
+                    e.dataTransfer.effectAllowed = "move";
+                    held.now = { sha: a.sha256, ratio: a.width / a.height || 1 };
+                  }}
+                  onDragEnd={() => (held.now = null)}
+                >
                   <button type="button" className="look" aria-label={T.files.viewNamed(nameOf(a))} title={a.name} onClick={() => setViewing(a.sha256)}>
                     <Print sha={a.sha256} />
                   </button>
+                  {editing && inText.has(a.sha256) && <span className="in-text">{T.placed.inText}</span>}
                   {editing && (
                     <button type="button" className="off" aria-label={T.files.removeNamed(a.name)} title={T.files.remove} onClick={() => remove(a)}>
                       <X size={14} aria-hidden="true" />
@@ -349,7 +426,7 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
         </div>
       )}
       <p aria-live="polite" className="sr-only">{coming.length ? T.files.storingNamed(coming[0].file.name, coming.length) : told || (added > 0 && T.files.stored(added))}</p>
-      {viewing && <Viewer pictures={pictures} start={viewing} mark={(p) => FILE + p.sha256} onCopy={copy} said={told} onClose={shut} />}
+      {viewing && <Viewer pictures={large} start={viewing} mark={(p) => FILE + p.sha256} onCopy={copy} said={told} onClose={shut} />}
     </>
   );
 }
