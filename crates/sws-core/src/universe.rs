@@ -316,7 +316,7 @@ impl Universe {
     }
 
     /// Like `create_in`, then copies the template universe's structure (entity types, relationship
-    /// types, canon statuses), never its entries. The template is only read.
+    /// types, canon statuses, saved views), never its entries. The template is only read.
     pub fn create_in_from(parent: &Path, name: &str, template: &Path) -> Result<Self, CoreError> {
         let tpl = Self::peek(template)?;
         if tpl.schema_version > SCHEMA_VERSION {
@@ -363,7 +363,8 @@ impl Universe {
                    SELECT id, key, forward_label, inverse_label, directed, acyclic, source_must_exist,
                      target_must_exist, allowed_source_types, allowed_target_types, metadata_schema_json,
                      name, wording, max_sources, max_targets
-                   FROM tpl.relationship_type;",
+                   FROM tpl.relationship_type;
+                 INSERT INTO saved_query(id, kind, name, body) SELECT id, kind, name, body FROM tpl.saved_query;",
             )?;
             tx.commit()?;
             Ok(())
