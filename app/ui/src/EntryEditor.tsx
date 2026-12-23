@@ -340,10 +340,19 @@ export function EntryArticle({
   onHistory,
   timeline,
   onOpen,
+  crumbs,
+  views,
+  facts,
   children,
 }: {
   /** What stands under the article. */
   children?: ReactNode;
+  /** The way up from this page, over the name. */
+  crumbs?: ReactNode;
+  /** The choice between the views, beside the type. */
+  views?: ReactNode;
+  /** Shown in place of the text. */
+  facts?: ReactNode;
   ed: Editor;
   timeline: string;
   onOpen: (e: { id: string; name: string }) => void;
@@ -385,6 +394,7 @@ export function EntryArticle({
       )}
       {ed.editing && !isCanon && <div className="banner notice">{T.entry.onlyHere(timelineName)}</div>}
       <div className="entry-head">
+        {crumbs}
         <div className="title-row">
           {ed.editing ? (
             <input
@@ -401,7 +411,6 @@ export function EntryArticle({
           ) : (
             <div className="title-block">
               <h1 className="title" style={lengthOf(named(e.name))}>{named(e.name)}</h1>
-              {kind}
             </div>
           )}
           <span className="save-status" aria-live="polite">
@@ -430,7 +439,10 @@ export function EntryArticle({
           )}
         </div>
         {nameProblem && <p id="name-problem" className="field-problem">{nameProblem.message}</p>}
-        {ed.editing && kind}
+        <div className="view-row">
+          {kind}
+          {views}
+        </div>
         {ed.editing ? (
             <textarea
               className="lede edit"
@@ -445,7 +457,7 @@ export function EntryArticle({
           e.summary && <p className="lede">{e.summary}</p>
         )}
       </div>
-      {ed.editing || e.body_md.trim() ? (
+      {facts ?? (ed.editing || e.body_md.trim() ? (
         <BodyEditor
           key={`${timeline}|${e.id}`}
           value={e.body_md}
@@ -465,7 +477,7 @@ export function EntryArticle({
         />
       ) : (
         !e.summary && <p className="muted">{T.entry.empty}</p>
-      )}
+      ))}
       {children}
     </article>
   );
@@ -666,13 +678,14 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
 }
 
 /** Goes to a part of the page, with the focus. */
-const jumpTo = (id: string) => {
+export const jumpTo = (id: string) => {
   const part = document.getElementById(id);
   part?.scrollIntoView?.({ block: "start" });
   part?.focus({ preventScroll: true });
 };
 
-export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void }) {
+/** An entry's dates and fields, to read or to fill in. Without any to read, `none`. */
+export function EntryFields({ ed, onOpen, none }: { ed: Editor; onOpen: (e: EntrySummary) => void; none?: ReactNode }) {
   const e = ed.draft;
   if (!e) return null;
   const attrs = parse(e.attributes);
@@ -680,6 +693,68 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
   const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
   const known = new Set(ed.fields.map((f) => f.key));
   const extra = Object.keys(attrs).filter((k) => !known.has(k));
+
+  return (
+    <>
+      {ed.editing ? (
+        <dl className="infobox editing">
+          <DateInput id="date-from" label={T.common.from} end="from" dates={dates} onChange={ed.setDates} ed={ed} />
+          <DateInput id="date-to" label={T.common.to} end="to" dates={dates} onChange={ed.setDates} ed={ed} />
+          {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
+          {ed.fields.map((f) => (
+            <div key={f.key}>
+              <dt>
+                {/* A date has two boxes, each with a label of its own. */}
+                <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
+                  {f.label}
+                  {f.required && <span aria-hidden="true"> *</span>}
+                </label>
+              </dt>
+              <dd>
+                <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />
+                {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        ((dates.from || dates.to || Object.keys(attrs).length > 0) && (
+          <dl className="infobox">
+            {dates.from?.entered && (
+              <div>
+                <dt>{T.common.from}</dt>
+                <dd>{dates.from.entered}</dd>
+              </div>
+            )}
+            {dates.to?.entered && (
+              <div>
+                <dt>{T.common.to}</dt>
+                <dd>{dates.to.entered}</dd>
+              </div>
+            )}
+            {[...ed.fields.filter((f) => attrs[f.key] != null).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
+              ([k, label, f]) => (
+                <div key={k}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />
+                    {problem(k) && <span className="field-problem">{problem(k)}</span>}
+                  </dd>
+                </div>
+              ),
+            )}
+          </dl>
+        )) || none
+      )}
+    </>
+  );
+}
+
+/** The panel beside the page. In the facts view (`apart`) the fields stand in the middle, and the status is said here. */
+export function EntryDetails({ ed, kept, onOpen, onShared, apart, onJump }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void; apart: boolean; onJump: (id: string) => void }) {
+  const e = ed.draft;
+  if (!e) return null;
+  const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
   const shared = (save: Promise<void>, next: Partial<Entry>) =>
     save
       .then(() => {
@@ -713,54 +788,18 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
               </select>
             </dd>
           </div>
-          <DateInput id="date-from" label={T.common.from} end="from" dates={dates} onChange={ed.setDates} ed={ed} />
-          <DateInput id="date-to" label={T.common.to} end="to" dates={dates} onChange={ed.setDates} ed={ed} />
-          {problem("dates") && <p className="field-problem">{problem("dates")}</p>}
-          {ed.fields.map((f) => (
-            <div key={f.key}>
-              <dt>
-                {/* A date has two boxes, each with a label of its own. */}
-                <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
-                  {f.label}
-                  {f.required && <span aria-hidden="true"> *</span>}
-                </label>
-              </dt>
-              <dd>
-                <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />
-                {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
-              </dd>
-            </div>
-          ))}
         </dl>
       ) : (
-        (dates.from || dates.to || Object.keys(attrs).length > 0) && (
+        apart && (
           <dl className="infobox">
-            {dates.from?.entered && (
-              <div>
-                <dt>{T.common.from}</dt>
-                <dd>{dates.from.entered}</dd>
-              </div>
-            )}
-            {dates.to?.entered && (
-              <div>
-                <dt>{T.common.to}</dt>
-                <dd>{dates.to.entered}</dd>
-              </div>
-            )}
-            {[...ed.fields.filter((f) => attrs[f.key] != null).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
-              ([k, label, f]) => (
-                <div key={k}>
-                  <dt>{label}</dt>
-                  <dd>
-                    <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />
-                    {problem(k) && <span className="field-problem">{problem(k)}</span>}
-                  </dd>
-                </div>
-              ),
-            )}
+            <div>
+              <dt>{T.common.canonStatus}</dt>
+              <dd>{e.canon_label}</dd>
+            </div>
           </dl>
         )
       )}
+      {!apart && <EntryFields ed={ed} onOpen={onOpen} />}
       {(ed.editing || e.aliases.length > 0) && <h2 className="side-heading">{T.entry.aliases}</h2>}
       <Chips words={T.entry.alias} items={e.aliases} editing={ed.editing} onChange={(v) => shared(setAliases(e.id, v), { aliases: v })} />
       {(ed.editing || e.tags.length > 0) && <h2 className="side-heading">{T.common.tags}</h2>}
@@ -774,7 +813,7 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
               ([id, words, n]) =>
                 n > 0 && (
                   <li key={id}>
-                    <button type="button" className="tree-item leaf link" onClick={() => jumpTo(id)}>
+                    <button type="button" className="tree-item leaf link" onClick={() => onJump(id)}>
                       {words(n)}
                     </button>
                   </li>

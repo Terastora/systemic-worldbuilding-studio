@@ -156,6 +156,7 @@ export const T = {
       overview: "Overview",
       closePage: "Close page",
       details: "Show or hide details",
+      view: "Article or facts of an entry",
       newEntry: "New entry of this type",
       theme: "Dark or light mode",
     },
@@ -222,6 +223,16 @@ export const T = {
     universe: "Rename universe",
     name: "Universe name",
     folderKept: "The folder on the disk keeps its name.",
+  },
+  /** The two views of an entry's page, and the way up from it. */
+  views: {
+    view: "View",
+    article: "Article",
+    facts: "Facts",
+    showArticle: "Show article",
+    showFacts: "Show facts",
+    noFacts: "No facts yet. Edit the entry to fill in its dates and fields.",
+    where: "Where this page is",
   },
   tabs: {
     keep: "Keep editing",

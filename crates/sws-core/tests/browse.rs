@@ -158,3 +158,19 @@ fn backlinks_come_only_from_the_version_resolved_in_the_timeline() {
     );
     assert_eq!(linked("alt", "oren"), ["Saltmarch"]);
 }
+
+#[test]
+fn categories_say_which_type_they_are_a_kind_of() {
+    let tmp = tempfile::tempdir().unwrap();
+    let u = world(tmp.path());
+    let noble = u.create_type("Noble", Some("person")).unwrap().id;
+    let parent = |id: &str| {
+        let all = u.categories("canon").unwrap();
+        all.into_iter()
+            .find(|c| c.type_id == id)
+            .unwrap()
+            .parent_type_id
+    };
+    assert_eq!(parent(&noble).as_deref(), Some("person"));
+    assert_eq!(parent("person"), None);
+}

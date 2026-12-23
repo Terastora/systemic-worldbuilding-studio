@@ -14,6 +14,7 @@ export const COMMANDS = {
   overview: "Alt+Home",
   closePage: "Ctrl+W",
   details: "Ctrl+Shift+D",
+  view: "Ctrl+Shift+L",
   newEntry: "Ctrl+Shift+N",
   theme: "",
 } as const;

@@ -1,6 +1,6 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
+import { ListTree, TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, ChevronRight, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   archiveEntry,
   beforeClose,
@@ -35,6 +35,7 @@ import {
 import Attachments, { FILE, type FileActions, useTaking } from "./Attachments";
 import Backups from "./Backups";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
+import Crumbs from "./Crumbs";
 import EntryFiles from "./EntryFiles";
 import Export from "./Export";
 import { useFiles } from "./files";
@@ -42,7 +43,8 @@ import FolderTree, { type FolderActions } from "./Folders";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
-import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
+import { DeleteDialog, EntryArticle, EntryDetails, jumpTo, useEntryEditor } from "./EntryEditor";
+import { Facts, useEntryView, ViewSwitch } from "./EntryViews";
 import { type MenuItem, PageMenu, type Target } from "./pictures";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
@@ -149,6 +151,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       return !v;
     });
   const fail = (err: unknown) => setError(errorMessage(err));
+  const [entryView, setEntryView] = useEntryView();
   // Narrow windows: the details go under the article, and narrower still the sidebar becomes a drawer.
   const narrow = useMedia("(max-width: 999px)");
   const slim = useMedia("(max-width: 759px)");
@@ -304,7 +307,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [deleting, setDeleting] = useState(false);
   /** The universe's name is being written on the overview. */
   const [renaming, setRenaming] = useState(false);
-  useEffect(() => setRenaming(false), [active]);
+  const renameNext = useRef(false);
+  useEffect(() => {
+    setRenaming(renameNext.current);
+    renameNext.current = false;
+  }, [active]);
   const [showHistory, setShowHistory] = useState(false);
   /** What was typed last is saved first, so it is in the history too. */
   const historyOf = (id: string) => {
@@ -609,12 +616,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (page.current) page.current.scrollTop = 0;
     if (backdrop.current) backdrop.current.style.translate = "";
   }, [active]);
-  const holding = useTaking(page, ed.editing && entry?.id === active ? (list) => files.add(active, list) : null);
+  const holding = useTaking(page, ed.editing && entry?.id === active ? (list) => inArticle(() => files.add(active, list)) : null);
   const toPage = () => page.current?.focus({ preventScroll: true });
   // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
   useEffect(() => {
     if (document.activeElement === document.body && !document.querySelector("[aria-modal]")) toPage();
-  }, [active, ed.draft, ed.editing, tabs.length, showDetails]);
+  }, [active, ed.draft, ed.editing, tabs.length, showDetails, entryView]);
   /** The page just opened, said aloud unless the focus went there, which says it too. */
   const [opened, setOpened] = useState("");
   useEffect(() => setOpened(document.activeElement === page.current ? "" : T.workspace.shown(named(history[pos].name))), [active]);
@@ -623,6 +630,18 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   useEffect(() => {
     if (found) toPage();
   }, [found]);
+  /** From the keys or a menu the author may be far down the page, where the other view has nothing to show. */
+  const turnView = () => {
+    const to = entryView === "facts" ? "article" : "facts";
+    setEntryView(to);
+    if (page.current) page.current.scrollTop = 0;
+    setOpened(T.views[to]);
+  };
+  /** Pictures and files stand in the article only. */
+  const inArticle = (run: () => void) => {
+    flushSync(() => setEntryView("article"));
+    run();
+  };
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
   const [theme, toggleTheme] = useTheme();
@@ -714,7 +733,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                     { id: "edit", label: T.workspace.editNamed(named(entry.name)), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
                     { label: T.workspace.archiveNamed(named(entry.name)), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
                   ]),
-            ...(entry.archived ? [] : [{ label: T.files.add, icon: <Paperclip {...icon} />, run: () => fileActions.current?.choose?.() }]),
+            ...(entry.archived ? [] : [{ label: T.files.add, icon: <Paperclip {...icon} />, run: () => inArticle(() => fileActions.current?.choose?.()) }]),
+            { id: "view", label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, icon: entryView === "facts" ? <BookOpen {...icon} /> : <ListTree {...icon} />, run: turnView },
             { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
             { label: T.ties.of(named(entry.name)), icon: <Network {...icon} />, run: () => openTies(entry) },
           ] as Command[])
@@ -776,6 +796,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
     const filing = at.filed === undefined ? [] : (folderActions.current?.entry(id, at.name, at.filed) ?? []);
     if (at.owner === "universe" && !isCard && active === OVERVIEW) own.push({ label: T.rename.item, keys: "F2", icon: <Pencil size={15} aria-hidden="true" />, run: () => setRenaming(true) });
+    if (at.owner === "universe" && isCard)
+      own.push(
+        { label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => open(overview) },
+        { label: T.rename.item, icon: <Pencil size={15} aria-hidden="true" />, run: () => ((renameNext.current = true), open(overview)) },
+      );
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
       if (isCard && active !== at.owner) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
@@ -804,7 +829,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             open({ id, name: at.name });
           },
         });
-      if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => fileActions.current?.choose?.() });
+      if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => inArticle(() => fileActions.current?.choose?.()) });
+      if (here && !isCard) own.push({ label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, keys: shortcuts.view, icon: entryView === "facts" ? <BookOpen size={15} aria-hidden="true" /> : <ListTree size={15} aria-hidden="true" />, run: turnView });
       if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
       if (!at.ties) own.push({ label: who ? T.ties.of(who) : T.ties.show, icon: <Network size={15} aria-hidden="true" />, run: () => openTies({ id, name: at.name }) });
       else {
@@ -878,7 +904,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             <p className="side-empty">{T.workspace.countHere(activeCategory.count)}</p>
           </>
         ) : (
-          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} />
+          entry && <EntryDetails ed={ed} kept={files.list(entry.id)} onOpen={open} onShared={() => (stale(), setEntries({}))} apart={entryView === "facts"} onJump={(id) => inArticle(() => jumpTo(id))} />
         )}
       </div>
     </aside>
@@ -1188,8 +1214,11 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onRestore={() => restoreEntry(entry.id).then(reloadEntry).catch(fail)}
               onDelete={() => setDeleting(true)}
               onHistory={openHistory}
+              crumbs={<Crumbs universe={universe.name} types={categories} entry={entry} name={ed.draft?.name ?? entry.name} onUniverse={() => open(overview)} onType={openCategory} />}
+              views={<ViewSwitch view={entryView} onView={setEntryView} />}
+              facts={entryView === "facts" ? <Facts ed={ed} onOpen={open} /> : undefined}
             >
-              {ed.draft && (
+              {ed.draft && entryView === "article" && (
                 <Attachments
                   key={`files|${timeline}|${ed.draft.id}`}
                   files={files}

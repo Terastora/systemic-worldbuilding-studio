@@ -3,4 +3,8 @@
 /**
  * An entity type with how many entries are visible in the timeline.
  */
-export type Category = { type_id: string, key: string, name: string, count: number, };
+export type Category = { type_id: string, key: string, name: string, count: number, 
+/**
+ * The type it is a kind of.
+ */
+parent_type_id: string | null, };
