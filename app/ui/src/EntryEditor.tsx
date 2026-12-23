@@ -730,7 +730,13 @@ function Why({ c, label, from, timeline, id, onClose, onEditType }: { c: Calcula
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => box.current!.focus(), []);
   useEffect(() => {
-    explainCalculation(timeline, id, c.key).then(setWhy).catch((err) => setError(errorMessage(err)));
+    let live = true;
+    explainCalculation(timeline, id, c.key)
+      .then((why) => live && (setWhy(why), setError("")))
+      .catch((err) => live && (setWhy(null), setError(errorMessage(err))));
+    return () => {
+      live = false;
+    };
   }, [c, timeline, id]);
   useLayoutEffect(() => {
     const at = from.getBoundingClientRect();

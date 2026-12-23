@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::expression::{Phrase, member};
-use crate::types::tidy;
+use crate::types::{check_key, key_used, tidy};
 use crate::{EnumOption, Mistake};
 
 /// Entries looked at to find some that show what a calculation does, how many are shown, and the time for it.
@@ -147,14 +147,7 @@ impl Universe {
     ) -> Result<Checked, CoreError> {
         let _taken_back = self.conn.unchecked_transaction()?;
         let info = self.type_info(type_id)?;
-        // What it refuses about other fields is for the review.
-        let refused = self.write_schema(&info, &tidy(fields)).err();
-        if let Some(why) = refused
-            && self.type_info(type_id)?.schema_version == info.schema_version
-        {
-            return Err(why);
-        }
-        let plan = self.plan(type_id)?;
+        let plan = self.plan_with(&info, fields)?;
         let not_found = || CoreError::NotFound(format!("field {field_id}"));
         let step = plan.step(field_id).ok_or_else(not_found)?;
         // Not itself, nor what needs it: that would go round in a circle.
@@ -197,6 +190,61 @@ impl Universe {
                 })
             }
         }
+    }
+
+    /// How the type would be worked out with `fields`. The caller takes the writing back.
+    fn plan_with(&self, info: &TypeInfo, fields: &[FieldDef]) -> Result<Plan, CoreError> {
+        // What it refuses about other fields is for the review.
+        let refused = self.write_schema(info, &tidy(fields)).err();
+        if let Some(why) = refused
+            && self.type_info(&info.id)?.schema_version == info.schema_version
+        {
+            return Err(why);
+        }
+        self.plan(&info.id)
+    }
+
+    /// `fields`, which may all be unsaved, with another key for one of them, also in every calculation among them that
+    /// can be read. Refuses a key that isn't valid or free. Writes nothing.
+    pub fn with_new_key(
+        &self,
+        type_id: &str,
+        fields: &[FieldDef],
+        field_id: &str,
+        key: &str,
+    ) -> Result<Vec<FieldDef>, CoreError> {
+        check_key(key)?;
+        let _taken_back = self.conn.unchecked_transaction()?;
+        let info = self.type_info(type_id)?;
+        let mut others = fields.iter().filter(|f| f.id != field_id);
+        if self.keys_around(&info)?.contains(key) || others.any(|f| f.key == key) {
+            return Err(key_used(key));
+        }
+        let mut fields = fields.to_vec();
+        let plan = self.plan_with(&info, &fields)?;
+        let not_found = || CoreError::NotFound(format!("field {field_id}"));
+        let field = fields.iter_mut().find(|f| f.id == field_id);
+        let old = std::mem::replace(&mut field.ok_or_else(not_found)?.key, key.into());
+        let family = self.subtree(type_id)?;
+        let change =
+            |path: &[String]| (plan.key_of(path, &family)? == old).then(|| key.to_string());
+        for f in &mut fields {
+            let Some(step) = plan.step(&f.id) else {
+                continue;
+            };
+            let Some(calculation) = &f.calculation else {
+                continue;
+            };
+            let read = step.read.as_ref().ok();
+            // One with an empty blank has no text yet, but its other blanks have keys.
+            if read.is_none() && !calculation.expression.is_empty() {
+                continue;
+            }
+            let new = renamed(calculation, read, &plan.shape, &change)
+                .map_err(|why| too_long(f, &step.type_name, &why))?;
+            f.calculation = Some(new);
+        }
+        Ok(fields)
     }
 
     fn examples(
@@ -402,12 +450,13 @@ impl Universe {
         let gives = if labels.len() > 1 { "give" } else { "gives" };
         out.note = format!("{} {gives} only the year.", labels.join(" and "));
         if let [first, .., last] = &results[..] {
-            let next = |a: &str, b: &str| Some(b.parse::<f64>().ok()? - a.parse::<f64>().ok()?);
-            out.note += &match next(first, last) {
-                Some(apart) if apart > 1.0 => {
-                    format!(" Depending on the day, it is between {first} and {last}.")
-                }
-                _ => format!(" Depending on the day, it is {}.", results.join(" or ")),
+            let numbers: Option<Vec<f64>> = results.iter().map(|r| r.parse().ok()).collect();
+            // Between two whole numbers next to each other there is no other, if it gives only whole ones.
+            let no_other = numbers
+                .is_none_or(|n| n.iter().all(|n| n.fract() == 0.0) && n[n.len() - 1] - n[0] <= 1.0);
+            out.note += &match no_other {
+                false => format!(" Depending on the day, it is between {first} and {last}."),
+                true => format!(" Depending on the day, it is {}.", results.join(" or ")),
             };
         }
         Ok(out)

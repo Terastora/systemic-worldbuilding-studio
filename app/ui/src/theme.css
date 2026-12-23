@@ -3068,6 +3068,12 @@ button.primary.danger {
   color: var(--link);
   font-weight: 400;
 }
+.crash {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+}
+
 /* Calculated fields (#23): how one is worked out, in the type editor and on an entry's page. */
 .calc-mark {
   flex: none;

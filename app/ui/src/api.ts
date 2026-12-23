@@ -138,6 +138,8 @@ export const previewTypeChange = (id: string, fields: FieldDef[], baseVersion: n
 /** Tries the calculation of one of `fields`, which may all be unsaved. */
 export const checkCalculation = (timeline: string, typeId: string, fields: FieldDef[], fieldId: string) =>
   invoke<Checked>("check_calculation", { timeline, typeId, fields, fieldId });
+/** `fields`, which may all be unsaved, with another key for one of them, also in their calculations. */
+export const withNewKey = (typeId: string, fields: FieldDef[], fieldId: string, key: string) => invoke<FieldDef[]>("with_new_key", { typeId, fields, fieldId, key });
 export const explainCalculation = (timeline: string, id: string, key: string) =>
   invoke<Explained>("explain_calculation", { timeline, id, key });
 export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>

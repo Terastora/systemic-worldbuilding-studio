@@ -490,10 +490,10 @@ fn in_order(calculations: &[&FieldDef]) -> (Vec<usize>, HashMap<usize, String>) 
     (walk.order, walk.circles)
 }
 
-/// The calculation's blanks and text with other keys.
+/// The calculation's blanks and text with other keys. `read`: its text, if there is one.
 fn renamed(
     calculation: &Calculation,
-    read: &Expression,
+    read: Option<&Expression>,
     shape: &Shape,
     change: &dyn Fn(&[String]) -> Option<String>,
 ) -> Result<Calculation, String> {
@@ -513,12 +513,20 @@ fn renamed(
             .unwrap_or_else(|| text.clone())
     };
     Ok(Calculation {
-        expression: read.renamed(change)?,
+        expression: read.map_or(Ok(String::new()), |read| read.renamed(change))?,
         chosen: calculation.chosen.as_ref().map(|c| Chosen {
             recipe: c.recipe.clone(),
             blanks: c.blanks.iter().map(blank).collect(),
         }),
     })
+}
+
+pub(crate) fn updated(name: &str) -> String {
+    format!("Update the calculation {name}, which uses it")
+}
+
+fn too_long(f: &FieldDef, type_name: &str, why: &str) -> CoreError {
+    bad(format!("{} ({type_name}) with the new key: {why}", f.label))
 }
 
 /// By the type's id.
@@ -700,9 +708,9 @@ impl Universe {
         Ok(())
     }
 
-    /// Writes `fields` as the own fields of a type, and the new keys into every calculation that uses a renamed
-    /// one, then checks all calculations. In the caller's transaction. Returns what it did to calculations, in
-    /// words. One whose text differs from the stored one is taken as written with the new keys.
+    /// Writes `fields` as the own fields of a type, and the new keys into every calculation of another type that
+    /// uses a renamed one, then checks all calculations. In the caller's transaction. Returns which calculations
+    /// have new keys, in words. Those in `fields` are taken as written: they have the new keys (`with_new_key`).
     pub(crate) fn write_schema(
         &self,
         info: &TypeInfo,
@@ -743,14 +751,15 @@ impl Universe {
                 let Some(calculation) = &mut f.calculation else {
                     continue;
                 };
-                if old.field.calculation.as_ref() != Some(calculation) {
-                    continue;
-                }
+                let stored = old.field.calculation.as_ref();
                 let name = match this {
                     true => format!("'{}'", f.label),
                     false => format!("'{}' ({})", f.label, old.type_name),
                 };
                 let Ok(read) = &old.read else {
+                    if stored != Some(calculation) {
+                        continue;
+                    }
                     let reaches = done.family.contains(type_id)
                         || plan.targets.values().any(|t| {
                             let target = t.type_id.as_ref();
@@ -765,14 +774,16 @@ impl Universe {
                     }
                     continue;
                 };
-                let new = renamed(calculation, read, &plan.shape, &change).map_err(|why| {
-                    let (label, of) = (&f.label, &old.type_name);
-                    bad(format!("{label} ({of}) with the new key: {why}"))
-                })?;
-                if new != *calculation {
+                let Some(stored) = stored else { continue };
+                let new = match renamed(stored, Some(read), &plan.shape, &change) {
+                    Ok(new) => new,
+                    Err(_) if this => continue,
+                    Err(why) => return Err(too_long(f, &old.type_name, &why)),
+                };
+                if new != *stored && (!this || new == *calculation) {
                     *calculation = new;
                     changed.insert(f.id.clone());
-                    told.push(format!("Update the calculation {name}, which uses it"));
+                    told.push(updated(&name));
                 }
             }
             if this || !changed.is_empty() {

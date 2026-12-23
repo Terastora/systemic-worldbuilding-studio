@@ -125,21 +125,21 @@ test("one_written_by_hand_opens_as_text_and_says_what_it_reads_as", async () => 
 test("a_mistake_is_marked_at_its_place_with_its_remedy", async () => {
   fields[1].calculation = { expression: "entry.sons" };
   const kept = await show();
-  answer = (field) => (field.calculation!.expression.includes("died") ? { mistakes: [{ start: 24, end: 28, message: "Person has no field called “died”.", instead: "_to" }] } : { reads: [{ text: "Fine", name: false }] });
+  answer = (field) => (field.calculation!.expression.includes("died") ? { mistakes: [{ start: 25, end: 29, message: "Person has no field called “died”.", instead: "_to" }] } : { reads: [{ text: "Fine", name: false }] });
   const box = screen.getByLabelText("The calculation");
   fireEvent.change(box, { target: { value: "years(entry._from, entry.died)" } });
   fireEvent.change(box, { target: { value: "years(entry._from, entry.died) " } });
   const told = await screen.findByText("Person has no field called “died”.");
   expect(checked()).not.toContain("years(entry._from, entry.died)");
   expect([box.getAttribute("aria-invalid"), document.getElementById(box.getAttribute("aria-describedby")!)]).toEqual(["true", told]);
-  expect(document.querySelector(".expr .wrong")!.textContent).toBe(".die");
+  expect(document.querySelector(".expr .wrong")!.textContent).toBe("died");
   expect(screen.getByText("Results come back once the calculation can be read.")).toBeTruthy();
   const review = screen.getByRole("button", { name: "Review and apply" });
   expect(review.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(review);
   expect(invoke.mock.calls.some((c) => c[0] === "preview_type_change")).toBe(false);
   press("Use To instead");
-  expect(now(kept)!.expression).toBe("years(entry._from, entry_tod) ");
+  expect(now(kept)!.expression).toBe("years(entry._from, entry._to) ");
   await waitFor(() => expect(review.getAttribute("aria-disabled")).toBe("false"));
 });
 
@@ -171,12 +171,96 @@ test("a_new_calculated_field_starts_with_a_sentence", async () => {
   expect(screen.queryByText("How it is worked out")).toBeNull();
 });
 
-test("a_key_changed_on_the_way_goes_into_calculations_that_arent_saved", async () => {
+const list = () => within(screen.getByRole("list", { name: "Fields" }));
+/** The core's part, for calculations as simple as these. */
+const answerKeys = () => {
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: { fields: FieldDef[]; fieldId: string; key: string }) => {
+    if (cmd !== "with_new_key") return plain(cmd, args);
+    if (!/^[a-z]\w*$/.test(args.key)) throw { kind: "InvalidType", message: `'${args.key}' isn't a valid key` };
+    const old = args.fields.find((x) => x.id === args.fieldId)!.key;
+    return args.fields.map((x) => ({ ...x, ...(x.calculation ? { calculation: JSON.parse(JSON.stringify(x.calculation).replaceAll(`entry.${old}`, `entry.${args.key}`)) } : {}) }));
+  });
+};
+const asked = () => invoke.mock.calls.filter((c) => c[0] === "with_new_key").map((c) => [c[1].fields.find((x: FieldDef) => x.id === c[1].fieldId).key, c[1].key]);
+
+test("a_new_key_goes_into_the_calculations_once_its_box_is_left", async () => {
+  answerKeys();
   const kept = await show();
   press(/^Reckon with numbers/);
-  fireEvent.click(within(screen.getByRole("list", { name: "Fields" })).getByRole("button", { name: "Sons" }));
-  fireEvent.change(screen.getByLabelText("Key"), { target: { value: "heirs" } });
-  expect(now(kept)).toEqual({ expression: "entry.heirs + 1", chosen: { recipe: "reckon", blanks: ["entry.heirs", "+", "1"] } });
+  fireEvent.click(list().getByRole("button", { name: "Sons" }));
+  const key = screen.getByLabelText<HTMLInputElement>("Key");
+  // Neither an empty box nor half a key gets anywhere.
+  for (const value of ["", "sons (o", "he", "heirs"]) fireEvent.change(key, { target: { value } });
+  expect(now(kept)!.expression).toBe("entry.sons + 1");
+  expect(asked()).toEqual([]);
+  fireEvent.blur(key);
+  await waitFor(() => expect(now(kept)).toEqual({ expression: "entry.heirs + 1", chosen: { recipe: "reckon", blanks: ["entry.heirs", "+", "1"] } }));
+  expect(asked()).toEqual([["sons", "heirs"]]);
+
+  fireEvent.change(key, { target: { value: "sons (o" } });
+  fireEvent.blur(key);
+  expect((await screen.findByRole("alert")).textContent).toBe("'sons (o' isn't a valid key");
+  expect(key.value).toBe("heirs");
+  expect(now(kept)!.expression).toBe("entry.heirs + 1");
+});
+
+test("review_waits_for_the_new_key", async () => {
+  fields[1].calculation = { expression: "entry.sons + 1" };
+  answerKeys();
+  await show();
+  fireEvent.click(list().getByRole("button", { name: "Sons" }));
+  const leave = (value: string) => {
+    fireEvent.change(screen.getByLabelText("Key"), { target: { value } });
+    fireEvent.blur(screen.getByLabelText("Key"));
+    press("Review and apply");
+  };
+  const previews = () => invoke.mock.calls.filter((c) => c[0] === "preview_type_change");
+  leave("no good");
+  await screen.findByRole("alert");
+  expect(previews()).toEqual([]);
+  leave("heirs");
+  await screen.findByRole("dialog");
+  expect(previews()[0][1].fields[1].calculation.expression).toBe("entry.heirs + 1");
+});
+
+test("a_new_fields_key_stays_once_a_calculation_uses_it", async () => {
+  const kept = await show();
+  press(/^Reckon with numbers/);
+  fields = kept.fields!;
+  press("Add field");
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Sons-in-law" } });
+  const key = () => screen.getByLabelText<HTMLInputElement>("Key").value;
+  expect(key()).toBe("sons_in_law");
+  fireEvent.click(list().getByRole("button", { name: "Age Calculated" }));
+  press("Write it yourself");
+  fireEvent.change(screen.getByLabelText("The calculation"), { target: { value: "entry.sons_in_law" } });
+  fireEvent.click(list().getByRole("button", { name: "Sons-in-law" }));
+  fireEvent.change(screen.getByLabelText("Label"), { target: { value: "In-laws" } });
+  expect(key()).toBe("sons_in_law");
+});
+
+test("a_sentence_nothing_fitted_is_filled_once_something_does", async () => {
+  const all = offers.splice(3);
+  try {
+    const kept = await show();
+    press(/^Reckon with numbers/);
+    expect(screen.getByText(/^This needs a field with a number/)).toBeTruthy();
+    offers.push(...all);
+    press("Add field");
+    fireEvent.click(list().getByRole("button", { name: "Age Calculated" }));
+    await waitFor(() => expect(now(kept)!.expression).toBe("entry.sons + 1"));
+    expect(screen.queryByText(/^This needs a field with a number/)).toBeNull();
+  } finally {
+    if (offers.length < 4) offers.push(...all);
+  }
+});
+
+test("another_parent_is_another_try", async () => {
+  await show();
+  const before = checked().length;
+  fireEvent.change(screen.getByLabelText("Inherits from"), { target: { value: "" } });
+  await waitFor(() => expect(checked().length).toBe(before + 1));
 });
 
 test("a_right_click_on_a_field_offers_everything", async () => {

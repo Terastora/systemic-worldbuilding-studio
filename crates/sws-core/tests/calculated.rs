@@ -84,7 +84,33 @@ fn world() -> World {
 impl World {
     fn apply(&mut self, ty: &str, fields: &[FieldDef]) -> Result<(), CoreError> {
         let version = self.u.type_info(ty)?.schema_version;
-        self.u.apply_type_change(ty, fields, version).map(drop)
+        let fields = self.rekeyed(ty, fields)?;
+        self.u.apply_type_change(ty, &fields, version).map(drop)
+    }
+    /// As the editor does it: each new key goes into the calculations by `with_new_key`, except those edited since.
+    fn rekeyed(&self, ty: &str, fields: &[FieldDef]) -> Result<Vec<FieldDef>, CoreError> {
+        let stored = self.u.type_info(ty)?.fields;
+        let of = |id: &str| stored.iter().find(|o| o.id == id);
+        let new = fields
+            .iter()
+            .filter(|f| of(&f.id).is_some_and(|o| o.key != f.key));
+        let mut now = stored.clone();
+        for (i, f) in new.clone().enumerate() {
+            now = self.u.with_new_key(ty, &now, &f.id, &format!("tmp_{i}"))?;
+        }
+        now.retain(|n| fields.iter().any(|f| f.id == n.id));
+        for f in new {
+            now = self.u.with_new_key(ty, &now, &f.id, &f.key)?;
+        }
+        let one = |f: &FieldDef| {
+            let mut f = f.clone();
+            if of(&f.id).is_some_and(|o| o.calculation == f.calculation) {
+                let now = now.iter().find(|n| n.id == f.id).unwrap();
+                f.calculation.clone_from(&now.calculation);
+            }
+            f
+        };
+        Ok(fields.iter().map(one).collect())
     }
     /// Applies the type's fields as `edit` leaves them.
     fn change(&mut self, ty: &str, edit: impl Fn(&mut Vec<FieldDef>)) -> Result<(), CoreError> {
@@ -549,6 +575,110 @@ fn a_new_key_goes_into_every_calculation_that_uses_it() {
     );
 }
 
+/// While nothing is saved: by position, so not in quotes, and through links to the same type.
+#[test]
+fn a_new_key_goes_into_calculations_that_are_not_saved() {
+    let mut w = world();
+    let person = w.person.clone();
+    let link = |kind: &str, key: &str| f(key, key, kind, json!({"target_type": person}));
+    let (father, kin) = (link("reference", "father"), link("reference_list", "kin"));
+    w.change(&person, |fields| {
+        fields.extend([father.clone(), kin.clone()])
+    })
+    .unwrap();
+    let stored = w.types();
+    let mut fields = w.u.type_info(&person).unwrap().fields;
+    fields.push(f("sons_2", "Others", "number", json!({})));
+    let text = r#"entry.sons + entry.sons_2 + entry.father.sons + sum(entry.kin.map(x, x.sons)) > 1 ? "entry.sons" : "x.sons""#;
+    fields.push(calc("new", "New", text));
+    let mut unfinished = calc("open", "", "");
+    let blanks = ["entry.sons", "+", ""].map(String::from).to_vec();
+    unfinished.calculation.as_mut().unwrap().chosen = Some(sws_core::Chosen {
+        recipe: "reckon".into(),
+        blanks,
+    });
+    fields.push(unfinished);
+    fields.push(calc("wrong", "Wrong", "entry.sons +"));
+    let of = |fields: &[FieldDef], key: &str| {
+        let field = fields.iter().find(|f| f.key == key).unwrap();
+        field.calculation.clone().unwrap()
+    };
+    let new =
+        w.u.with_new_key(&person, &fields, "f-sons", "heirs")
+            .unwrap();
+    assert_eq!(
+        of(&new, "new").expression,
+        r#"entry.heirs + entry.sons_2 + entry.father.heirs + sum(entry.kin.map(x, x.heirs)) > 1 ? "entry.sons" : "x.sons""#
+    );
+    assert_eq!(
+        of(&new, "share").expression,
+        "entry.total / entry.heirs",
+        "a saved one too"
+    );
+    let open = of(&new, "open");
+    assert_eq!(
+        (open.expression.as_str(), &open.chosen.unwrap().blanks[0]),
+        ("", &"entry.heirs".to_string())
+    );
+    assert_eq!(
+        of(&new, "wrong").expression,
+        "entry.sons +",
+        "the mistake stays to be seen"
+    );
+    // Back again, and nothing is left of it.
+    assert_eq!(
+        w.u.with_new_key(&person, &new, "f-sons", "sons").unwrap(),
+        fields
+    );
+
+    for (key, why) in [
+        ("sons (o", "isn't a valid key"),
+        ("", "isn't a valid key"),
+        ("sons_2", "already used"),
+        ("rank", "already used"),
+    ] {
+        let error =
+            w.u.with_new_key(&person, &fields, "f-sons", key)
+                .unwrap_err();
+        assert!(error.to_string().contains(why), "{error}");
+    }
+    assert_eq!(w.types(), stored);
+}
+
+/// `b` becomes `c`, `a` becomes `b`, and then the author writes `entry.b`: the same text as before, another field.
+#[test]
+fn the_text_is_taken_as_written_even_if_it_is_the_old_one() {
+    let mut w = world();
+    let lone = w.u.create_type("Lone", None).unwrap().id;
+    let number = |key: &str| f(key, key, "number", json!({}));
+    w.apply(
+        &lone,
+        &[number("a"), number("b"), calc("n", "N", "entry.b + 1")],
+    )
+    .unwrap();
+    let id = w.add(&lone, "One", json!({"a": 1, "b": 2}));
+    let info = w.u.type_info(&lone).unwrap();
+    let fields = w.u.with_new_key(&lone, &info.fields, "f-b", "c").unwrap();
+    let mut fields = w.u.with_new_key(&lone, &fields, "f-a", "b").unwrap();
+    let told = |w: &World, fields: &[FieldDef]| -> Vec<String> {
+        let ops = w.u.preview_type_change(&lone, fields, info.schema_version);
+        ops.unwrap().into_iter().map(|op| op.description).collect()
+    };
+    assert_eq!(
+        told(&w, &fields),
+        [
+            "Rename key 'a' to 'b'",
+            "Rename key 'b' to 'c'",
+            "Update the calculation 'N', which uses it"
+        ]
+    );
+    expression(&mut fields, "n", "entry.b + 1");
+    assert_eq!(told(&w, &fields).len(), 2);
+    w.u.apply_type_change(&lone, &fields, info.schema_version)
+        .unwrap();
+    assert_eq!(w.told(&id, "n"), "2");
+}
+
 /// The author edits a calculation and a key in one go: the text already has the new key.
 #[test]
 fn an_edited_calculation_is_taken_with_the_new_keys() {
@@ -889,6 +1019,7 @@ fn a_new_key_names_the_calculations_it_cant_be_put_into() {
         let info = w.u.type_info(ty).unwrap();
         let mut fields = info.fields.clone();
         rename(&mut fields, from, "other");
+        let fields = w.rekeyed(ty, &fields).unwrap();
         let ops = w.u.preview_type_change(ty, &fields, info.schema_version);
         let ops = ops.unwrap().into_iter().map(|op| op.description);
         ops.filter(|d| d.contains("can't be read"))
@@ -995,7 +1126,7 @@ fn sentence(reads: &[sws_core::Phrase]) -> String {
 /// While a calculation is being made: nothing is saved yet, and nothing is written.
 #[test]
 fn a_calculation_is_tried_before_it_is_saved() {
-    let w = world();
+    let mut w = world();
     let noble = w.u.create_type("Noble", Some(&w.person)).unwrap().id;
     let (edda, ..) = edda(&w);
     for n in 1..=6 {
@@ -1003,6 +1134,11 @@ fn a_calculation_is_tried_before_it_is_saved() {
         w.dates("canon", &id, "year 1", &format!("year {n}0"));
     }
     w.add(&w.person, "Zoe", json!({"sons": 1}));
+    let mut of_fief = w.u.type_info(&w.fief).unwrap().fields;
+    let elder = json!({"options": [{"key": "elder", "label": "Elder"}]});
+    of_fief.push(f("taxed", "Taxed", "boolean", json!({})));
+    of_fief.push(f("rank", "Rank", "enum", elder));
+    w.apply(&w.fief.clone(), &of_fief).unwrap();
     let stored = w.types();
     let mut fields = w.u.type_info(&w.person).unwrap().fields;
     rename(&mut fields, "sons", "heirs");
@@ -1061,7 +1197,10 @@ fn a_calculation_is_tried_before_it_is_saved() {
         let within = found.offers[i].within.iter();
         within.map(|o| o.text.as_str()).collect()
     };
-    assert_eq!(within(6), ["._name", "._from", "._to", ".income"]);
+    assert_eq!(
+        within(6),
+        ["._name", "._from", "._to", ".income", ".taxed", ".rank"]
+    );
     assert_eq!(found.offers[4].options[1].label, "High born");
     let offered = |id: &str, key: &str| {
         let text = format!("entry.{key}");
@@ -1081,7 +1220,8 @@ fn a_calculation_is_tried_before_it_is_saved() {
         "entry.heirs / 2.5",
         "entry.heirs * entry.age",
         "count(entry.fiefs)",
-        "count(entry.fiefs.filter(x, has(x.income)))",
+        "count(entry.fiefs.filter(x, x.taxed))",
+        r#"count(entry.fiefs.filter(x, x.rank == "elder"))"#,
         "entry.home._name",
         r#"entry.heirs < 10 ? "Yes" : "a \"No\" \\""#,
         r#"entry.rank == "high" ? "Yes" : "No""#,
@@ -1119,7 +1259,19 @@ fn a_calculation_is_tried_before_it_is_saved() {
 
 #[test]
 fn a_page_explains_its_results() {
-    let w = world();
+    let mut w = world();
+    let mut fields = w.u.type_info(&w.person).unwrap().fields;
+    for (key, text) in [
+        ("parts", "days(entry._from, entry._to) / 365"),
+        ("later", "years(entry._from, inYear(year(entry._to) + 10))"),
+        (
+            "word",
+            r#"years(entry._from, entry._to) > 45 ? "Old" : "Young""#,
+        ),
+    ] {
+        fields.push(calc(key, key, text));
+    }
+    w.apply(&w.person.clone(), &fields).unwrap();
     let noble = w.u.create_type("Noble", Some(&w.person)).unwrap().id;
     let (_, salt, fen) = edda(&w);
     let ida = w.add(
@@ -1154,6 +1306,14 @@ fn a_page_explains_its_results() {
         age.note,
         "From gives only the year. Depending on the day, it is 45 or 46."
     );
+    let note = explain("parts").note;
+    assert!(
+        note.contains("it is between 45.") && note.ends_with(" and 46.01."),
+        "{note}"
+    );
+    let later = explain("later");
+    assert_eq!((later.inputs.len(), later.span), (2, false));
+    assert!(explain("word").note.ends_with("it is Old or Young."));
     assert_eq!(inputs("old"), pairs(&[("Age", "about 46")]));
     assert!(explain("old").note.contains("only the year"));
     assert_eq!(

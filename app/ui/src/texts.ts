@@ -8,6 +8,11 @@ const entries = (n: number) => count(n, "entry", "entries");
 
 export const T = {
   appName: "Systemic Worldbuilding Studio",
+  crash: {
+    title: "Something went wrong on this page",
+    text: "The app can't show it any more. What was saved is safe; reload to go on, then open your universe again.",
+    reload: "Reload",
+  },
   common: {
     cancel: "Cancel",
     close: "Close",
@@ -477,6 +482,7 @@ export const T = {
     backupFirst: "A backup is made first when stored values change.",
     back: "Back",
     apply: "Apply",
+    goneEntry: "an entry that is archived or no longer exists",
     previewOf: (entry: string) => `Preview: ${entry}`,
     editField: "Edit this field",
     up: "Move up",
