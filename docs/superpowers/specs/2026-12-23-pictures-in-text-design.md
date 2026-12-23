@@ -48,4 +48,8 @@ Written under the picture, it belongs to that place. Left empty, the caption fro
 - `validate` names an article with a picture that isn't stored. An export without history has the files texts mention.
 - The copy of the entries as text files has no pictures: the line becomes *Picture: caption*.
 - History draws them in the texts it compares.
-- In Markdown mode, Place in the text, dropping and pasting put the line before the paragraph with the cursor.
+- In Markdown mode, Place in the text and pasting put the line before the paragraph, list, table or code with the cursor,
+  dropping before the one it was dropped on.
+- A dropped or pasted file is placed when it is stored. Until then its place moves with the text; when it comes, the
+  cursor and the page stay where they are. If that text was closed meanwhile, the app says that it was only attached.
+- Pictures pasted with text into a table go after the table.

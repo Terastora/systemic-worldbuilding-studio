@@ -164,5 +164,16 @@ fn a_search_finds_the_caption_and_never_shows_the_address() {
         find("quay")[0].excerpt,
         "The \u{FDD0}quay\u{FDD1} Salt lies here."
     );
+    // A search that begins its line in the middle of the address, or finds a word of its title.
+    let long = "All that the harbour master ever wrote down about it ".repeat(2);
+    for gap in (0..30).map(|n| "a ".repeat(n)) {
+        w.write(&format!(
+            "{long}\n\n![](swu://asset/{sha} \"right 40%\")\n\n{gap}Salt lies here."
+        ));
+        for word in ["Salt", "right"] {
+            let line = &find(word)[0].excerpt;
+            assert!(!line.contains(['"', ')', '%']), "{line}");
+        }
+    }
     assert!(find("asset").is_empty() && find(&sha[..8]).is_empty());
 }

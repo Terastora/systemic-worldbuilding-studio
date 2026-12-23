@@ -780,6 +780,7 @@ export const T = {
     removedStill: (name: string) => `Removed: ${name}. It is still in the text.`,
     notHere: "A picture in the pasted text isn't stored in this universe, so it can't be shown.",
     coming: (name: string) => `${name} is being stored…`,
+    notPlaced: (name: string) => `${name} was added under Pictures, but not to the text: that was closed meanwhile.`,
   },
   unused: {
     title: "Unused files",

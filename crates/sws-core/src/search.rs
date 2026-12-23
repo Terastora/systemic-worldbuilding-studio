@@ -375,6 +375,11 @@ fn excerpt(marked: &str) -> String {
         0 => 0,
         i => i + marked[i..first].find(char::is_whitespace).unwrap_or(0),
     };
+    // Inside an address, back to where it begins, so that all of it is left out below.
+    let from = match marked[..from].rfind("](") {
+        Some(at) if !marked[at..from].contains(')') => at,
+        _ => from,
+    };
     let to = marked[from..]
         .char_indices()
         .nth(LENGTH)

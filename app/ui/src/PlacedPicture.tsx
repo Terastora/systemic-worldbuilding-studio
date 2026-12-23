@@ -1,14 +1,14 @@
 import type { Editor } from "@tiptap/core";
 import { type ReactNodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, Captions, ImageMinus, Minus, MoveDown, MoveUp, Plus, StretchHorizontal } from "lucide-react";
-import { createContext, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useContext, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { createContext, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { type Attachment, assetData } from "./api";
 import { DRAWN, type FileActions } from "./Attachments";
 import { decoded } from "./drawing";
 import { escapeLabel } from "./markdown";
 import { captionOf, framed, LEAST, type Look, lookOf, MOST, Picture, SIDES, type Side } from "./placed";
 import type { MenuItem } from "./pictures";
-import { arrived, beforeCursor, FIRST, grow, held, insert, move, type Placing, placingPlugin, select, setCaption, setLook, shift, type Spot, spotAt, startCaption, takeOut, waitAt } from "./placing";
+import { arrived, atCursor, FIRST, grow, held, insert, move, type Placing, placingPlugin, select, setCaption, setLook, shift, type Spot, spotAt, startCaption, takeOut, waitAt } from "./placing";
 import Print from "./Print";
 import { T } from "./texts";
 
@@ -26,7 +26,7 @@ export type Pictures = {
   onKeep: (sha: string) => void;
   onSay: (text: string) => void;
 };
-type Shared = Pictures & { editing: boolean; tell: (text: string) => void };
+type Shared = Pick<Pictures, "list" | "open" | "files" | "onKeep"> & { editing: boolean; tell: (text: string) => void };
 const Around = createContext<Shared | null>(null);
 /** The one a menu was opened on. */
 let asked: (() => number | undefined) | null = null;
@@ -226,15 +226,19 @@ export const ShownPicture = Picture.extend<object, Does>({
 
 /** Around the text: takes pictures that are dragged over it, and is what others ask to place one (`Placing`). */
 export function PictureArea({ editor, editing, pictures, children }: { editor: Editor; editing: boolean; pictures: Pictures; children: ReactNode }) {
-  const { list, open, placing, files, onEdit, onKeep } = pictures;
+  const { list, open, placing, files, onEdit } = pictures;
   const area = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<(Spot & { ratio: number }) | null>(null);
   /** Said aloud: what just changed about a picture. */
   const [told, tell] = useState("");
   const { view } = editor;
+  const now = useRef(pictures);
+  now.current = pictures;
   const keep = (sha: string) => {
-    if (!list.some((a) => a.sha256 === sha)) assetData(sha).then(() => onKeep(sha)).catch(() => pictures.onSay(T.placed.notHere));
+    if (!now.current.list.some((a) => a.sha256 === sha)) assetData(sha).then(() => now.current.onKeep(sha)).catch(() => now.current.onSay(T.placed.notHere));
   };
+  // Every picture is drawn again when this changes, so not at each letter that is written.
+  const shared = useMemo<Shared>(() => ({ list, open, files, editing, onKeep: keep, tell }), [list, open, files, editing]);
   Object.assign((editor.storage as unknown as { picture: Does }).picture, { told: (l: Look) => tell(lookText(l)), moved: (up: boolean) => tell(up ? T.placed.wentUp : T.placed.wentDown), pasted: keep } satisfies Does);
 
   const find = (e: { clientX: number; clientY: number }, what: Held | null): Spot => {
@@ -257,17 +261,17 @@ export function PictureArea({ editor, editing, pictures, children }: { editor: E
     expect: (e, all) => {
       setSpot(null);
       if (!inText(e)) return undefined;
-      const drop = "dataTransfer" in e ? find(e as DragEvent, null) : { ...FIRST, pos: beforeCursor(view.state) };
+      const drop = "dataTransfer" in e ? find(e as DragEvent, null) : { ...FIRST, pos: atCursor(view.state) };
       const marks = new Map(all.filter((f) => DRAWN.test(f.type)).map((f) => [f, waitAt(view, drop.pos, T.placed.coming(f.name))]));
       return (file, sha) => {
         const mark = marks.get(file);
-        if (editor.isDestroyed || mark === undefined) return;
-        const pos = arrived(editor.view, mark);
-        if (sha && pos !== null) insert(editor.view, sha, pos, drop);
+        if (mark === undefined) return;
+        if (area.current) arrived(view, mark, sha, drop);
+        else if (sha) now.current.onSay(T.placed.notPlaced(file.name));
       };
     },
     put: (sha) => {
-      insert(view, sha, beforeCursor(view.state), FIRST);
+      insert(view, sha, atCursor(view.state), FIRST);
       view.focus();
       tell(lookText(FIRST));
     },
@@ -334,7 +338,7 @@ export function PictureArea({ editor, editing, pictures, children }: { editor: E
   };
   const top = spot && spot.y - area.current!.getBoundingClientRect().top;
   return (
-    <Around value={{ ...pictures, onKeep: keep, editing, tell }}>
+    <Around value={shared}>
       <div ref={area} className="picture-area" onDragEnterCapture={over} onDragOverCapture={over} onDropCapture={over} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setSpot(null)}>
         {children}
         {spot && (

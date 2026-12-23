@@ -1,7 +1,9 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { EditorView } from "@codemirror/view";
 import type { Attachment, AttachmentEdit } from "./api";
 import { bodyEditor, press, type } from "./testing";
+import { T } from "./texts";
 import Workspace from "./Workspace";
 
 const invoke = vi.fn();
@@ -15,8 +17,13 @@ const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Att
 const pic = (sha: string, title = "right 40%", caption = "") => `![${caption}](swu://asset/${sha} "${title}")`;
 let entry: Record<string, unknown> & { body_md: string; attachments: Attachment[] };
 let n = 0;
+/** Lets a file that is being stored arrive; null: they arrive at once. */
+let arrive: (() => void) | null = null;
+let stored: Promise<void> | null = null;
+const holdFiles = () => void (stored = new Promise((done) => (arrive = done)));
 
 beforeEach(() => {
+  stored = null;
   entry = {
     id: "", type_id: "place", type_name: "Places", name: "Carrowmere", summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
     linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [file(A, "harbour.png", { caption: "The harbour" }), file(B, "arms.png")],
@@ -25,7 +32,8 @@ beforeEach(() => {
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> | Uint8Array = {}) => {
     if (cmd === "attach") {
       const name = JSON.parse(new TextDecoder().decode(args as Uint8Array).split("\n")[0])[1] as string;
-      const sha256 = name === "harbour.png" ? A : NEW;
+      const sha256 = name === "harbour.png" ? A : name === "arms.png" ? B : NEW;
+      await stored;
       if (sha256 === NEW) entry = { ...entry, attachments: [...entry.attachments, file(NEW, name)] };
       return { sha256, list: entry.attachments };
     }
@@ -101,6 +109,10 @@ const layout = () => {
 };
 const data = (files: File[] = []) => ({ types: files.length ? ["Files"] : ["placed"], files, dropEffect: "", effectAllowed: "", getData: () => "", setData: () => {} });
 const png = (name: string) => new File(["x"], name, { type: "image/png" });
+const cursor = (at: number) => act(() => void bodyEditor().commands.setTextSelection(at));
+const pasteFile = (name: string, dom: Element = bodyEditor().view.dom) =>
+  fireEvent(dom, createEvent.paste(dom, { clipboardData: { files: [png(name)], types: [], items: [], getData: () => "" } }));
+const source = () => EditorView.findFromDOM(document.querySelector<HTMLElement>(".cm-editor")!)!;
 const at = (what: "dragOver" | "drop", on: Element, x: number, y: number, dataTransfer = data()) => {
   const e = createEvent[what](on, { dataTransfer });
   Object.defineProperties(e, { clientX: { value: x }, clientY: { value: y } });
@@ -144,12 +156,11 @@ test("a_file_dropped_into_the_text_is_attached_and_stands_where_it_was_dropped",
 
 test("a_picture_pasted_into_the_text_goes_before_the_paragraph_being_written", async () => {
   await start("One\n\nTwo");
-  act(() => void bodyEditor().commands.setTextSelection(7));
-  const dom = bodyEditor().view.dom;
-  fireEvent(dom, createEvent.paste(dom, { clipboardData: { files: [png("shot.png")], types: [], items: [], getData: () => "" } }));
+  cursor(7);
+  pasteFile("shot.png");
   await settle();
   type("!");
-  expect(await saved()).toBe(`One\n\n${pic(NEW)}\n\n!\n\nTwo`);
+  expect(await saved()).toBe(`One\n\n${pic(NEW)}\n\nT!wo`);
 });
 
 test("a_picture_is_placed_from_the_section_below_also_twice_and_marked_there", async () => {
@@ -297,4 +308,137 @@ test("in_markdown_a_picture_becomes_a_line_before_the_paragraph", async () => {
   menu(gallery().getByRole("button", { name: "View large: arms.png" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Place in the text" }));
   expect(await saved()).toBe(`${pic(B)}\n\nOne\nmore`);
+});
+
+test("a_file_that_arrives_leaves_the_author_writing", async () => {
+  holdFiles();
+  await start("One\n\nTwo");
+  cursor(9);
+  pasteFile("shot.png");
+  await settle();
+  type(" sh");
+  arrive!();
+  await settle();
+  expect(placed().length).toBe(1);
+  type("ips");
+  expect(bodyEditor().state.selection.empty).toBe(true);
+  expect(await saved()).toBe(`One\n\n${pic(NEW)}\n\nTwo ships`);
+});
+
+test.each([
+  ["heading", () => bodyEditor().commands.setHeading({ level: 2 }), "## Two"],
+  ["list", () => bodyEditor().commands.toggleBulletList(), "- Two"],
+  ["quote", () => bodyEditor().commands.toggleBlockquote(), "> Two"],
+])("a_file_keeps_its_place_when_the_paragraph_becomes_a_%s_meanwhile", async (_, make, after) => {
+  holdFiles();
+  await start("One\n\nTwo\n\nThree");
+  cursor(7);
+  pasteFile("shot.png");
+  await settle();
+  act(() => void make());
+  expect(document.querySelectorAll(".doc > .placed-coming").length).toBe(1);
+  arrive!();
+  expect(await saved()).toBe(`One\n\n${pic(NEW)}\n\n${after}\n\nThree`);
+  expect(document.querySelector(".placed-coming")).toBeNull();
+});
+
+test("a_file_whose_paragraph_was_joined_or_deleted_meanwhile_still_gets_a_place", async () => {
+  holdFiles();
+  await start("One\n\nTwo\n\nThree");
+  cursor(7);
+  pasteFile("shot.png");
+  await settle();
+  act(() => void bodyEditor().commands.deleteRange({ from: 2, to: 8 }));
+  arrive!();
+  expect(await saved()).toBe(`${pic(NEW)}\n\nOo\n\nThree`);
+});
+
+test("a_file_that_arrives_after_done_is_still_placed", async () => {
+  holdFiles();
+  await start("One\n\nTwo");
+  cursor(7);
+  pasteFile("shot.png");
+  await settle();
+  fireEvent.click(button("Done"));
+  await settle();
+  arrive!();
+  expect(await saved()).toBe(`One\n\n${pic(NEW)}\n\nTwo`);
+  expect(placed().length).toBe(1);
+});
+
+test("a_file_that_finds_the_text_closed_says_so", async () => {
+  holdFiles();
+  await start("One");
+  pasteFile("shot.png");
+  await settle();
+  fireEvent.click(button("Markdown"));
+  arrive!();
+  expect(await saved()).toBe("One");
+  expect(screen.getByText(T.placed.notPlaced("shot.png"))).toBeTruthy();
+});
+
+test("several_pictures_stay_in_the_order_they_were_given", async () => {
+  holdFiles();
+  await start("One\n\nTwo");
+  cursor(7);
+  for (const name of ["harbour.png", "arms.png", "shot.png"]) pasteFile(name);
+  await settle();
+  arrive!();
+  stored = null;
+  await settle(60);
+  expect(await saved()).toBe(`One\n\n${pic(A)}\n\n${pic(B)}\n\n${pic(NEW)}\n\nTwo`);
+  // Also below one that is chosen.
+  await pick(1);
+  pasteFile("arms.png");
+  await settle();
+  expect(await saved()).toBe(`One\n\n${pic(A)}\n\n${pic(B)}\n\n${pic(B)}\n\n${pic(NEW)}\n\nTwo`);
+});
+
+test.each([0, 1])("enter_on_a_chosen_picture_goes_on_below_it_%i", async (i) => {
+  const body = i ? `One\n\n${pic(A)}\n\nTwo` : `${pic(A)}\n\nTwo`;
+  await start(body);
+  await pick(i);
+  press("Enter");
+  type("New");
+  expect(await saved()).toBe(body.replace("Two", "New\n\nTwo"));
+});
+
+test("a_picture_pasted_with_text_into_a_table_goes_after_the_table", async () => {
+  await start("| a | b |\n| --- | --- |\n| c | d |\n\nEnd");
+  let cell = 0;
+  bodyEditor().state.doc.descendants((n, pos) => void (n.text === "c" && (cell = pos + 1)));
+  cursor(cell);
+  const figure = (sha: string) => `<figure data-asset="${sha}" data-alt="" data-look="left 30%"></figure>`;
+  act(() => void bodyEditor().view.pasteHTML(`<p>x</p>${figure(A)}<p>y</p>${figure(B)}`, new Event("paste") as ClipboardEvent));
+  const body = await saved();
+  expect(body).toMatch(/\| c ?x y \| d \|/);
+  expect(body.endsWith(`|\n\n${pic(A, "left 30%")}\n\n${pic(B, "left 30%")}\n\nEnd`)).toBe(true);
+  for (let i = 0; i < 2; i++) act(() => void bodyEditor().commands.undo());
+  expect(await saved()).toBe("| a | b |\n| --- | --- |\n| c | d |\n\nEnd");
+});
+
+test("in_markdown_files_stay_where_they_were_dropped_in_their_order_and_leave_the_cursor", async () => {
+  holdFiles();
+  await start("One\n\nTwo\n\nThree");
+  fireEvent.click(button("Markdown"));
+  const view = source();
+  vi.spyOn(view, "posAtCoords").mockReturnValue(5 as never);
+  act(() => view.dispatch({ selection: { anchor: 10 } }));
+  at("drop", view.contentDOM, 1, 1, data([png("harbour.png"), png("arms.png")]));
+  await settle();
+  act(() => view.dispatch({ changes: { from: 0, insert: "Zero\n\n" } }));
+  arrive!();
+  await settle(60);
+  expect(await saved()).toBe(`Zero\n\nOne\n\n${pic(A)}\n\n${pic(B)}\n\nTwo\n\nThree`);
+  const { head } = view.state.selection.main;
+  expect(view.state.doc.sliceString(head)).toBe("Three");
+});
+
+test("typing_does_not_draw_the_pictures_again", async () => {
+  await start(`One\n\n${pic(A)}\n\n${pic(B)}`);
+  cursor(4);
+  const drawn = vi.spyOn(T.placed, "captionOf");
+  type("abc");
+  await settle();
+  expect(drawn).not.toHaveBeenCalled();
 });

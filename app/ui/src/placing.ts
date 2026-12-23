@@ -1,8 +1,9 @@
 // Putting pictures into an article and moving them there: what the mouse, the keys, the menu and the bar all come down to.
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import type { Node } from "@tiptap/pm/model";
+import { Fragment, type Node, Slice } from "@tiptap/pm/model";
 import { type EditorState, NodeSelection, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { isInTable } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { LEAST, type Look, lookOf, MOST, shaOf, addressOf, type Side, withLook } from "./placed";
 
@@ -99,12 +100,29 @@ export function takeOut(view: EditorView, pos: number) {
   if (pictureAt(view.state, pos)) view.dispatch(closeHistory(view.state.tr.delete(pos, pos + 1)).scrollIntoView());
 }
 export function insert(view: EditorView, sha: string, pos: number, look: Look) {
-  if (!shaOf(addressOf(sha))) return;
-  const node = view.state.schema.nodes.picture.create({ sha, title: withLook("", look) });
-  view.dispatch(choose(closeHistory(view.state.tr.insert(pos, node)), pos));
+  if (shaOf(addressOf(sha))) view.dispatch(choose(closeHistory(view.state.tr.insert(pos, pictureOf(view, sha, look))), pos));
 }
-/** The place before the part of the article that the cursor is in. */
-export const beforeCursor = ({ selection: { $from } }: EditorState) => ($from.depth ? $from.before(1) : $from.pos);
+const pictureOf = (view: EditorView, sha: string, look: Look) => view.state.schema.nodes.picture.create({ sha, title: withLook("", look) });
+/** The place before the part of the article that the cursor is in; below a chosen picture, so that the next one follows it. */
+export const atCursor = (state: EditorState) => {
+  const { $from, to } = state.selection;
+  return chosen(state) !== null ? to : $from.depth ? $from.before(1) : $from.pos;
+};
+/** Goes on writing in a new paragraph below the picture at `pos`. */
+function below(view: EditorView, pos: number, text?: string) {
+  const { schema, tr } = view.state;
+  tr.insert(pos + 1, schema.nodes.paragraph.create(null, text ? schema.text(text) : null));
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 2 + (text?.length ?? 0))).scrollIntoView());
+}
+/** A table's cells can't hold the pictures of what is pasted into them: they go after the table. Answers with the rest, if there were any. */
+export function afterTable(view: EditorView, slice: Slice): Slice | null {
+  const { state } = view;
+  const [pictures, rest]: Node[][] = [[], []];
+  slice.content.forEach((n) => void (n.type.name === "picture" ? pictures : rest).push(n));
+  if (!pictures.length || !isInTable(state)) return null;
+  view.dispatch(state.tr.insert(state.selection.$from.after(1), pictures));
+  return new Slice(Fragment.from(rest), slice.openStart, slice.openEnd);
+}
 
 export type Spot = Look & { pos: number; /** Where on the screen the line goes. */ y: number };
 /** Where a picture let go at this point of the screen lands: between which parts of the article, and on which side. */
@@ -132,39 +150,54 @@ export function spotAt(view: EditorView, x: number, y: number, was: Look | null,
   return { ...look, pos: last ? last.pos + doc.nodeAt(last.pos)!.nodeSize : 0, y: last ? Math.max(...parts.map((p) => p.box.bottom)) : column.top };
 }
 
-type Mark = { id: number; pos: number; text: string } | { gone: number };
-const waiting = new PluginKey<DecorationSet>("pictures-waiting");
+type Mark = { id: number; pos: number; text: string };
+const waiting = new PluginKey<Mark[]>("pictures-waiting");
 let ids = 0;
 /** Marks the place of a file that is still being stored; it stays between the same paragraphs whatever is written meanwhile. */
 export function waitAt(view: EditorView, pos: number, text: string): number {
   view.dispatch(view.state.tr.setMeta(waiting, { id: ++ids, pos, text } satisfies Mark));
   return ids;
 }
-/** Takes the mark away and answers with where it was, or null if that is gone. */
-export function arrived(view: EditorView, id: number): number | null {
-  const at = waiting.getState(view.state)?.find(undefined, undefined, (spec) => spec.id === id)[0]?.from;
-  if (at !== undefined) view.dispatch(view.state.tr.setMeta(waiting, { gone: id } satisfies Mark));
-  return at ?? null;
+/** Takes the mark away and puts the picture there, if there is one. The author may be writing: the cursor and the page stay where they are. */
+export function arrived(view: EditorView, id: number, sha: string | null, look: Look) {
+  const mark = waiting.getState(view.state)?.find((m) => m.id === id);
+  if (!mark) return;
+  const tr = view.state.tr.setMeta(waiting, { gone: id });
+  view.dispatch(sha && shaOf(addressOf(sha)) ? closeHistory(tr.insert(mark.pos, pictureOf(view, sha, look))) : tr);
+}
+/** The nearest place between the article's parts. */
+function between(doc: Node, pos: number): number {
+  const $pos = doc.resolve(pos);
+  if (!$pos.depth) return pos;
+  const [before, after] = [$pos.before(1), $pos.after(1)];
+  return pos - before <= after - pos ? before : after;
 }
 
 /** `told`: what the keys did. `pasted`: a picture that came with pasted text. */
 export const placingPlugin = (does: { told?: (look: Look) => void; moved?: (up: boolean) => void; pasted?: (sha: string) => void }) =>
-  new Plugin<DecorationSet>({
+  new Plugin<Mark[]>({
     key: waiting,
     state: {
-      init: () => DecorationSet.empty,
-      apply(tr, set) {
-        const mark = tr.getMeta(waiting) as Mark | undefined;
-        const now = set.map(tr.mapping, tr.doc);
-        if (!mark) return now;
-        if ("gone" in mark) return now.remove(now.find(undefined, undefined, (spec) => spec.id === mark.gone));
-        const line = () => Object.assign(document.createElement("div"), { className: "placed-coming", textContent: mark.text });
-        // Side 1: of several files dropped together, the first to come goes first.
-        return now.add(tr.doc, [Decoration.widget(mark.pos, line, { id: mark.id, side: 1 })]);
+      init: () => [],
+      apply(tr, marks, { doc }) {
+        const meta = tr.getMeta(waiting) as Mark | { gone: number } | undefined;
+        const gone = meta && "gone" in meta ? meta.gone : null;
+        const moved = (m: Mark) => {
+          // The whole text was read again: the same number of parts stays above.
+          if (tr.getMeta("preventUpdate")) return tr.doc.resolve(0).posAtIndex(Math.min(doc.resolve(m.pos).index(0), tr.doc.childCount));
+          // A picture that arrives goes before those that were asked for after it.
+          return between(tr.doc, tr.mapping.map(m.pos, gone !== null && m.id > gone ? 1 : -1));
+        };
+        const now = tr.docChanged ? marks.map((m) => ({ ...m, pos: moved(m) })) : marks;
+        if (gone !== null) return now.filter((m) => m.id !== gone);
+        return meta ? [...now, meta as Mark] : now;
       },
     },
     props: {
-      decorations: (state) => waiting.getState(state),
+      decorations(state) {
+        const line = (text: string) => () => Object.assign(document.createElement("div"), { className: "placed-coming", textContent: text });
+        return DecorationSet.create(state.doc, waiting.getState(state)!.map((m) => Decoration.widget(m.pos, line(m.text), { key: `waiting-${m.id}`, side: 1 })));
+      },
       transformPasted(slice) {
         slice.content.descendants((n) => void (n.type.name === "picture" && does.pasted?.(n.attrs.sha)));
         return slice;
@@ -184,6 +217,10 @@ export const placingPlugin = (does: { told?: (look: Look) => void; moved?: (up: 
           else does.told?.(nextSide(view, at, arrow)!);
           return true;
         }
+        if (e.key === "Enter") {
+          below(view, at);
+          return true;
+        }
         const by = ({ "+": 1, "=": 1, "-": -1, "−": -1 } as const)[e.key as "+"];
         if (!by) return false;
         does.told?.(grow(view, at, by)!);
@@ -192,8 +229,7 @@ export const placingPlugin = (does: { told?: (look: Look) => void; moved?: (up: 
       // Typing goes on below the picture; ProseMirror would put the text in its place.
       handleTextInput(view, from, _, text) {
         if (chosen(view.state) === null) return false;
-        const tr = view.state.tr.insert(from + 1, view.state.schema.nodes.paragraph.create(null, view.state.schema.text(text)));
-        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, from + 2 + text.length)).scrollIntoView());
+        below(view, from, text);
         return true;
       },
     },

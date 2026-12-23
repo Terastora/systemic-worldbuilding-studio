@@ -9,7 +9,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/r
 import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
-import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded, pictureMarkdown } from "./markdown";
+import { converter, entityHref, entityId, escapeLabel, extensions, lineBefore, type Loaded, pictureMarkdown } from "./markdown";
 import { Picture, withLook } from "./placed";
 import { PictureArea, type Pictures, ShownPicture } from "./PlacedPicture";
 import { FIRST } from "./placing";
@@ -569,6 +569,10 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur, pictures }: 
   const text = useRef(value);
   const live = useRef({ onChange, onBlur, timeline });
   live.current = { onChange, onBlur, timeline };
+  /** Where files go that are still being stored; the places move with the text. */
+  const waits = useRef(new Set<{ at: number; left: number }>());
+  const say = useRef(pictures.onSay);
+  say.current = pictures.onSay;
   useEffect(() => {
     const complete = async (ctx: CompletionContext) => {
       const m = ctx.matchBefore(/(?:\[\[|(?<![^\s(“"'—-])@)[^[\]@\n]{0,60}/);
@@ -592,6 +596,7 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur, pictures }: 
         autocompletion({ override: [complete] }),
         EditorView.updateListener.of((u) => {
           if (!u.docChanged) return;
+          for (const w of waits.current) w.at = u.changes.mapPos(w.at, 1);
           const md = u.state.doc.toString();
           // CodeMirror counts lines, not line endings; the text keeps the kind it came with.
           const next = text.current.includes("\r\n") ? md.replace(/\n/g, "\r\n") : md;
@@ -609,27 +614,34 @@ function SourceEditor({ value, editing, timeline, onChange, onBlur, pictures }: 
     const v = view.current;
     if (!v || value === text.current) return;
     text.current = value;
+    const places = [...waits.current].map((w) => [w, w.at] as const);
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
+    for (const [w, at] of places) w.at = Math.min(at, v.state.doc.length);
   }, [value]);
-  /** Puts a picture's line before the paragraph the cursor is in. */
-  const put = (sha: string) => {
-    const v = view.current;
-    if (!v) return;
-    const { doc, selection } = v.state;
-    let line = doc.lineAt(selection.main.head);
-    while (line.number > 1 && line.text.trim() && doc.line(line.number - 1).text.trim()) line = doc.line(line.number - 1);
-    v.dispatch({ changes: { from: line.from, insert: `${pictureMarkdown({ sha, alt: "", title: withLook("", FIRST) })}\n\n` }, scrollIntoView: true });
+  /** Puts a picture's line before the paragraph (or list, or code) at `at`. */
+  const place = (v: EditorView, sha: string, at: number) => {
+    const changes = v.state.changes(lineBefore(v.state.doc.toString(), at, pictureMarkdown({ sha, alt: "", title: withLook("", FIRST) })));
+    return { changes, selection: v.state.selection.map(changes, 1) };
   };
   useImperativeHandle(pictures.placing, () => ({
     hold: () => {},
-    expect: (e) => {
+    expect: (e, all) => {
       const v = view.current;
       if (!v || !editing || !host.current?.contains(e.target as globalThis.Node)) return undefined;
       const at = "dataTransfer" in e ? v.posAtCoords({ x: (e as DragEvent).clientX, y: (e as DragEvent).clientY }) : null;
-      if (at !== null) v.dispatch({ selection: { anchor: at } });
-      return (_, sha) => sha && put(sha);
+      const mark = { at: at ?? v.state.selection.main.head, left: all.length };
+      waits.current.add(mark);
+      return (file, sha) => {
+        if (!--mark.left) waits.current.delete(mark);
+        if (!sha) return;
+        if (host.current && view.current) view.current.dispatch(place(view.current, sha, mark.at));
+        else say.current(T.placed.notPlaced(file.name));
+      };
     },
-    put,
+    put: (sha) => {
+      const v = view.current;
+      if (v) v.dispatch({ ...place(v, sha, v.state.selection.main.head), scrollIntoView: true });
+    },
     menu: () => [],
   }));
   return <div ref={host} className="body-source" />;

@@ -1,6 +1,6 @@
 import { getSchema } from "@tiptap/core";
 import { expect, test } from "vitest";
-import { converter, extensions } from "./markdown";
+import { converter, extensions, lineBefore } from "./markdown";
 import { captionOf, lookOf, picturesIn, shaOf, withLook } from "./placed";
 
 const schema = getSchema(extensions);
@@ -67,4 +67,22 @@ test("the_pictures_a_text_mentions", () => {
   expect([...picturesIn(`![](${at}) and ![](${at})`)]).toEqual([A]);
   expect(picturesIn("swu://asset/abc").size).toBe(0);
   expect(shaOf(at)).toBe(A);
+});
+
+test.each([
+  ["a paragraph right under a line", "One\nTw|o", "PIC\n\nOne\nTwo"],
+  ["code with a blank line", "One\n\n```\na\n\nb|\n```", "One\n\nPIC\n\n```\na\n\nb\n```"],
+  ["code that isn't closed", "```\na\n\n|", "PIC\n\n```\na\n\n"],
+  ["a comment that isn't closed", "<!-- a\n\n|", "PIC\n\n<!-- a\n\n"],
+  ["the line after closed code", "```\na\n```\n|", "```\na\n```\n\nPIC\n"],
+  ["a loose list", "- a\n\n- b|\n\n  c\n\nEnd", "PIC\n\n- a\n\n- b\n\n  c\n\nEnd"],
+  ["a heading without blank lines", "# A\nte|xt\n# B", "# A\n\nPIC\n\ntext\n# B"],
+  ["the empty line after a list", "- a\n|\nEnd", "- a\n\nPIC\n\nEnd"],
+  ["the end", "One\n\n|", "One\n\nPIC\n"],
+  ["nothing", "|", "PIC\n"],
+  ["a link's definition", "# A\n[a]: x\n[b]: y|\n\n[a] [b]", "# A\n\nPIC\n\n[a]: x\n[b]: y\n\n[a] [b]"],
+])("a_line_goes_before_the_whole_block_%s", (_, marked, wanted) => {
+  const text = marked.replace("|", "");
+  const { from, insert } = lineBefore(text, marked.indexOf("|"), "PIC");
+  expect(text.slice(0, from) + insert + text.slice(from)).toBe(wanted);
 });
