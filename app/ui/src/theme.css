@@ -2321,6 +2321,7 @@ button.primary.danger {
 .rel-name b,
 .rel-name button {
   min-width: 0;
+  overflow-wrap: anywhere; /* a button is a flex box, which "break-word" does not make narrower */
   padding: 0;
   border: 0;
   background: none;
