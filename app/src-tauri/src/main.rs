@@ -523,7 +523,7 @@ fn set_entry_files(state: State<'_, AppState>, on: bool) -> Result<EntryFiles, C
 // Pictures (#24).
 
 #[tauri::command(async)]
-fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, String>, CoreError> {
+fn list_pictures(state: State<'_, AppState>) -> Result<HashMap<String, Option<String>>, CoreError> {
     session(&state).pictures()
 }
 
@@ -639,9 +639,9 @@ fn save_copy(
 fn use_as_picture(
     state: State<'_, AppState>,
     owner: String,
-    sha256: String,
+    sha256: Option<String>,
 ) -> Result<(), CoreError> {
-    session(&state).with_current(|u| u.use_as_picture(&owner, &sha256))
+    session(&state).with_current(|u| u.use_as_picture(&owner, sha256.as_deref()))
 }
 
 // Backups (#12). None of these hold the session lock while they copy files.

@@ -13,11 +13,13 @@ const ford = {
   id: "ford", type_id: "war", type_name: "War", name: "Two Fords", summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
   linked_from: [], links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [{ sha256: "weir", name: "weir.png", caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380 }],
 };
-let stored: Record<string, string>;
+let warName: string;
+let stored: Record<string, string | null>;
 let holdEntry: Promise<void> | undefined;
 beforeEach(() => {
   localStorage.clear();
   tell = [];
+  warName = "War";
   stored = {};
   holdEntry = undefined;
   // Just enough of a layout to see whose picture the top of the page asks for.
@@ -36,14 +38,14 @@ beforeEach(() => {
   });
   vi.stubGlobal("createImageBitmap", () => Promise.reject(new Error("not drawn here")));
   invoke.mockReset();
-  invoke.mockImplementation(async (cmd: string, args: { owner: string; sha256: string } | Uint8Array) => {
+  invoke.mockImplementation(async (cmd: string, args: { owner: string; sha256: string | null } | Uint8Array) => {
     if (cmd === "set_picture") stored[JSON.parse(new TextDecoder().decode(args as Uint8Array).split("\n")[0])[0]] = "new";
-    const a = args as { owner: string; sha256: string };
+    const a = args as { owner: string; sha256: string | null };
     if (cmd === "use_as_picture") stored[a.owner] = a.sha256;
     if (cmd === "clear_picture") delete stored[a.owner];
     if (cmd === "get_entry") await holdEntry;
     return {
-      list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [type("conflict", "Conflict"), type("war", "War", "conflict")],
+      list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [type("conflict", "Conflict"), type("war", warName, "conflict")],
       list_entries: [ford], get_entry: ford, list_pictures: { ...stored }, calendar_year_days: 365, picture_data: new ArrayBuffer(1), unused_files: { count: 0, bytes: 0, files: [] },
     }[cmd];
   });
@@ -87,21 +89,51 @@ const menu = () => {
   fireEvent.click(screen.getByRole("button", { name: "Picture and background" }));
   return labels();
 };
+/** What the menu says is shown now. */
+const now = () => document.getElementById(screen.getByRole("menu").getAttribute("aria-describedby")!)?.textContent;
 const pick = async (name: string) => {
   fireEvent.click(screen.getByRole("menuitem", { name }));
   await settle();
 };
 
-test("an_entry_shows_its_background_then_its_types_then_the_nearest_parents_and_never_a_portrait", async () => {
+test("an_entry_shows_its_background_then_its_types_then_the_nearest_parents_then_its_picture", async () => {
   stored = { "entry:ford": "a", "type:war": "b", "type:conflict": "c", universe: "d" };
   await openFord();
-  expect(behind()).toEqual([]);
+  expect(behind()).toEqual(["entry:ford"]);
   for (const [owner, sha] of [["background:type:conflict", "e"], ["background:type:war", "f"], ["background:entry:ford", "g"]]) {
     cleanup();
     stored[owner] = sha;
     await openFord();
     expect(behind()).toEqual([owner]);
   }
+});
+
+test("the_drawn_map_can_be_chosen_and_nothing_shows_in_its_place", async () => {
+  stored = { "entry:ford": "a", "background:type:war": null, "background:type:conflict": "e" };
+  await openFord();
+  expect(behind()).toEqual([]);
+  expect(screen.queryByText(/At the top of the page/)).toBeNull();
+  menu();
+  expect(now()).toBe("At the top of the page: the drawn map, as chosen for War");
+  cleanup();
+  stored = { "background:entry:ford": null, "entry:ford": "a", "background:type:war": "f", "background:type:conflict": "e" };
+  await openFord();
+  expect(behind()).toEqual([]);
+  expect(menu()).toContain("Use its picture as background for this entry");
+  expect(now()).toBe("At the top of the page: the drawn map, as chosen");
+  await pick("Go back to the background of War");
+  expect(behind()).toEqual(["background:type:war"]);
+  menu();
+  expect(now()).toBe("At the top of the page: the background of War");
+  await pick("Show the drawn map instead for this entry");
+  expect(stored["background:entry:ford"]).toBeNull();
+  cleanup();
+  stored = { universe: "d", "background:universe": null };
+  await universe();
+  expect(behind()).toEqual([]);
+  menu();
+  await pick("Go back to its picture");
+  expect(behind()).toEqual(["universe"]);
 });
 
 test("a_type_and_the_overview_show_their_background_and_else_their_picture", async () => {
@@ -135,45 +167,75 @@ test("while_an_entry_loads_the_last_background_stays", async () => {
   expect(behind()).toEqual(["background:type:war"]);
 });
 
+const file = () => Object.assign(new File(["x"], "maud.png", { type: "image/png" }), { arrayBuffer: async () => new ArrayBuffer(1) });
+const choose = async (line: string) => {
+  menu();
+  fireEvent.click(screen.getByRole("menuitem", { name: line }));
+  fireEvent.change(screen.getByLabelText("Picture file"), { target: { files: [file()] } });
+  await settle();
+};
+
 test("the_menu_of_an_entry_has_lines_for_itself_and_for_its_type", async () => {
   await openFord();
   const [entry, war] = ["this entry", "all entries of War"];
-  expect(menu()).toEqual(["Choose a picture…", `Choose a background for ${entry}…`, `Choose a background for ${war}…`]);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Choose a picture…" }));
-  const file = Object.assign(new File(["x"], "maud.png", { type: "image/png" }), { arrayBuffer: async () => new ArrayBuffer(1) });
-  fireEvent.change(screen.getByLabelText("Picture file"), { target: { files: [file] } });
-  await settle();
+  const ofWar = [`Choose a background for ${war}…`, `Show the drawn map instead for ${war}`];
+  expect(menu()).toEqual(["Choose a picture…", `Choose a background for ${entry}…`, ...ofWar]);
+  expect(now()).toBe("At the top of the page: the drawn map");
+  await choose("Choose a picture…");
   expect(stored).toEqual({ "entry:ford": "new" });
+  expect(behind()).toEqual(["entry:ford"]);
 
-  // The portrait as background, with a click.
-  expect(menu()).toEqual(["Change picture…", "Go back to the drawn map", `Choose a background for ${entry}…`, `Use its picture as background for ${entry}`, `Choose a background for ${war}…`]);
-  await pick(`Use its picture as background for ${entry}`);
-  expect(stored["background:entry:ford"]).toBe("new");
-  expect(behind()).toEqual(["background:entry:ford"]);
+  // Its picture is there already, so it isn't offered as background.
+  expect(menu()).toEqual(["Change picture…", "Remove its picture", `Choose a background for ${entry}…`, `Show the drawn map instead for ${entry}`, ...ofWar]);
+  expect(now()).toBe("At the top of the page: its picture");
 
-  menu();
-  fireEvent.click(screen.getByRole("menuitem", { name: `Choose a background for ${war}…` }));
-  fireEvent.change(screen.getByLabelText("Picture file"), { target: { files: [file] } });
-  await settle();
+  stored["entry:ford"] = "maud";
+  await choose(`Choose a background for ${war}…`);
   expect(stored["background:type:war"]).toBe("new");
   expect(menu()).toEqual([
-    "Change picture…", "Go back to the drawn map", `Change the background for ${entry}…`, "Go back to the background of War", `Change the background for ${war}…`, `No background for ${war}`,
+    "Change picture…", "Remove its picture", `Choose a background for ${entry}…`, `Use its picture as background for ${entry}`, `Show the drawn map instead for ${entry}`,
+    `Change the background for ${war}…`, `Show the drawn map instead for ${war}`, `Stop using a background for ${war}`,
   ]);
+  behind();
+  await pick(`Use its picture as background for ${entry}`);
+  expect(behind()).toEqual(["background:entry:ford"]);
+  expect(menu().slice(2, 5)).toEqual([`Change the background for ${entry}…`, `Show the drawn map instead for ${entry}`, "Go back to the background of War"]);
+  expect(now()).toBe("At the top of the page: a background of its own");
   await pick("Go back to the background of War");
   expect(behind()).toEqual(["background:type:war"]);
   menu();
-  await pick(`No background for ${war}`);
-  expect(stored).toEqual({ "entry:ford": "new" });
+  await pick(`Stop using a background for ${war}`);
+  expect(stored).toEqual({ "entry:ford": "maud" });
 });
 
 test("a_type_and_the_overview_have_their_own_lines", async () => {
   stored = { "type:war": "b", "background:universe": "h" };
   await universe();
-  expect(menu()).toEqual(["Choose a picture…", "Change the background for this page…", "No background for this page"]);
+  expect(menu()).toEqual(["Choose a picture…", "Change the background for this page…", "Stop using a background for this page"]);
   await openWar();
-  expect(menu()).toEqual(["Change picture…", "Go back to the drawn map", "Choose a background for all entries of War…", "Use its picture as background for all entries of War"]);
-  await pick("Use its picture as background for all entries of War");
+  const war = "all entries of War";
+  expect(menu()).toEqual(["Change picture…", "Remove its picture", `Choose a background for ${war}…`, `Use its picture as background for ${war}`, `Show the drawn map instead for ${war}`]);
+  await pick(`Show the drawn map instead for ${war}`);
+  expect(stored["background:type:war"]).toBeNull();
+  expect(menu()).toContain(`Stop keeping the drawn map for ${war}`);
+  await pick(`Use its picture as background for ${war}`);
   expect(stored["background:type:war"]).toBe("b");
+});
+
+test("a_long_type_name_is_cut_at_a_word", async () => {
+  warName = "Wars, sieges, border skirmishes and other quarrels";
+  await universe();
+  await openWar();
+  expect(menu().slice(1)).toEqual(["Choose a background for all entries of Wars, sieges, border…", "Show the drawn map instead for all entries of Wars, sieges, border…"]);
+});
+
+test("a_card_says_what_its_page_shows_and_changes_only_its_entry", async () => {
+  stored = { "background:type:conflict": "e" };
+  await universe();
+  await openWar();
+  fireEvent.contextMenu(document.querySelector('.page [data-picture="entry:ford"]')!);
+  expect(now()).toBe("At the top of the page: the background of Conflict");
+  expect(labels().filter((l) => /background|map/.test(l))).toEqual(["Choose a background for this entry…", "Show the drawn map instead for this entry"]);
 });
 
 test("a_picture_of_the_entry_can_be_its_background", async () => {

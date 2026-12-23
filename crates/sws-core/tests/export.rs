@@ -39,6 +39,8 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
     u.set_picture("universe", &picture()).unwrap();
     u.set_picture(&format!("background:entry:{salt}"), &picture())
         .unwrap();
+    u.use_as_picture(&format!("background:type:{town}"), None)
+        .unwrap();
     let ledger = Upload::read("Ledger \"1\"\n.pdf", b"%PDF-1.7").unwrap();
     let sha = u.attach(&salt, &ledger).unwrap().remove(0).sha256;
     let caption = "é \"the\" ledger".into();
@@ -461,6 +463,9 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         &good.replace("\"kind\": \"alternate\"", "\"kind\": \"odd\""),
         "not valid",
     );
+    let of_town = "\"owner\": \"background:type:";
+    assert!(good.contains(of_town));
+    refuse(&good.replace(of_town, "\"owner\": \"type:"), "not valid");
     refuse(
         &good.replace("\"type_id\": \"rt\"", "\"type_id\": \"gone\""),
         "refers to one",

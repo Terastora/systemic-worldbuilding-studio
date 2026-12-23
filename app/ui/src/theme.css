@@ -1665,6 +1665,7 @@ button.primary.danger {
   display: grid;
   max-height: calc(100vh - 16px);
   overflow-y: auto;
+  width: max-content;
   min-width: 230px;
   max-width: min(28rem, calc(100vw - 16px));
 }
@@ -1701,6 +1702,7 @@ button.primary.danger {
   border-top: 1px solid var(--border);
 }
 .page-menu kbd {
+  white-space: nowrap;
   margin-left: auto;
   padding-left: 1.5rem;
   color: var(--muted);

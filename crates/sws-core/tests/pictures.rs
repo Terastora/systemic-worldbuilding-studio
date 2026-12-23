@@ -57,7 +57,7 @@ fn a_picture_is_kept_as_it_was_and_the_same_file_is_stored_once() {
     let file = u.picture_file(&salt).unwrap();
     assert_eq!(file, stored[0]);
     assert_eq!(std::fs::read(&file).unwrap(), png(1, 8, 6));
-    let sha = &u.pictures().unwrap()[&salt];
+    let sha = u.pictures().unwrap()[&salt].clone().unwrap();
     assert_eq!(file.file_stem().unwrap(), sha.as_str());
     assert_eq!(file.parent().unwrap().file_name().unwrap(), &sha[..2]);
 }
@@ -339,10 +339,10 @@ fn a_background_is_a_picture_of_its_own() {
     assert!(u.picture_file(&salt).is_ok());
 
     // The page picture as background, without a second copy.
-    let sha = &u.pictures().unwrap()[&salt];
-    u.use_as_picture(&of_salt, sha).unwrap();
-    u.use_as_picture(&of_place, sha).unwrap();
-    assert_eq!(&u.pictures().unwrap()[&of_place], sha);
+    let sha = &u.pictures().unwrap()[&salt].clone().unwrap();
+    u.use_as_picture(&of_salt, Some(sha)).unwrap();
+    u.use_as_picture(&of_place, Some(sha)).unwrap();
+    assert_eq!(u.pictures().unwrap()[&of_place].as_ref(), Some(sha));
     assert_eq!(u.unused_files().unwrap().count, 2);
 
     for owner in [
@@ -355,8 +355,31 @@ fn a_background_is_a_picture_of_its_own() {
     ] {
         let refused = u.set_picture(owner, &picture(5));
         assert!(matches!(refused, Err(CoreError::NotFound(_))), "{owner}");
-        let refused = u.use_as_picture(owner, sha);
+        let refused = u.use_as_picture(owner, Some(sha));
         assert!(matches!(refused, Err(CoreError::NotFound(_))), "{owner}");
+    }
+}
+
+#[test]
+fn a_background_can_be_the_drawn_map_and_hides_no_unused_file() {
+    let (_tmp, u, place, salt) = universe();
+    let of_salt = format!("background:{salt}");
+    u.set_picture(&of_salt, &picture(1)).unwrap();
+    u.use_as_picture(&of_salt, None).unwrap();
+    assert_eq!(u.pictures().unwrap()[&of_salt], None);
+    assert!(u.picture_file(&of_salt).is_err());
+    let unused = u.unused_files().unwrap().files;
+    assert_eq!(unused.len(), 1);
+    assert_eq!(unused[0].last_used_in.as_deref(), Some("Saltmarch"));
+    u.delete_unused_files(&[unused[0].file.clone()]).unwrap();
+    assert_eq!(u.unused_files().unwrap().count, 0);
+    u.set_picture(&of_salt, &picture(2)).unwrap();
+    u.use_as_picture(&of_salt, None).unwrap();
+    u.clear_picture(&of_salt).unwrap();
+    assert!(u.pictures().unwrap().is_empty());
+    for owner in [&place, &salt, "universe"] {
+        let refused = u.use_as_picture(owner, None);
+        assert!(matches!(refused, Err(CoreError::Refused(_))), "{owner}");
     }
 }
 

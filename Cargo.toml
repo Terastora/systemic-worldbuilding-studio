@@ -16,3 +16,8 @@ thiserror = "2"
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 uuid = { version = "1", features = ["v7"] }
 tempfile = "3"
+
+# Unoptimised, reading a calculation with 16 brackets takes 3 MiB of stack, more than a thread has; like this 0.2 MiB.
+[profile.dev.package]
+antlr4rust.opt-level = 1
+cel.opt-level = 1

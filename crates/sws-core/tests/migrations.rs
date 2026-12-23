@@ -815,7 +815,7 @@ fn a_v8_universe_keeps_its_pictures_and_can_have_backgrounds() {
         serde_json::json!({"universes": [{"path": path, "last_opened": "2026-12-01T00:00:00Z"}]});
     std::fs::write(&list, recent.to_string()).unwrap();
     let pictures = Session::new(list).pictures().unwrap();
-    assert_eq!(pictures.values().next(), Some(&"a".repeat(64)));
+    assert_eq!(pictures.values().next(), Some(&Some("a".repeat(64))));
     assert_eq!(meta(&conn, "schema_version"), "8");
 
     let u = Universe::open(tmp.path()).unwrap();

@@ -210,8 +210,8 @@ impl Universe {
         PathBuf::from(self.info().path)
     }
 
-    /// Every chosen picture: owner → SHA-256.
-    pub fn pictures(&self) -> Result<HashMap<String, String>, CoreError> {
+    /// Every chosen picture: owner → SHA-256, or `None` for a background that is the drawn map.
+    pub fn pictures(&self) -> Result<HashMap<String, Option<String>>, CoreError> {
         let mut stmt = self.conn.prepare("SELECT owner, sha256 FROM picture")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -222,7 +222,7 @@ impl Universe {
         let tx = self.writing()?;
         self.require_owner(owner)?;
         let sha = self.store(picture)?;
-        self.choose_picture(owner, &sha)?;
+        self.choose_picture(owner, Some(&sha))?;
         Ok(tx.commit()?)
     }
 
@@ -262,12 +262,12 @@ impl Universe {
     }
 
     /// Another picture starts without the position the last one had.
-    pub(crate) fn choose_picture(&self, owner: &str, sha: &str) -> Result<(), CoreError> {
+    pub(crate) fn choose_picture(&self, owner: &str, sha: Option<&str>) -> Result<(), CoreError> {
         self.conn.execute(
             "INSERT INTO picture(owner, sha256) VALUES (?1, ?2)
              ON CONFLICT(owner) DO UPDATE SET sha256 = excluded.sha256,
-               framing = CASE sha256 WHEN excluded.sha256 THEN framing ELSE '{}' END",
-            [owner, sha],
+               framing = CASE WHEN sha256 IS excluded.sha256 THEN framing ELSE '{}' END",
+            (owner, sha),
         )?;
         Ok(())
     }
@@ -280,7 +280,7 @@ impl Universe {
             .is_some())
     }
 
-    /// Goes back to the drawn map. The file stays in `assets/`.
+    /// Takes the choice back, also that of the drawn map. The file stays in `assets/`.
     pub fn clear_picture(&self, owner: &str) -> Result<(), CoreError> {
         self.conn
             .execute("DELETE FROM picture WHERE owner = ?1", [owner])?;
@@ -307,19 +307,19 @@ const START: &str = "start-";
 
 /// The start page also shows universes that aren't open, as `dir:<folder>`.
 impl Session {
-    pub fn pictures(&self) -> Result<HashMap<String, String>, CoreError> {
+    pub fn pictures(&self) -> Result<HashMap<String, Option<String>>, CoreError> {
         let mut all = HashMap::new();
         if let Some(file) = self.start_file()
             && let Some(name) = file.file_stem().and_then(|s| s.to_str())
         {
-            all.insert("start".to_owned(), name[START.len()..].to_owned());
+            all.insert("start".to_owned(), Some(name[START.len()..].to_owned()));
         }
         if self.current().is_some() {
             all.extend(self.with_current(Universe::pictures)?);
         } else {
             for row in self.list(true) {
                 if let Some((sha, _)) = Universe::peek_picture(Path::new(&row.path)) {
-                    all.insert(format!("dir:{}", row.path), sha);
+                    all.insert(format!("dir:{}", row.path), Some(sha));
                 }
             }
         }

@@ -631,9 +631,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     for (let t = categories?.find((c) => c.type_id === type); t && !found.includes(t); t = categories?.find((c) => c.type_id === t!.parent_type_id)) found.push(t);
     return found;
   };
+  /** The same for an entry somewhere on screen, if its type is known. */
+  const typesOf = (at: Target) => {
+    const id = at.owner.replace(/^entry:/, "");
+    const type = entry?.id === id ? entry.type_id : categories?.find((c) => listOf(c.type_id)?.some((e) => e.id === id))?.type_id;
+    return type && categories ? typesAbove(type) : undefined;
+  };
   const isEntry = owner.startsWith("entry:");
-  // Whose picture the top of the page shows, the first that has one. An entry never shows its own picture there, nor its type's: only backgrounds.
-  const behind = [backgroundOf(owner), ...(isEntry ? typesAbove(entry?.type_id).map((t) => backgroundOf(TYPE + t.type_id)) : [owner])];
+  // Whose picture the top of the page shows, the first that has one. An entry never shows its type's picture there, only its background.
+  const behind = [backgroundOf(owner), ...(isEntry ? typesAbove(entry?.type_id).map((t) => backgroundOf(TYPE + t.type_id)) : []), owner];
   const top = {
     owner: useFirst(behind) ?? behind[0],
     seed: active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, ""),
@@ -968,7 +974,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
           </button>
         )}
-        <PageMenu items={menu} typesOf={(at) => (entry && at.owner === `entry:${entry.id}` ? typesAbove(entry.type_id) : [])} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
+        <PageMenu items={menu} typesOf={typesOf} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
         <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={() => leave("universe")}>
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>

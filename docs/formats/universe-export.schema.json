@@ -848,8 +848,8 @@
             "type": "string"
           },
           "sha256": {
-            "type": "string",
-            "description": "SHA-256 of the file, in hexadecimal."
+            "type": ["string", "null"],
+            "description": "SHA-256 of the file, in hexadecimal; null, for a background only: the drawn map, chosen on purpose."
           },
           "framing": {
             "type": "object",
@@ -861,6 +861,8 @@
           "sha256",
           "framing"
         ],
+        "if": { "properties": { "sha256": { "type": "null" } } },
+        "then": { "properties": { "owner": { "pattern": "^background:" } } },
         "additionalProperties": false
       }
     },

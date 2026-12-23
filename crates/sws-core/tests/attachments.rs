@@ -451,7 +451,7 @@ fn only_unused_files_of_this_universe_can_be_deleted() {
     let b = w.attach(&w.salt, "b.pdf", PDF);
     let page = Picture::read("page.png", &png(5)).unwrap();
     w.u.set_picture("universe", &page).unwrap();
-    let page = &w.u.pictures().unwrap()["universe"];
+    let page = w.u.pictures().unwrap()["universe"].clone().unwrap();
     w.set(&w.salt, &[(&a, "")]);
     let secret = w.dir().join("secret.bin");
     std::fs::write(&secret, "x").unwrap();
@@ -612,12 +612,12 @@ fn a_stored_picture_can_be_the_page_picture_without_a_second_copy() {
     let picture = w.attach(&w.salt, "plan.png", &png(1));
     let pdf = w.attach(&w.salt, "a.pdf", PDF);
     let owner = format!("entry:{}", w.salt);
-    w.u.use_as_picture(&owner, &picture).unwrap();
-    assert_eq!(w.u.pictures().unwrap()[&owner], picture);
+    w.u.use_as_picture(&owner, Some(&picture)).unwrap();
+    assert_eq!(w.u.pictures().unwrap()[&owner].as_ref(), Some(&picture));
     assert_eq!(files(&w.dir().join("assets")).len(), 2);
-    refusal(w.u.use_as_picture(&owner, &pdf));
-    refusal(w.u.use_as_picture(&owner, &"0".repeat(64)));
-    let missing = w.u.use_as_picture("entry:nope", &picture);
+    refusal(w.u.use_as_picture(&owner, Some(&pdf)));
+    refusal(w.u.use_as_picture(&owner, Some(&"0".repeat(64))));
+    let missing = w.u.use_as_picture("entry:nope", Some(&picture));
     assert!(matches!(missing, Err(CoreError::NotFound(_))));
     assert_eq!(w.u.pictures().unwrap().len(), 1);
     // Both uses count.
@@ -781,7 +781,7 @@ fn a_tampered_record_never_becomes_a_path_outside_the_universe() {
         w.db().execute("UPDATE asset SET ext = ?1", [ext]).unwrap();
         refusal(w.u.picture_path(&sha));
         refusal(w.u.copy_of(&w.salt, &sha));
-        refusal(w.u.use_as_picture(&format!("entry:{}", w.salt), &sha));
+        refusal(w.u.use_as_picture(&format!("entry:{}", w.salt), Some(&sha)));
     }
 }
 

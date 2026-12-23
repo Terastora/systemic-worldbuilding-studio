@@ -179,7 +179,7 @@ export const inheritRelationship = (timeline: string, id: string) => write<void>
 export const neighbourhood = (timeline: string, query: GraphQuery) => invoke<Graph>("neighbourhood", { timeline, query });
 
 // Pictures (#24), by owner; see pictures.tsx.
-export const listPictures = () => invoke<Record<string, string>>("list_pictures");
+export const listPictures = () => invoke<Record<string, string | null>>("list_pictures");
 export const pictureData = (owner: string) => invoke<ArrayBuffer>("picture_data", { owner });
 export const clearPicture = (owner: string) => write<void>("clear_picture", { owner });
 export const unusedFiles = () => invoke<UnusedFiles>("unused_files");
@@ -203,8 +203,8 @@ export const setAttachments = (id: string, known: string[], list: AttachmentEdit
 export const assetData = (sha256: string) => invoke<ArrayBuffer>("asset_data", { sha256 });
 /** Into the Downloads folder; answers with where the copy is. */
 export const saveCopy = (id: string, sha256: string) => invoke<string>("save_copy", { id, sha256 });
-/** Shows a stored picture for an owner, as `setPicture` does a new one. */
-export const useAsPicture = (owner: string, sha256: string) => write<void>("use_as_picture", { owner, sha256 });
+/** Shows a stored picture for an owner, as `setPicture` does a new one; `null`, for a background: the drawn map, whatever else has a picture. */
+export const useAsPicture = (owner: string, sha256: string | null) => write<void>("use_as_picture", { owner, sha256 });
 /** `files`: their `file` from `unusedFiles`. For good. */
 export const deleteUnusedFiles = (files: string[]) => write<void>("delete_unused_files", { files });
 

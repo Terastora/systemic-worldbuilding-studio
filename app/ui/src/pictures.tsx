@@ -1,14 +1,14 @@
-import { ImagePlus, ImageUp, Map as MapIcon, Wallpaper } from "lucide-react";
+import { ImageOff, ImagePlus, ImageUp, Map as MapIcon, Undo2, Wallpaper } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { clearPicture, errorMessage, listPictures, setPicture, useAsPicture as makePicture } from "./api";
 import { named } from "./shown";
 import { T } from "./texts";
 
-/** Which picture each page and card shows, by owner: `start`, `dir:<folder>`, `universe`, `type:<id>`, `entry:<id>`; and which background a page has, by `background:` before that. */
-let chosen: Record<string, string> = {};
+/** Which picture each page and card shows, by owner: `start`, `dir:<folder>`, `universe`, `type:<id>`, `entry:<id>`; and which background a page has, by `background:` before that, `null` for the drawn map chosen on purpose. */
+let chosen: Record<string, string | null> = {};
 const listeners = new Set<() => void>();
-const show = (next: Record<string, string>) => {
+const show = (next: Record<string, string | null>) => {
   chosen = next;
   listeners.forEach((changed) => changed());
 };
@@ -19,9 +19,9 @@ const listen = (changed: () => void) => {
   return () => void listeners.delete(changed);
 };
 /** The picture's fingerprint, or undefined while the owner shows its drawn map. */
-export const usePicture = (owner: string): string | undefined => useSyncExternalStore(listen, () => chosen[owner]);
-/** The first of these owners that has a picture. */
-export const useFirst = (owners: string[]): string | undefined => useSyncExternalStore(listen, () => owners.find((o) => chosen[o]));
+export const usePicture = (owner: string): string | undefined => useSyncExternalStore(listen, () => chosen[owner] ?? undefined);
+/** The first of these owners that has a picture, or the drawn map chosen on purpose. */
+export const useFirst = (owners: string[]): string | undefined => useSyncExternalStore(listen, () => owners.find((o) => chosen[o] !== undefined));
 
 export const backgroundOf = (owner: string) => `background:${owner}`;
 
@@ -48,6 +48,9 @@ export type Target = {
 };
 export type MenuItem = { label: string; icon: ReactNode; keys?: string; disabled?: boolean; run: () => void };
 
+/** A type's name inside a line of the menu. */
+const short = (name: string) => (named(name).length > 32 ? `${named(name).slice(0, 31).replace(/\s+\S*$/, "")}…` : named(name));
+
 /** Places where a right-click keeps its usual meaning (copy, paste, spelling). */
 const TEXT = "input, textarea, select, [contenteditable=true], .body-source, .popup, .dialog-backdrop";
 
@@ -55,7 +58,7 @@ const TEXT = "input, textarea, select, [contenteditable=true], .body-source, .po
  * One per screen: the right-click menu. For anything marked `data-picture`, or for the page's own background, it
  * lists what `items` gives (in groups), then its picture. The button offers only the page's picture. `reload`
  * changes when the list on screen does. With `typesOf`, pages have backgrounds: it gives an entry's type and those above
- * it, the nearest first, as far as they are known.
+ * it, the nearest first, or undefined while they aren't known.
  */
 export function PageMenu({
   page,
@@ -66,7 +69,7 @@ export function PageMenu({
 }: {
   page: Target;
   items: (at: Target, isCard: boolean) => MenuItem[][];
-  typesOf?: (at: Target) => { type_id: string; name: string }[];
+  typesOf?: (at: Target) => { type_id: string; name: string }[] | undefined;
   reload?: unknown;
   onError: (message: string | null) => void;
 }) {
@@ -137,34 +140,51 @@ export function PageMenu({
     target.current = owner;
     file.current!.click();
   };
-  /** What can be done with the background of `page`. `picture`: of whom it can be taken; `above`: the type whose background shows without it. */
-  const background = (page: string, whom: string, picture?: string, above?: string): MenuItem[] => {
+  /** What can be done with the background of `page`. `covers`: whether something shows without one; `back`: the words for going back to it; `take`: the picture it can be. */
+  const background = (page: string, whom: string, covers: boolean, back?: string, take?: string | null): MenuItem[] => {
     const owner = backgroundOf(page);
+    const now = all[owner];
     return [
-      { label: all[owner] ? T.pictures.changeBackground(whom) : T.pictures.chooseBackground(whom), icon: <Wallpaper {...icon} />, disabled: busy, run: choose(owner) },
-      ...(picture && picture !== all[owner] ? [{ label: T.pictures.asBackground(whom), icon: <ImageUp {...icon} />, disabled: busy, run: () => run(() => makePicture(owner, picture)) }] : []),
-      ...(all[owner] ? [{ label: above ? T.pictures.backTo(above) : T.pictures.noBackground(whom), icon: <MapIcon {...icon} />, disabled: busy, run: () => run(() => clearPicture(owner)) }] : []),
+      { label: now ? T.pictures.changeBackground(whom) : T.pictures.chooseBackground(whom), icon: <Wallpaper {...icon} />, disabled: busy, run: choose(owner) },
+      ...(take && take !== now ? [{ label: T.pictures.asBackground(whom), icon: <ImageUp {...icon} />, disabled: busy, run: () => run(() => makePicture(owner, take)) }] : []),
+      ...(covers && now !== null ? [{ label: T.pictures.showMap(whom), icon: <MapIcon {...icon} />, disabled: busy, run: () => run(() => makePicture(owner, null)) }] : []),
+      ...(now !== undefined
+        ? [{ label: back ?? (now ? T.pictures.noBackground(whom) : T.pictures.noMap(whom)), icon: <Undo2 {...icon} />, disabled: busy, run: () => run(() => clearPicture(owner)) }]
+        : []),
     ];
   };
-  const backgrounds = (at: Target): MenuItem[] => {
-    if (at.owner === "universe") return background(at.owner, T.pictures.thisPage);
-    if (at.owner.startsWith("type:")) return background(at.owner, T.pictures.allOf(named(at.name)), all[at.owner]);
-    if (!at.owner.startsWith("entry:")) return [];
+  /** What the top of a page shows, in words, and the lines that change it. */
+  const backgrounds = (at: Target): { now?: string; items: MenuItem[][] } => {
+    const picture = all[at.owner];
+    const own = all[backgroundOf(at.owner)];
+    const nowOwn = own ? T.pictures.nowOwn : own === null ? T.pictures.nowChosenMap : undefined;
+    const without = picture ? T.pictures.nowPicture : T.pictures.nowMap;
+    const back = picture ? T.pictures.backToPicture : undefined;
+    if (at.owner === "universe") return { now: nowOwn ?? without, items: [background(at.owner, T.pictures.thisPage, !!picture, back)] };
+    // Its entries may have pictures of their own, so a type can always choose the map.
+    if (at.owner.startsWith("type:")) return { now: nowOwn ?? without, items: [background(at.owner, T.pictures.allOf(short(at.name)), true, undefined, picture)] };
+    if (!at.owner.startsWith("entry:")) return { items: [] };
     const types = typesOf!(at);
-    const from = types.find((t) => all[backgroundOf(`type:${t.type_id}`)]);
-    return [
-      ...background(at.owner, T.pictures.thisEntry, all[at.owner], from && named(from.name)),
-      ...types.slice(0, 1).flatMap((t) => background(`type:${t.type_id}`, T.pictures.allOf(named(t.name)))),
-    ];
+    const from = types?.find((t) => all[backgroundOf(`type:${t.type_id}`)] !== undefined);
+    const ofType = from && all[backgroundOf(`type:${from.type_id}`)];
+    const nowType = from && (ofType ? T.pictures.nowOf(short(from.name)) : T.pictures.nowMapOf(short(from.name)));
+    return {
+      now: nowOwn ?? nowType ?? (types && without),
+      items: [
+        background(at.owner, T.pictures.thisEntry, from ? !!ofType : !!picture, from ? T.pictures.backTo(short(from.name)) : back, from && picture),
+        ...(at.owner === page.owner ? (types ?? []) : []).slice(0, 1).map((t) => background(`type:${t.type_id}`, T.pictures.allOf(short(t.name)), true)),
+      ],
+    };
   };
+  const top = menu && !menu.bare && typesOf ? backgrounds(menu) : { items: [] };
   const groups: MenuItem[][] = menu
     ? [
         ...(menu.from === "button" ? [] : items(menu, menu.from === "card")),
         menu.bare ? [] : [
           { label: all[menu.owner] ? T.pictures.change : T.pictures.choose, icon: <ImagePlus {...icon} />, disabled: busy, run: choose(menu.owner) },
-          ...(all[menu.owner] ? [{ label: T.pictures.drawnMap, icon: <MapIcon {...icon} />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }] : []),
+          ...(all[menu.owner] ? [{ label: typesOf ? T.pictures.remove : T.pictures.drawnMap, icon: typesOf ? <ImageOff {...icon} /> : <MapIcon {...icon} />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }] : []),
         ],
-        menu.bare || !typesOf ? [] : backgrounds(menu),
+        ...top.items,
       ].filter((group) => group.length > 0)
     : [];
   // Over a picture shown large, the menu must be inside that dialog to lie on top of it.
@@ -205,6 +225,7 @@ export function PageMenu({
           ref={box}
           role="menu"
           aria-label={menu.title ?? named(menu.name)}
+          aria-describedby={top.now && "menu-now"}
           className="popup page-menu"
           style={{ left: menu.x, top: menu.y }}
           // WebKit doesn't focus a pressed button, so the press itself must not take the focus away.
@@ -225,6 +246,7 @@ export function PageMenu({
           }}
         >
           <small aria-hidden="true">{menu.title ?? named(menu.name)}</small>
+          {top.now && <small id="menu-now">{T.pictures.now(top.now)}</small>}
           {groups.map((group, g) => (
             <Fragment key={group[0].label}>
               {g > 0 && <hr />}
