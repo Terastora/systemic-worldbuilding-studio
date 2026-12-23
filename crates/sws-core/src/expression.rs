@@ -12,7 +12,7 @@ use std::time::Duration;
 use cel::common::ast::{
     CallExpr, ComprehensionExpr, Expr, ListExpr, LiteralValue, SelectExpr, SourceInfo, operators,
 };
-use cel::common::traits::{Comparer, Indexer};
+use cel::common::traits::Indexer;
 use cel::common::types::{CelBool, CelDouble, CelInt, CelList, CelString, DYN_TYPE, Type};
 use cel::common::value::{CowVal, StaticVal, Val};
 use cel::{Context, Deadline, Env, ExecutionError, IdedExpr, RuntimeOptions, Value};
@@ -24,7 +24,6 @@ use crate::types::{whole_years, year_of, year_start};
 
 const CHARACTERS: usize = 500;
 const BRACKETS: usize = 16;
-const NOTS: usize = 2;
 const DEPTH: usize = 32;
 const STEPS: u64 = 10_000;
 const TIME: Duration = Duration::from_millis(50);
@@ -73,7 +72,8 @@ pub(crate) enum Datum {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Outcome {
-    /// `about`: a number that could be another one, because a date gives only the year.
+    /// `about`: with the day that a date leaves out, the answer could be another one: a number a little off,
+    /// a yes a no. It may be said too often (the uncertain part didn't matter in the end), never too rarely.
     Is {
         value: Datum,
         about: bool,
@@ -158,7 +158,11 @@ impl Expression {
     }
 
     /// The text with other keys: `change` gets the keys that lead to a field, and gives its new key if it has one.
-    pub(crate) fn renamed(&self, change: &dyn Fn(&[String]) -> Option<String>) -> String {
+    /// Longer keys can make the text too long, which is the error. Whether the new keys exist, only `check` says.
+    pub(crate) fn renamed(
+        &self,
+        change: &dyn Fn(&[String]) -> Option<String>,
+    ) -> Result<String, String> {
         let mut text = self.source.clone();
         let mut places: Vec<&Place> = self.places.iter().collect();
         places.sort_by_key(|p| std::cmp::Reverse(p.start));
@@ -171,10 +175,14 @@ impl Expression {
                 text.replace_range(p.start..p.end, &new);
             }
         }
-        text
+        match longer(&text, CHARACTERS) {
+            true => Err(too_long(&text)),
+            false => Ok(text),
+        }
     }
 
     /// Works it out for one entry. Touches no database, no clock but its own time limit, and no files.
+    /// Each run may take that long, so whoever runs many needs a limit for all of them together.
     pub(crate) fn run(&self, entry: &Datum, year_days: u32) -> Outcome {
         catch_unwind(AssertUnwindSafe(|| self.work_out(entry, year_days)))
             .unwrap_or_else(|_| Outcome::Failed(UNKNOWN.into()))
@@ -214,8 +222,7 @@ impl Expression {
         };
         context.add_variable_as_val(RUN, Box::new(run));
         let value = match context.resolve(&self.tree) {
-            Ok(Value::Float(n)) if n.is_finite() => Datum::Number(n + 0.0), // never "-0"
-            Ok(Value::Float(_)) => return Outcome::Failed(TOO_LARGE.into()),
+            Ok(Value::Float(n)) => Datum::Number(n + 0.0), // never "-0"
             Ok(Value::Bool(b)) => Datum::YesNo(b),
             Ok(Value::String(s)) if longer(&s, RESULT) => {
                 return Outcome::Failed(format!(
@@ -249,7 +256,7 @@ impl Expression {
             _ => return Outcome::Failed(UNKNOWN.into()),
         };
         Outcome::Is {
-            about: about.load(Ordering::Relaxed) && matches!(value, Datum::Number(_)),
+            about: about.load(Ordering::Relaxed),
             value,
         }
     }
@@ -326,8 +333,13 @@ const LOOPS: [&str; 4] = ["filter", "exists", "all", "map"];
 const RESERVED: [&str; 4] = ["in", "true", "false", "null"];
 
 /// What people write, and what is meant.
-const MEANT: [(&str, &str); 14] = [
+const MEANT: [(&str, &str); 19] = [
     ("=", "=="),
+    ("===", "=="),
+    ("!==", "!="),
+    ("<>", "!="),
+    ("=>", ">="),
+    ("=<", "<="),
     ("&", "&&"),
     ("|", "||"),
     ("×", "*"),
@@ -342,6 +354,56 @@ const MEANT: [(&str, &str); 14] = [
     ("or", "||"),
     ("not", "!"),
 ];
+
+/// Signs of more than one character, the longest first.
+const LONG_SIGNS: [&str; 12] = [
+    "===", "!==", "==", "!=", "<=", ">=", "=>", "=<", "<>", "&&", "||", "//",
+];
+
+/// Quotation marks of a word processor, and what closes each.
+const QUOTES: [(char, &[char]); 10] = [
+    ('“', &['”']),
+    ('”', &['”']),
+    ('„', &['“', '”']),
+    ('‘', &['’']),
+    ('’', &['’']),
+    ('‚', &['‘', '’']),
+    ('«', &['»']),
+    ('»', &['«']),
+    ('‹', &['›']),
+    ('›', &['‹']),
+];
+
+/// Names the library doesn't take, besides the reserved words.
+const NOT_FOR_LOOPS: [&str; 17] = [
+    "as",
+    "break",
+    "const",
+    "continue",
+    "else",
+    "for",
+    "function",
+    "if",
+    "import",
+    "let",
+    "loop",
+    "namespace",
+    "package",
+    "return",
+    "var",
+    "void",
+    "while",
+];
+
+fn too_long(text: &str) -> String {
+    let length = text.chars().count();
+    format!("A calculation can have at most {CHARACTERS} characters, and this has {length}.")
+}
+
+/// As text in a calculation.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
 
 fn member(key: &str) -> String {
     match RESERVED.contains(&key) {
@@ -402,15 +464,11 @@ struct Checker<'a> {
 impl Checker<'_> {
     fn check(&mut self) -> Option<Node> {
         let all = self.source.len();
-        let length = self.source.chars().count();
         if self.source.trim().is_empty() {
             return self.mistake(0, all, "There is nothing here yet.");
         }
-        if length > CHARACTERS {
-            let message = format!(
-                "A calculation can have at most {CHARACTERS} characters, and this has {length}."
-            );
-            return self.mistake(0, all, message);
+        if longer(self.source, CHARACTERS) {
+            return self.mistake(0, all, too_long(self.source));
         }
         self.scan();
         self.words();
@@ -429,7 +487,8 @@ impl Checker<'_> {
     fn scan(&mut self) {
         let source = self.source;
         let mut open: Vec<usize> = Vec::new();
-        let mut nots = 0;
+        // How many of the same sign stand before a value, one right after the other.
+        let mut alike = 0;
         let mut at = 0;
         while let Some(c) = source[at..].chars().next() {
             let rest = &source[at..];
@@ -439,7 +498,12 @@ impl Checker<'_> {
                     at += 1;
                     continue;
                 }
-                '0'..='9' => (Kind::Number, until(&|c| !in_word(c) && c != '.')),
+                '0'..='9' => {
+                    let digit_after = |i| rest[i..].starts_with(|c: char| c.is_ascii_digit());
+                    let part = |(i, c)| in_word(c) || c == '.' || c == ',' && digit_after(i + 1);
+                    let end = rest.char_indices().find(|at| !part(*at));
+                    (Kind::Number, end.map_or(rest.len(), |at| at.0))
+                }
                 c if in_word(c) => (Kind::Word, until(&|c| !in_word(c))),
                 '"' | '\'' => match closing_quote(rest) {
                     Some(length) => (Kind::Text, length),
@@ -448,30 +512,31 @@ impl Checker<'_> {
                         return;
                     }
                 },
-                '“' | '”' | '„' | '‘' | '’' | '«' | '»' => {
+                c if let Some((_, closing)) = QUOTES.iter().find(|q| q.0 == c) => {
                     let after = &rest[c.len_utf8()..];
-                    let text = after
-                        .find(['“', '”', '’', '»'])
-                        .map(|length| &after[..length]);
-                    let closing = |text: &str| after[text.len()..].chars().next();
-                    let closing = text.and_then(closing).map_or(0, char::len_utf8);
-                    let whole = c.len_utf8() + text.map_or(0, str::len) + closing;
-                    let instead = text
-                        .filter(|text| !text.contains(['"', '\\', '\n']))
-                        .map(|text| format!("\"{text}\""));
+                    // The apostrophe in “don’t” closes nothing.
+                    let text = after.match_indices(*closing).find_map(|(i, sign)| {
+                        let end = !after[i + sign.len()..].starts_with(in_word);
+                        end.then_some((&after[..i], i + sign.len()))
+                    });
+                    let whole = c.len_utf8() + text.map_or(0, |t| t.1);
+                    // French puts spaces inside the marks.
+                    let instead = text.map(|(text, _)| match c {
+                        '«' => quoted(text.trim()),
+                        _ => quoted(text),
+                    });
                     self.mistake_instead::<()>(
                         at,
                         at + whole,
                         "Text stands in straight quotes: \"…\".",
-                        instead,
+                        instead.filter(|text| !text.contains(['\n', '\r'])),
                     );
                     at += whole;
                     continue;
                 }
                 _ => {
-                    let double = ["==", "!=", "<=", ">=", "&&", "||", "//"];
-                    let double = double.iter().any(|sign| rest.starts_with(sign));
-                    (Kind::Sign, if double { 2 } else { c.len_utf8() })
+                    let long = LONG_SIGNS.iter().find(|sign| rest.starts_with(**sign));
+                    (Kind::Sign, long.map_or(c.len_utf8(), |sign| sign.len()))
                 }
             };
             let token = Token {
@@ -484,14 +549,22 @@ impl Checker<'_> {
             let number = self.tokens.len();
             self.tokens.push(token);
             at = token.end;
-            nots = if text == "!" { nots + 1 } else { 0 };
+            let sign_before = before.map(|b| &source[b.start..b.end]);
+            let begins = before.is_none_or(|b| b.kind == Kind::Sign)
+                && !matches!(sign_before, Some(")" | "]"));
+            alike = match text {
+                "!" | "-" if begins && alike > 0 && sign_before == Some(text) => alike + 1,
+                "!" | "-" if begins => 1,
+                _ => 0,
+            };
             match (kind, text) {
                 (Kind::Number, _) if !is_number(text) => {
-                    self.mistake::<()>(
-                        token.start,
-                        token.end,
-                        "Numbers are written like 12 or 1.5, with at most 15 digits.",
-                    );
+                    let message = "Numbers are written like 12 or 1.5, with at most 15 digits.";
+                    let (message, instead) = match without_comma(text) {
+                        Some((number, how)) => (format!("Write {number}, {how}."), Some(number)),
+                        None => (message.to_string(), None),
+                    };
+                    self.mistake_instead::<()>(token.start, token.end, message, instead);
                 }
                 // The library would take r"…", b"…" and """…""" for other sorts of text.
                 (Kind::Text, _)
@@ -499,8 +572,23 @@ impl Checker<'_> {
                 {
                     self.unreadable::<()>(token.start);
                 }
-                (Kind::Sign, "!") if nots == NOTS + 1 => {
-                    self.mistake::<()>(token.start, token.end, "That is one ! too many.");
+                // Other escapes surprise: C:\temp would hold a tab.
+                (Kind::Text, _) if let Some(instead) = plain_backslashes(text) => {
+                    self.mistake_instead::<()>(
+                        token.start,
+                        token.end,
+                        "In a text, write \\\\ for one \\.",
+                        Some(instead),
+                    );
+                }
+                // The library leaves out such pairs, and with them the check of what they stand before.
+                (Kind::Sign, "!" | "-") if alike == 2 => {
+                    let start = before.map_or(token.start, |b| b.start);
+                    self.mistake::<()>(
+                        start,
+                        token.end,
+                        format!("Two {text} in a row cancel each other out. Leave both out."),
+                    );
                 }
                 (Kind::Sign, "(" | "[") => {
                     open.push(number);
@@ -594,7 +682,9 @@ impl Checker<'_> {
         let mut done = 0;
         for (i, token) in self.tokens.clone().into_iter().enumerate() {
             let word = texts[i];
-            if token.kind != Kind::Word || token.start < done {
+            // "2nd title" begins with what looks like a number.
+            let digit = token.kind == Kind::Number;
+            if !(token.kind == Kind::Word || digit) || token.start < done {
                 continue;
             }
             let of_entry = before(i, 1) == "." && before(i, 2) == "entry" && before(i, 3) != ".";
@@ -611,14 +701,30 @@ impl Checker<'_> {
                     );
                     continue;
                 }
+                if !of_entry && !word.is_ascii() {
+                    let message = format!("There is no field called “{word}” here.");
+                    self.mistake::<()>(token.start, token.end, message);
+                }
                 if !of_entry || self.entry.names.contains_key(word) {
                     continue;
                 }
+            } else if before(i, 1) == "(" && loop_names.contains(word) {
+                // Other places of the same name need no message of their own.
+                let taken = RESERVED.contains(&word) || NOT_FOR_LOOPS.contains(&word);
+                if taken {
+                    let message =
+                        format!("“{word}” is a word of the language. Take another name here.");
+                    self.mistake::<()>(token.start, token.end, message);
+                } else if !word.is_ascii() {
+                    let message =
+                        format!("A name like “{word}” can only have the letters a to z here.");
+                    self.mistake::<()>(token.start, token.end, message);
+                }
+                continue;
             } else if word == "entry"
                 || word == "true"
                 || word == "false"
                 || loop_names.contains(word)
-                || texts.get(i + 1) == Some(&"(")
             {
                 continue;
             }
@@ -634,7 +740,9 @@ impl Checker<'_> {
                     None if word == key => token.end,
                     None => return None,
                 };
-                Some((end, key))
+                // Alone, a number is one, and a name before a bracket is a function's.
+                let alone = is_number(word) || !of_entry && texts.get(i + 1) == Some(&"(");
+                (end > token.end || !alone).then_some((end, key))
             });
             if let Some((end, key)) = labels.max_by_key(|l| l.0) {
                 let whole = format!("entry{}", member(key));
@@ -655,7 +763,12 @@ impl Checker<'_> {
                 continue;
             }
             match word {
-                _ if of_entry => {}
+                _ if digit => {}
+                _ if of_entry && !word.is_ascii() => {
+                    let message = format!("{} has no field called “{word}”.", self.entry.what);
+                    self.mistake::<()>(token.start, token.end, message);
+                }
+                _ if of_entry || texts.get(i + 1) == Some(&"(") && word.is_ascii() => {}
                 "and" | "or" | "not" => self.meant(token),
                 "if" | "then" | "else" => {
                     self.mistake::<()>(
@@ -788,7 +901,7 @@ impl Checker<'_> {
                     "{label} is a list. count(…) says how many it has, and sum(…) adds numbers up."
                 )
             }
-            Sort::Entry(shape) if !shape.names.contains_key("_name") => {
+            Sort::Entry(shape) if is_date_field(shape) => {
                 format!("{label} has a start and an end. Write .from or .to after it.")
             }
             Sort::Entry(_) if node.path.is_empty() => {
@@ -859,7 +972,33 @@ impl Checker<'_> {
         }
     }
 
+    /// With the brackets around it, which the tree doesn't have; those of a function aren't its own.
+    fn in_brackets(&self, mut node: Node) -> Node {
+        let mut first = self.tokens.partition_point(|t| t.start < node.start);
+        while let Some(open) = first.checked_sub(1) {
+            let of_function = open > 0 && self.tokens[open - 1].kind == Kind::Word;
+            let around = self.closing.get(&open).is_some_and(|close| {
+                let inside = self.tokens[*close - 1].end == node.end;
+                inside && self.source[self.tokens[open].start..].starts_with('(')
+            });
+            if of_function || !around {
+                break;
+            }
+            (node.start, node.end) = (self.tokens[open].start, self.closed(open));
+            first = open;
+        }
+        if node.path.is_empty() {
+            node.label = short(&self.source[node.start..node.end]);
+        }
+        node
+    }
+
     fn walk(&mut self, e: &IdedExpr) -> Option<Node> {
+        let node = self.walk_inside(e)?;
+        Some(self.in_brackets(node))
+    }
+
+    fn walk_inside(&mut self, e: &IdedExpr) -> Option<Node> {
         let token = self.tokens[self.token(e)];
         let c = match &e.expr {
             Expr::Literal(literal) => {
@@ -870,7 +1009,17 @@ impl Checker<'_> {
                     LiteralValue::Boolean(b) => (Sort::YesNo, yes_no(*b.inner())),
                     _ => return self.unreadable(token.start),
                 };
-                return Some(self.node(sort, value, token.start, token.end));
+                // The library has the minus of -5 in the number.
+                let negative = match literal {
+                    LiteralValue::Double(n) => n.inner().is_sign_negative(),
+                    LiteralValue::Int(n) => *n.inner() < 0,
+                    _ => false,
+                };
+                let start = match negative {
+                    true => self.tokens[self.token(e) - 1].start,
+                    false => token.start,
+                };
+                return Some(self.node(sort, value, start, token.end));
             }
             Expr::Ident(name) if name == "entry" => {
                 let sort = Sort::Entry(self.entry.clone());
@@ -971,7 +1120,7 @@ impl Checker<'_> {
                 };
                 if !options.iter().any(|o| o.key == text) {
                     let by_label = options.iter().find(|o| same_words(&o.label, text));
-                    let instead = by_label.map(|o| format!("\"{}\"", o.key));
+                    let instead = by_label.map(|o| quoted(&o.key));
                     let message = format!(
                         "{} has no option “{text}”. {}",
                         choice.label,
@@ -1011,12 +1160,16 @@ impl Checker<'_> {
             return self.mistake(a.start, b.end, message);
         }
         let (start, end) = (a.start, b.end);
-        let sign = if sign == operators::DIVIDE {
-            SHARE
-        } else {
-            sign
+        // Ours where the library's answer isn't good enough: "about", 0.1 + 0.2, and dividing by zero.
+        let own = matches!(a.sort, Sort::Number | Sort::Date);
+        let tree = match own {
+            true if sort == Sort::YesNo => {
+                call(COMPARE, vec![ident(RUN), text(sign), a.tree, b.tree])
+            }
+            true => call(RECKON, vec![text(sign), a.tree, b.tree]),
+            false => call(sign, vec![a.tree, b.tree]),
         };
-        Some(self.node(sort, call(sign, vec![a.tree, b.tree]), start, end))
+        Some(self.node(sort, tree, start, end))
     }
 
     /// `entry.house.words`, and its like.
@@ -1045,6 +1198,7 @@ impl Checker<'_> {
             _ => return self.walk(e),
         };
         let of = self.select(of)?;
+        let of = self.in_brackets(of);
         // `.key` begins at the point, `"key"` inside the brackets.
         let dotted = matches!(&e.expr, Expr::Select(_));
         let name = self.tokens[token + 1];
@@ -1073,7 +1227,7 @@ impl Checker<'_> {
                 let (start, instead) = self.other_key(token, right);
                 return self.mistake_instead(start, end, message, Some(instead));
             }
-            if !shape.names.contains_key("_name") {
+            if is_date_field(shape) {
                 let message = format!("{} has only .from and .to.", of.label);
                 return self.mistake(start, end, message);
             }
@@ -1294,6 +1448,42 @@ fn is_number(text: &str) -> bool {
     digits(whole) && digits(part) && text.bytes().filter(u8::is_ascii_digit).count() <= 15
 }
 
+/// "1,5" and "1,000" as numbers, and what was done to them.
+fn without_comma(text: &str) -> Option<(String, &'static str)> {
+    let parts: Vec<&str> = text.split(',').collect();
+    let thousand = |part: &&str| part.split('.').next().is_some_and(|whole| whole.len() == 3);
+    let (number, how) = match parts.as_slice() {
+        [first, rest @ ..]
+            if matches!(first.len(), 1..=3)
+                && !first.starts_with('0')
+                && !rest.is_empty()
+                && rest.iter().all(thousand) =>
+        {
+            (parts.concat(), "without a comma")
+        }
+        [whole, part] if !part.contains('.') => (format!("{whole}.{part}"), "with a point"),
+        _ => return None,
+    };
+    is_number(&number).then_some((number, how))
+}
+
+/// The text in quotes with \\ for each \ that stands before no quote, \ or n; `None` if there is no such one.
+fn plain_backslashes(text: &str) -> Option<String> {
+    let mut all = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        all.push(c);
+        if c == '\\' {
+            let next = chars.next()?;
+            if !matches!(next, '\\' | '"' | '\'' | 'n') {
+                all.push('\\');
+            }
+            all.push(next);
+        }
+    }
+    (all != text).then_some(all)
+}
+
 /// The length of the text in quotes that `rest` begins with.
 fn closing_quote(rest: &str) -> Option<usize> {
     let mut chars = rest.char_indices();
@@ -1313,7 +1503,7 @@ fn closing_quote(rest: &str) -> Option<usize> {
 fn before_label(rest: &str, label: &str) -> Option<usize> {
     let count = label.chars().count();
     let length = rest.char_indices().nth(count).map_or(rest.len(), |c| c.0);
-    let whole = !rest[length..].starts_with(in_word);
+    let whole = !label.ends_with(in_word) || !rest[length..].starts_with(in_word);
     (count > 0 && whole && same_words(&rest[..length], label)).then_some(length)
 }
 
@@ -1338,7 +1528,7 @@ fn thousands(n: usize) -> String {
 }
 
 fn longer(text: &str, limit: usize) -> bool {
-    text.len() > limit && text.chars().count() > limit
+    text.chars().nth(limit).is_some()
 }
 
 /// "Epithet is …".
@@ -1349,7 +1539,7 @@ fn named(sort: &Sort) -> &'static str {
         Sort::YesNo => "yes or no",
         Sort::Date => "a date",
         Sort::Choice(_) => "a choice",
-        Sort::Entry(shape) if !shape.names.contains_key("_name") => "a start and an end",
+        Sort::Entry(shape) if is_date_field(shape) => "a start and an end",
         Sort::Entry(_) => "an entry",
         Sort::List(_) => "a list",
     }
@@ -1365,6 +1555,10 @@ fn plural(sort: &Sort) -> &'static str {
     }
 }
 
+fn is_date_field(shape: &Shape) -> bool {
+    !shape.names.contains_key("_name")
+}
+
 fn alike(a: &Sort, b: &Sort) -> bool {
     match (a, b) {
         (Sort::Choice(x), Sort::Choice(y)) => x == y,
@@ -1376,7 +1570,7 @@ fn alike(a: &Sort, b: &Sort) -> bool {
 fn listed(options: &[EnumOption]) -> String {
     let all: Vec<String> = options
         .iter()
-        .map(|o| format!("{} (\"{}\")", o.label, o.key))
+        .map(|o| format!("{} ({})", o.label, quoted(&o.key)))
         .collect();
     match all.as_slice() {
         [] => "It has no options yet.".into(),
@@ -1467,7 +1661,8 @@ const PLAIN: &str = "@plain";
 const HAS: &str = "@has";
 const COUNT: &str = "@count";
 const SUM: &str = "@sum";
-const SHARE: &str = "@share";
+const RECKON: &str = "@reckon";
+const COMPARE: &str = "@compare";
 const YEARS: &str = "@years";
 const DAYS: &str = "@days";
 const YEAR: &str = "@year";
@@ -1492,12 +1687,13 @@ type Function = for<'b, 'v> fn(Args<'b, 'v>) -> Worked<'b, 'v>;
 static ENV: LazyLock<Arc<Env>> = LazyLock::new(|| {
     let mut env = Env::stdlib();
     env.set_options(RuntimeOptions::default().with_max_iterations(STEPS));
-    let functions: [(&str, usize, Function); 9] = [
+    let functions: [(&str, usize, Function); 10] = [
         (PLAIN, 1, plain),
         (HAS, 2, has),
         (COUNT, 1, count),
         (SUM, 1, sum),
-        (SHARE, 2, share),
+        (RECKON, 3, reckon),
+        (COMPARE, 4, compare),
         (YEARS, 3, |args| between(args, whole_years)),
         (DAYS, 3, |args| between(args, |from, to, _| to - from)),
         (YEAR, 2, year),
@@ -1518,8 +1714,12 @@ fn arg<'a, 'b, 'v, T: StaticVal>(
     args[i].downcast_ref::<T>().ok_or_else(|| failed(UNKNOWN))
 }
 
+/// Never infinite: that would go on through the calculation as if it were a number.
 fn decimal<'b, 'v>(n: f64) -> Worked<'b, 'v> {
-    Ok(CowVal::owned(CelDouble::from(n)))
+    match n.is_finite() {
+        true => Ok(CowVal::owned(CelDouble::from(n))),
+        false => Err(failed(TOO_LARGE)),
+    }
 }
 
 /// A date as a value of the library's own, the only ones it hands back.
@@ -1557,11 +1757,72 @@ fn sum<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     decimal(numbers.map(|n| *n.inner()).sum())
 }
 
-fn share<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
-    let (a, b): (&CelDouble, &CelDouble) = (arg(&args, 0)?, arg(&args, 1)?);
-    match *b.inner() == 0.0 {
-        true => Err(failed("This divides by zero.")),
-        false => decimal(a.inner() / b.inner()),
+fn reckon<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
+    let (a, b): (&CelDouble, &CelDouble) = (arg(&args, 1)?, arg(&args, 2)?);
+    let (a, b) = (*a.inner(), *b.inner());
+    match sign(&args, 0)? {
+        operators::ADD => decimal(a + b),
+        operators::SUBSTRACT => decimal(a - b),
+        operators::MULTIPLY => decimal(a * b),
+        _ if b == 0.0 => Err(failed("This divides by zero.")),
+        _ => decimal(a / b),
+    }
+}
+
+fn sign<'a>(args: &'a Args, i: usize) -> Result<&'a str, ExecutionError> {
+    let sign = args[i].downcast_ref::<CelString>();
+    Ok(sign.ok_or_else(|| failed(UNKNOWN))?.inner())
+}
+
+/// Numbers and dates. `inYear(1101)` stands for the whole year here: a day of 1101 is `==` and `<=` to it, not
+/// `<`; so only the years are compared. A date without its day is one unknown day: that is noted when it matters.
+fn compare<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    let run: &Run = arg(&args, 0)?;
+    let sign = sign(&args, 1)?;
+    let holds = |order| match sign {
+        operators::EQUALS => order == Equal,
+        operators::NOT_EQUALS => order != Equal,
+        operators::LESS => order == Less,
+        operators::LESS_EQUALS => order != Greater,
+        operators::GREATER => order == Greater,
+        _ => order != Less,
+    };
+    let order = if let Some(a) = args[2].downcast_ref::<Day>() {
+        let b: &Day = arg(&args, 3)?;
+        let ((a_first, a_last), (b_first, b_last)) = (a.range(run), b.range(run));
+        if a.whole_year || b.whole_year {
+            year_of(a_first, run.year_days).cmp(&year_of(b_first, run.year_days))
+        } else {
+            let possible = [
+                (a_first < b_last, Less),
+                (a_first <= b_last && b_first <= a_last, Equal),
+                (a_last > b_first, Greater),
+            ];
+            let mut answers = possible.iter().filter(|p| p.0).map(|p| holds(p.1));
+            let one = answers.next();
+            if answers.any(|other| Some(other) != one) {
+                run.about.store(true, Ordering::Relaxed);
+            }
+            a_first.cmp(&b_first)
+        }
+    } else {
+        let (a, b): (&CelDouble, &CelDouble) = (arg(&args, 2)?, arg(&args, 3)?);
+        let (a, b) = (*a.inner(), *b.inner());
+        // For < and its like too, so that always exactly one of <, == and > holds.
+        match a == b || rounded(a) == rounded(b) {
+            true => Equal,
+            false => a.total_cmp(&b),
+        }
+    };
+    Ok(CowVal::owned(CelBool::from(holds(order))))
+}
+
+/// To 12 digits, so that 0.1 + 0.2 is 0.3. Not from where that would change whole numbers.
+fn rounded(n: f64) -> f64 {
+    match n.abs() >= 1e11 {
+        true => n,
+        false => format!("{n:.11e}").parse().unwrap_or(n),
     }
 }
 
@@ -1569,16 +1830,13 @@ fn share<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
 fn between<'b, 'v>(args: Args<'b, 'v>, counted: fn(i64, i64, u32) -> i64) -> Worked<'b, 'v> {
     let run: &Run = arg(&args, 0)?;
     let (from, to): (&Day, &Day) = (arg(&args, 1)?, arg(&args, 2)?);
-    let last = |d: &Day| match d.about {
-        true => d.day + i64::from(run.year_days) - 1,
-        false => d.day,
-    };
-    let least = counted(last(from), to.day, run.year_days);
-    let most = counted(from.day, last(to), run.year_days);
+    let ((from_first, from_last), (to_first, to_last)) = (from.range(run), to.range(run));
+    let least = counted(from_last, to_first, run.year_days);
+    let most = counted(from_first, to_last, run.year_days);
     if least != most {
         run.about.store(true, Ordering::Relaxed);
     }
-    decimal(counted(from.day, to.day, run.year_days) as f64)
+    decimal(counted(from_first, to_first, run.year_days) as f64)
 }
 
 fn year<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
@@ -1594,7 +1852,11 @@ fn in_year<'b, 'v>(args: Args<'b, 'v>) -> Worked<'b, 'v> {
     }
     let day = year_start(n as i64, run.year_days).filter(|d| d.unsigned_abs() <= FARTHEST);
     let day = day.ok_or_else(|| failed(TOO_LARGE))?;
-    Ok(CowVal::owned(Day { day, about: true }))
+    Ok(CowVal::owned(Day {
+        day,
+        about: true,
+        whole_year: true,
+    }))
 }
 
 static OWN_TYPE: LazyLock<Type> = LazyLock::new(|| Type::new_opaque_type("sws"));
@@ -1610,10 +1872,23 @@ struct Run {
 struct Day {
     day: i64,
     about: bool,
+    /// From `inYear`.
+    whole_year: bool,
+}
+
+impl Day {
+    /// The first and the last day it can be, whichever day of its year an `about` date was given with.
+    fn range(&self, run: &Run) -> (i64, i64) {
+        let first = year_start(year_of(self.day, run.year_days), run.year_days);
+        match (self.about, first) {
+            (true, Some(first)) => (first, first + i64::from(run.year_days) - 1),
+            _ => (self.day, self.day),
+        }
+    }
 }
 
 macro_rules! own_value {
-    ($name:ident { $($more:item)* }) => {
+    ($name:ident) => {
         impl Val for $name {
             fn get_type(&self) -> &Type {
                 &OWN_TYPE
@@ -1627,28 +1902,13 @@ macro_rules! own_value {
             fn as_any(&self) -> Option<&dyn std::any::Any> {
                 Some(self)
             }
-            $($more)*
         }
         impl StaticVal for $name {}
     };
 }
 
-own_value!(Run {});
-own_value!(Day {
-    fn as_comparer(&self) -> Option<&dyn Comparer> {
-        Some(self)
-    }
-    fn equals(&self, other: &dyn Val) -> bool {
-        other.downcast_ref::<Day>().is_some_and(|o| o.day == self.day)
-    }
-});
-
-impl Comparer for Day {
-    fn compare(&self, other: &dyn Val) -> Result<std::cmp::Ordering, ExecutionError> {
-        let other: &Day = other.downcast_ref().ok_or_else(|| failed(UNKNOWN))?;
-        Ok(self.day.cmp(&other.day))
-    }
-}
+own_value!(Run);
+own_value!(Day);
 
 /// An entry as the library sees it: read only where a calculation looks.
 #[derive(Debug, Clone)]
@@ -1705,7 +1965,18 @@ fn value<'a>(
             Box::new(Day {
                 day: *day,
                 about: *about,
+                whole_year: false,
             })
+        }
+        // A date field with neither end is one that isn't filled in.
+        (Datum::Entry(data), Sort::Entry(shape))
+            if is_date_field(shape)
+                && !shape.names.iter().any(|(key, (_, sort))| {
+                    data.get(key)
+                        .is_some_and(|d| value(d, sort, label).is_some())
+                }) =>
+        {
+            return None;
         }
         (Datum::Entry(data), Sort::Entry(shape)) => Box::new(Row {
             shape,

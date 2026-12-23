@@ -213,7 +213,12 @@ fn results() {
         ("entry.sons > 5 ? 1 : entry.sons > 2 ? 2 : 3", "2"),
         ("true || false", "true"),
         ("!(entry.sons > 1)", "false"),
-        ("!!true", "true"),
+        ("!(!true)", "true"),
+        ("1 - -entry.sons", "4"),
+        ("0.1 + 0.2 == 0.3", "true"),
+        ("0.1 + 0.2 <= 0.3 && !(0.1 + 0.2 > 0.3)", "true"),
+        ("999999999999999 == 999999999999998", "false"),
+        ("1.00001 == 1.00002", "false"),
         // A box never ticked is a no.
         ("entry.alive", "false"),
         ("!entry.alive", "true"),
@@ -240,7 +245,7 @@ fn results() {
         ("entry._from", "year 1055"),
         ("entry._from < entry._to", "true"),
         ("entry._to == entry._to", "true"),
-        ("entry._to <= inYear(1101)", "false"),
+        ("entry._to <= inYear(1101)", "true"),
         (
             "entry.sons > 5 ? entry._from : entry._to",
             "year 1101 day 3",
@@ -770,17 +775,17 @@ fn uses_and_new_keys() {
         Some(new.into())
     });
     assert_eq!(
-        renamed,
+        renamed.unwrap(),
         "has(entry.sons) ? entry.epithet + entry[\"inches\"] : sum(entry.lands.filter(sons, sons.taxed).map(f, f [\"true\"])) + entry.epithet"
     );
-    assert_eq!(e.renamed(&|_| None), source);
+    assert_eq!(e.renamed(&|_| None).unwrap(), source);
 
     // The text of a value and a linked entry's key of the same name stay.
     let source = "\"entry.words 😀\" + entry.house.words + entry.epithet";
     let e = Expression::check(source, &person()).unwrap();
     let renamed = e.renamed(&|path| (path == ["house"]).then(|| "words".into()));
     assert_eq!(
-        renamed,
+        renamed.unwrap(),
         "\"entry.words 😀\" + entry.words.words + entry.epithet"
     );
 }
@@ -940,9 +945,22 @@ fn limits_of_the_text() {
             "There are more than 16 brackets inside one another."
         );
 
-        assert_eq!(check("!!true"), "");
-        assert_eq!(check("!!!true"), "That is one ! too many.");
-        assert_eq!(check("! ! !true"), "That is one ! too many.");
+        assert_eq!(check("!(!true)"), "");
+        let twice = "Two ! in a row cancel each other out. Leave both out.";
+        for source in ["!!true", "!!!true", "! !true", "!!entry.sons"] {
+            assert_eq!(check(source), twice, "{source}");
+        }
+        for source in ["--1", "- -entry._name", "1 - - -1", "(--entry.sons)"] {
+            assert_eq!(check(source), twice.replace('!', "-"), "{source}");
+        }
+        assert_eq!(
+            check("!(!entry.sons)"),
+            "! needs yes or no, but Sons is a number."
+        );
+        assert_eq!(
+            check("-(-entry._name)"),
+            "- needs a number, but Name is text."
+        );
 
         assert_eq!(check(&["1"; 32].join("+")), "");
         assert_eq!(check(&["1"; 33].join("+")), deep);
@@ -1125,7 +1143,7 @@ fn known_attacks() {
 fn pieces() -> impl Strategy<Value = String> {
     let all = "entry entry. entry._name entry.sons entry.fiefs entry[\"in\"] f f.income .filter(f, .map(f, .all(f, \
          .exists(f, has( count( sum( years( days( year( inYear( ( ) ) ) ] [ , ? : + - * / == != < <= > >= && || ! . \
-         1 2.5 \"a\" 'b' true false null in and = “ ” é 😀 \\ \" ' ` { } @ # % // \n";
+         1 2.5 \"a\" 'b' true false null in and = “ ” „ ‚ ‘ « » === <> 1,5 -1 größe var é 😀 \\ \" ' ` { } @ # % // \n";
     let all: Vec<&str> = all.split(' ').filter(|p| !p.is_empty()).collect();
     prop::collection::vec(prop::sample::select(all), 0..40).prop_map(|p| p.join(" "))
 }
@@ -1191,7 +1209,7 @@ fn holds(source: &str) {
             }
         }
         Ok(e) => {
-            assert_eq!(e.renamed(&|path| path.last().cloned()), source);
+            assert_eq!(e.renamed(&|path| path.last().cloned()).unwrap(), source);
             match (e.run(&edda(), YEAR), e.result()) {
                 (
                     Outcome::Is {
@@ -1277,4 +1295,363 @@ fn speed_of_calculations() {
             start.elapsed() / RUNS
         );
     }
+}
+
+#[test]
+fn comparing_dates() {
+    let year = i64::from(YEAR);
+    let run = |source: &str, from: Datum, to: Datum| {
+        let e = Expression::check(source, &person()).unwrap();
+        match e.run(&entry(&[("_from", from), ("_to", to)]), YEAR) {
+            Outcome::Is { value, about } => (value, about),
+            other => panic!("{source}: {other:?}"),
+        }
+    };
+    let yes = |b, about| (Datum::YesNo(b), about);
+
+    // Only the year is known, and the other date lies in it: any day would do.
+    for (sign, first_day) in [
+        ("<", true),
+        ("<=", true),
+        (">", false),
+        (">=", false),
+        ("==", false),
+        ("!=", true),
+    ] {
+        let source = format!("entry._from {sign} entry._to");
+        let told = run(&source, in_a_year(1055), day(1055, 3));
+        assert_eq!(told, yes(first_day, true), "{source}");
+        let told = run(&source, in_a_year(1055), day(1056, 1));
+        assert_eq!(told, yes(first_day, false), "{source}");
+    }
+    // Certain at the edges of the year: nothing in it lies before its first day.
+    assert_eq!(
+        run("entry._from >= entry._to", in_a_year(1055), day(1055, 1)),
+        yes(true, false)
+    );
+    assert_eq!(
+        run("entry._from <= entry._to", in_a_year(1055), day(1055, 360)),
+        yes(true, false)
+    );
+    assert_eq!(
+        run("entry._from == entry._to", in_a_year(1055), in_a_year(1055)),
+        yes(true, true)
+    );
+    // What hangs on it is uncertain too.
+    let source = "entry._from < entry._to ? 5 : 6";
+    assert_eq!(
+        run(source, in_a_year(1055), day(1055, 3)),
+        (Datum::Number(5.0), true)
+    );
+    let source = "entry._from < entry._to ? \"a\" : \"b\"";
+    assert_eq!(
+        run(source, in_a_year(1055), day(1055, 3)),
+        (word("a"), true)
+    );
+
+    // inYear is the whole year, so the answer is certain.
+    for (n, d, holds) in [
+        (1100, day(1101, 1), "> >= !="),
+        (1101, day(1101, 1), "== <= >="),
+        (1101, day(1101, 360), "== <= >="),
+        (1101, in_a_year(1101), "== <= >="),
+        (1102, day(1101, 360), "< <= !="),
+        (-1, day(-1, 5), "== <= >="),
+    ] {
+        for sign in ["<", "<=", ">", ">=", "==", "!="] {
+            let expected = yes(holds.split(' ').any(|s| s == sign), false);
+            let source = format!("entry._to {sign} inYear({n})");
+            assert_eq!(
+                run(&source, day(1, 1), d.clone()),
+                expected,
+                "{source} {d:?}"
+            );
+        }
+    }
+    let told = run(
+        "inYear(1101) >= entry._to && inYear(3) == inYear(3)",
+        day(1, 1),
+        day(1101, 9),
+    );
+    assert_eq!(told, yes(true, false));
+
+    // An "about" date is its year, whichever of its days it was given with.
+    let late = Datum::Date {
+        day: 1055 * year + 200,
+        about: true,
+    };
+    assert_eq!(
+        run("years(entry._from, entry._to)", late.clone(), day(1101, 3)),
+        (Datum::Number(46.0), true)
+    );
+    assert_eq!(
+        run("entry._from < entry._to", late, day(1055, 3)),
+        yes(true, true)
+    );
+
+    let e = Expression::check(
+        "count(entry.fiefs.filter(f, f._from < entry._to))",
+        &person(),
+    )
+    .unwrap();
+    let fief = entry(&[("_from", in_a_year(1055))]);
+    let data = entry(&[("fiefs", Datum::List(vec![fief])), ("_to", day(1055, 3))]);
+    let expected = Outcome::Is {
+        value: Datum::Number(1.0),
+        about: true,
+    };
+    assert_eq!(e.run(&data, YEAR), expected);
+}
+
+/// A number that got too large is no number to go on with.
+#[test]
+fn too_large_inside() {
+    let huge = ["999999999999999"; 22].join("*");
+    for source in [
+        format!("{huge} > 5"),
+        format!("{huge} == 1 ? 1 : 2"),
+        format!("1 / ({huge})"),
+        format!("0 - {huge}"),
+    ] {
+        assert_eq!(
+            told(&source, &edda()),
+            "failed: The number is too large.",
+            "{source}"
+        );
+    }
+    let data = entry(&[(
+        "fiefs",
+        Datum::List(vec![holding("Vail", Some(f64::MAX), true); 2]),
+    )]);
+    let source = "sum(entry.fiefs.map(f, f.income)) > 1";
+    assert_eq!(told(source, &data), "failed: The number is too large.");
+}
+
+#[test]
+fn dates_with_neither_end() {
+    for reign in [
+        entry(&[]),
+        entry(&[("from", word("x"))]),
+        entry(&[(
+            "to",
+            Datum::Date {
+                day: i64::MAX,
+                about: false,
+            },
+        )]),
+    ] {
+        let data = entry(&[("reign", reign)]);
+        assert_eq!(told("has(entry.reign)", &data), "false");
+        assert_eq!(told("entry.reign.from", &data), "needs Reign");
+    }
+    let data = entry(&[("reign", entry(&[("to", day(5, 1))]))]);
+    assert_eq!(told("has(entry.reign)", &data), "true");
+}
+
+#[test]
+fn a_renamed_text_can_be_too_long() {
+    let source = ["entry.sons"; 30].join("+");
+    let e = Expression::check(&source, &person()).unwrap();
+    let new = |n: usize| e.renamed(&|_| Some("x".repeat(n)));
+    assert_eq!(new(9).unwrap().len(), 30 * 15 + 29);
+    assert_eq!(
+        new(10),
+        Err("A calculation can have at most 500 characters, and this has 509.".into())
+    );
+}
+
+/// More of what people write, with what is offered for it.
+#[test]
+fn more_mistakes() {
+    let mut other = person();
+    for (key, label) in [
+        ("height", "Height (m)"),
+        ("title2", "2nd title"),
+        ("second", "2nd"),
+        ("year", "1100"),
+    ] {
+        other.names.insert(key.into(), (label.into(), Sort::Number));
+    }
+    let odd = choice(&[("a\"b\\", "Odd")]);
+    other.names.insert("odd".into(), ("Odd one".into(), odd));
+    let point = "Text stands in straight quotes: \"…\".";
+    let mut wrong = Vec::new();
+    for (source, marked, message, instead) in [
+        ("1 === 1", "===", "Write == instead of ===.", Some("==")),
+        ("1 !== 1", "!==", "Write != instead of !==.", Some("!=")),
+        ("1 => 1", "=>", "Write >= instead of =>.", Some(">=")),
+        ("1 =< 1", "=<", "Write <= instead of =<.", Some("<=")),
+        ("1 <> 1", "<>", "Write != instead of <>.", Some("!=")),
+        ("“a”", "“a”", point, Some("\"a\"")),
+        ("„a“", "„a“", point, Some("\"a\"")),
+        ("„a”", "„a”", point, Some("\"a\"")),
+        ("‚a‘", "‚a‘", point, Some("\"a\"")),
+        ("‘don’t’", "‘don’t’", point, Some("\"don’t\"")),
+        ("«\u{a0}a\u{a0}»", "«\u{a0}a\u{a0}»", point, Some("\"a\"")),
+        ("»a«", "»a«", point, Some("\"a\"")),
+        ("„say «a»“", "„say «a»“", point, Some("\"say «a»\"")),
+        (
+            "“a \"b\" \\”",
+            "“a \"b\" \\”",
+            point,
+            Some("\"a \\\"b\\\" \\\\\""),
+        ),
+        ("“1", "“", point, None),
+        ("“1»", "“", point, None),
+        // Brackets and signs belong to what is marked and named.
+        (
+            "(1 + 2) * \"a\"",
+            "(1 + 2) * \"a\"",
+            "(1 + 2) is a number and \"a\" is text, so they can't be multiplied.",
+            None,
+        ),
+        (
+            "-5 + \"a\"",
+            "-5 + \"a\"",
+            "-5 is a number and \"a\" is text, so they can't be added.",
+            None,
+        ),
+        (
+            "!((1 + 2))",
+            "((1 + 2))",
+            "! needs yes or no, but ((1 + 2)) is a number.",
+            None,
+        ),
+        (
+            "year((1))",
+            "(1)",
+            "year needs a date, but (1) is a number.",
+            None,
+        ),
+        (
+            "(entry.sons) + \"a\"",
+            "(entry.sons) + \"a\"",
+            "Sons is a number and \"a\" is text, so they can't be added.",
+            None,
+        ),
+        // Labels with brackets, or that begin with a digit.
+        (
+            "Height (m) * 2",
+            "Height (m)",
+            "Did you mean entry.height?",
+            Some("entry.height"),
+        ),
+        (
+            "entry.Height (m)",
+            "Height (m)",
+            "Did you mean entry.height?",
+            Some("height"),
+        ),
+        (
+            "1 + 2nd title",
+            "2nd title",
+            "Did you mean entry.title2?",
+            Some("entry.title2"),
+        ),
+        (
+            "2nd * 2",
+            "2nd",
+            "Did you mean entry.second?",
+            Some("entry.second"),
+        ),
+        (
+            "entry.2nd title",
+            "2nd title",
+            "Did you mean entry.title2?",
+            Some("title2"),
+        ),
+        // Better words.
+        (
+            "entry.größe",
+            "größe",
+            "Person has no field called “größe”.",
+            None,
+        ),
+        (
+            "entry.house.größe",
+            "größe",
+            "There is no field called “größe” here.",
+            None,
+        ),
+        ("1,5 * 2", "1,5", "Write 1.5, with a point.", Some("1.5")),
+        (
+            "0,125 * 2",
+            "0,125",
+            "Write 0.125, with a point.",
+            Some("0.125"),
+        ),
+        (
+            "1234,567",
+            "1234,567",
+            "Write 1234.567, with a point.",
+            Some("1234.567"),
+        ),
+        (
+            "1,000 * 2",
+            "1,000",
+            "Write 1000, without a comma.",
+            Some("1000"),
+        ),
+        (
+            "1,000,000.5",
+            "1,000,000.5",
+            "Write 1000000.5, without a comma.",
+            Some("1000000.5"),
+        ),
+        (
+            "1,2,3",
+            "1,2,3",
+            "Numbers are written like 12 or 1.5, with at most 15 digits.",
+            None,
+        ),
+        (
+            "\"C:\\temp\"",
+            "\"C:\\temp\"",
+            "In a text, write \\\\ for one \\.",
+            Some("\"C:\\\\temp\""),
+        ),
+        (
+            "entry.odd == \"odd\"",
+            "\"odd\"",
+            "Odd one has no option “odd”. It has only Odd (\"a\\\"b\\\\\").",
+            Some("\"a\\\"b\\\\\""),
+        ),
+        (
+            "entry.fiefs.all(var, true)",
+            "var",
+            "“var” is a word of the language. Take another name here.",
+            None,
+        ),
+        (
+            "entry.fiefs.all(in, true)",
+            "in",
+            "“in” is a word of the language. Take another name here.",
+            None,
+        ),
+        (
+            "entry.fiefs.all(größe, true)",
+            "größe",
+            "A name like “größe” can only have the letters a to z here.",
+            None,
+        ),
+    ] {
+        let mistakes = Expression::check(source, &other).unwrap_err();
+        let units: Vec<u16> = source.encode_utf16().collect();
+        let m = &mistakes[0];
+        let at = String::from_utf16(&units[m.start as usize..m.end as usize]).unwrap();
+        let got = (at.as_str(), m.message.as_str(), m.instead.as_deref());
+        if got != (marked, message, instead) {
+            wrong.push(format!("{source}: {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    // A label that is a number doesn't take the numbers away.
+    assert!(Expression::check("inYear(1100) == entry._to", &other).is_ok());
+    let e = Expression::check("entry.odd == \"a\\\"b\\\\\"", &other).unwrap();
+    let data = entry(&[("odd", word("a\"b\\"))]);
+    let expected = Outcome::Is {
+        value: Datum::YesNo(true),
+        about: false,
+    };
+    assert_eq!(e.run(&data, YEAR), expected);
 }
