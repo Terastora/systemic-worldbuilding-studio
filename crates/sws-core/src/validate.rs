@@ -148,11 +148,15 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
         match serde_json::from_str::<Value>(&attributes) {
             Ok(values) if values.is_object() => {
                 if let Some(fields) = fields.get(&type_id) {
-                    for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
+                    for f in fields.iter().filter(|f| !f.kind.is_stored()) {
                         let value = values.get(&f.key).filter(|v| !v.is_null() && *v != "");
                         problems.extend(value.map(|v| {
                             let label = &f.label;
-                            format!("{label} is worked out, but a value is stored under it too, which isn't shown: {v}")
+                            let how = match f.kind {
+                                FieldKind::Calculated => "is worked out",
+                                _ => "comes from the relationships",
+                            };
+                            format!("{label} {how}, but a value is stored under it too, which isn't shown: {v}")
                         }));
                     }
                     match universe.field_errors(fields, &values) {

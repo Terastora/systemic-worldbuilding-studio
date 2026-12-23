@@ -24,6 +24,7 @@ mod resolve;
 mod search;
 mod seconds;
 mod session;
+mod sides;
 mod types;
 mod universe;
 mod validate;
@@ -67,6 +68,7 @@ pub use relationships::{
 pub use resolve::{Fact, resolved};
 pub use search::{FieldFilter, SearchHit, SearchQuery, SearchResults};
 pub use session::Session;
+pub use sides::{RelationshipsOf, SidesPart};
 pub use types::{
     ChangeOp, EnumOption, FieldDef, FieldError, FieldKind, InheritedField, TypeInfo,
     check_year_days,

@@ -2,6 +2,8 @@
 import type { Calculation } from "./Calculation";
 import type { EnumOption } from "./EnumOption";
 import type { FieldKind } from "./FieldKind";
+import type { RelationshipsOf } from "./RelationshipsOf";
+import type { SidesPart } from "./SidesPart";
 
 /**
  * One field of a type. `id` is permanent (it is how a key rename is told apart from remove + add);
@@ -20,4 +22,12 @@ group?: string,
 /**
  * Of a calculated field only.
  */
-calculation?: Calculation, };
+calculation?: Calculation, 
+/**
+ * Of `Relationships` only: which ones.
+ */
+from?: RelationshipsOf, 
+/**
+ * Of `Sides` only: its lines, in order.
+ */
+parts?: Array<SidesPart>, };

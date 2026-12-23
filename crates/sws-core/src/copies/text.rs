@@ -13,6 +13,7 @@ use crate::dates::{Calendars, whole};
 use crate::links::{escape, parser, readdress, without_pictures};
 use crate::relationships::{EveryRelationship, Related, entered, named, object};
 use crate::resolve::{Fact, resolved};
+use crate::sides::{in_words, row_in_words};
 use crate::{CoreError, FieldDef, FieldKind, Universe};
 
 /// An entry as the timeline shows it.
@@ -178,7 +179,8 @@ impl<'a> Writer<'a> {
         if !page.caption.trim().is_empty() {
             out += &format!("caption: {}\n", yaml(&self.led(place, &page.caption)));
         }
-        out += &self.head_fields(place, fields, &page.values);
+        let related = self.relationships.of(&page.id, fields, &page.values)?;
+        out += &self.head_fields(place, fields, &page.values, &related);
         out += &self.calculated(page, old);
         out += &format!("---\n\n# {}\n", self.name(&page.name));
         if !page.summary.trim().is_empty() {
@@ -198,7 +200,6 @@ impl<'a> Writer<'a> {
             let body = body.trim_end();
             out += &format!("\n{body}\n{}", missing_fence(body));
         }
-        let related = self.relationships.of(&page.id, fields, &page.values)?;
         if !related.is_empty() {
             out += "\n## Relationships\n\n";
             for r in &related {
@@ -214,9 +215,25 @@ impl<'a> Writer<'a> {
         readdress(text, to).unwrap_or_else(|| text.into())
     }
 
-    fn head_fields(&self, place: &str, fields: &[FieldDef], values: &Map<String, Value>) -> String {
+    fn head_fields(
+        &self,
+        place: &str,
+        fields: &[FieldDef],
+        values: &Map<String, Value>,
+        related: &[Related],
+    ) -> String {
         let fields = fields.iter().filter(|f| f.kind != FieldKind::Calculated);
-        let values = fields.filter_map(|f| Some((f, self.value(place, f, values.get(&f.key)?))));
+        let value = |f: &FieldDef| match f.kind {
+            FieldKind::Relationships => Some(row_in_words(f, related, &self.relationships)),
+            FieldKind::Sides => Some(in_words(
+                f,
+                values.get(&f.key),
+                related,
+                &self.relationships,
+            )),
+            _ => Some(self.value(place, f, values.get(&f.key)?)),
+        };
+        let values = fields.filter_map(|f| Some((f, value(f)?)));
         section("fields", values.filter(|(_, v)| !is_empty(v)))
     }
 

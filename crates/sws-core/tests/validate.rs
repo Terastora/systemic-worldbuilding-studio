@@ -36,6 +36,8 @@ fn world(dir: &Path) -> (String, PathBuf) {
         target_type: None,
         group: String::new(),
         calculation: None,
+        from: None,
+        parts: vec![],
     };
     u.apply_type_change(&people.id, &[motto], people.schema_version)
         .unwrap();

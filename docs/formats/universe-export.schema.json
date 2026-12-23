@@ -142,7 +142,7 @@
           },
           "schema_json": {
             "type": "object",
-            "description": "The fields this type defines, in \"fields\"; \"group\" is the heading a field stands under in the fact box. A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export."
+            "description": "The fields this type defines, in \"fields\"; \"group\" is the heading a field stands under in the fact box. A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export. One of the kind \"relationships\" shows the relationships \"from\" names, by \"kind\" and the entry's end of it (\"inverse\"), and has no value. One of the kind \"sides\" has \"parts\", its lines: each with an id, a label, \"by_dates\" and, unless it is written by hand, a \"from\"."
           },
           "schema_version": {
             "type": "integer"
@@ -313,7 +313,7 @@
           },
           "attributes": {
             "type": "object",
-            "description": "The entry's own fields, by field key. A date is {\"from\": {...}, \"to\": {...}}, either end may be missing; each has the words in \"entered\", the id of the \"calendar\" they were read with, and \"lo\" and \"hi\", the earliest and latest second they stand for, if they could be read."
+            "description": "The entry's own fields, by field key. A date is {\"from\": {...}, \"to\": {...}}, either end may be missing; each has the words in \"entered\", the id of the \"calendar\" they were read with, and \"lo\" and \"hi\", the earliest and latest second they stand for, if they could be read. Sides are a list of objects: \"name\", \"of\" (ids of relationships) and \"text\" (what is written by hand, by the id of the line)."
           },
           "schema_version": {
             "type": "integer"

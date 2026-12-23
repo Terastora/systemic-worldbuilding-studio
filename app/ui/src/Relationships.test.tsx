@@ -17,7 +17,7 @@ const reign: RelationshipType = {
   fields: [{ id: "f1", key: "seat", label: "Seat", kind: "text", required: false, indexed: false, min: null, max: null, pattern: null, options: [], target_type: null }], used: 5,
 };
 /** As the core places a day of a year of 365 days. */
-const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year) });
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year), exact: String(year * 365 + day).padStart(9, "0") });
 const line = (id: string, name: string, more: Partial<Related> = {}): Related => ({
   id: `r-${id}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id, name, type_name: "Noble", archived: false },
   from: "", to: "", from_lo: null, from_hi: null, to_lo: null, to_hi: null, strength: null, status: "", canon_status: "canon", source: "", notes: "", metadata: "{}",

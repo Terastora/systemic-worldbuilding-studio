@@ -22,6 +22,8 @@ fn field(key: &str, kind: FieldKind) -> FieldDef {
         target_type: None,
         group: String::new(),
         calculation: None,
+        from: None,
+        parts: vec![],
     }
 }
 

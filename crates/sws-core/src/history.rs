@@ -12,9 +12,7 @@ use ts_rs::TS;
 use crate::dates::{Bounds, OPEN_END, OPEN_START};
 use crate::relationships::comparable;
 use crate::resolve::{Fact, resolved};
-use crate::{
-    CoreError, EntryPatch, FieldDef, FieldKind, Framing, PastAttachment, SavedEntry, Universe,
-};
+use crate::{CoreError, EntryPatch, FieldDef, Framing, PastAttachment, SavedEntry, Universe};
 
 /// Rows this close together (seconds) come from one save.
 const ONE_SAVE: f64 = 0.5;
@@ -578,7 +576,7 @@ impl Universe {
                             .find(|f| f.key == key && !then.values().any(|v| *v == f.id))
                     };
                     match same.or_else(replaced) {
-                        Some(f) if f.kind == FieldKind::Calculated => {
+                        Some(f) if !f.kind.is_stored() => {
                             if !value.is_null() && value != "" {
                                 worked_out.push(f.label.clone());
                             }

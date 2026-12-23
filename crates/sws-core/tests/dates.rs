@@ -67,7 +67,7 @@ fn every_place(dir: &Path) -> Connection {
            INSERT INTO entity_version(vid, entity_id, timeline_id, name, attributes, dates_meta,
                exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi) VALUES
              (9001, 'a', 'canon', 'A', '{"n": 1.10, "gone": {"to": {"entered": "x", "ticks": 7}}, "big": 12345678901234567890123,
-                "deep": [{"from": {"entered": "year 1", "ticks": 365, "note":  1.0}}], "from": "Vail", "odd": {"from": {"ticks": null}}}',
+                "deep": [{"from": {"entered": "year 1", "ticks": 365, "note":  1.0}}], "from": "Vail", "sides": [{"of": ["r", "from"], "name": "from", "text": {"from": "{\"entered\":\"year 1\",\"ticks\":365}", "to":  "year 3"}}, {"to": ["r2"]}], "odd": {"from": {"ticks": null}}}',
                 '{"from": {"entered": "year 1", "ticks": 365}}', 365, 365, 9223372036854775807, 9223372036854775807),
              (9002, 'b', 'canon', 'B', '{}', '{"from": {"entered": "year 9", "ticks": 3285}, "to": {"entered": "year 2", "ticks": 730}}',
                 365, 365, 730, 730),
@@ -117,8 +117,8 @@ fn a_date_is_converted_wherever_it_is_also_in_the_history() {
             9001,
             [YEAR, YEAR, max, max],
             r#"{"from":{"calendar":"plain","entered":"year 1"}}"#,
-            // Numbers this app can't hold stay as they were written.
-            r#"{"n":1.10,"gone":{"to":{"calendar":"plain","entered":"x","hi":604800,"lo":604800}},"big":12345678901234567890123,"deep":[{"from":{"calendar":"plain","entered":"year 1","note":1.0,"hi":31536000,"lo":31536000}}],"from":"Vail","odd":{"from":{"calendar":"plain"}}}"#,
+            // Numbers this app can't hold stay as they were written, and so do the sides of a war, which hold no dates.
+            r#"{"n":1.10,"gone":{"to":{"calendar":"plain","entered":"x","hi":604800,"lo":604800}},"big":12345678901234567890123,"deep":[{"from":{"calendar":"plain","entered":"year 1","note":1.0,"hi":31536000,"lo":31536000}}],"from":"Vail","sides":[{"of":["r", "from"], "name":"from", "text":{"from":"{\"entered\":\"year 1\",\"ticks\":365}", "to":"year 3"}}, {"to":["r2"]}],"odd":{"from":{"calendar":"plain"}}}"#,
         ),
         // The start is after the end: the columns keep the last good dates, the words what they say.
         (
@@ -219,6 +219,43 @@ fn a_date_is_converted_wherever_it_is_also_in_the_history() {
     let after = everything(&conn);
     drop(Universe::open(&dir).unwrap());
     assert!(everything(&conn) == after);
+}
+
+/// Format 9 came with the sides of a war, and still had days.
+#[test]
+fn an_export_in_format_9_has_its_sides_and_its_dates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let text = std::fs::read_to_string(world("medieval-realm").join("universe.json")).unwrap();
+    let mut file: Value = serde_json::from_str(&text).unwrap();
+    let part = |id: &str| json!({"id": id, "label": id, "by_dates": false});
+    let field = json!({"id": "sides", "key": "sides", "label": "Sides", "kind": "sides", "required": false, "indexed": false,
+        "options": [], "parts": [part("from"), part("to")]});
+    let sides = json!([{"name": "Crown", "of": ["01900000-0001-7000-8000-000000000025"], "text": {"from": "year 3"}},
+        {"name": "League", "of": [], "text": {"to": "year 4"}}]);
+    file["format_version"] = 9.into();
+    let types = file["types"].as_array_mut().unwrap();
+    let person = types.iter_mut().find(|t| t["key"] == "person").unwrap();
+    person["schema_json"]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(field);
+    let versions = file["entity_versions"].as_array_mut().unwrap();
+    let aldric = versions.iter_mut().find(|v| v["name"] == "Aldric I");
+    let aldric = aldric.unwrap();
+    assert_eq!(aldric["attributes"]["born"]["from"]["ticks"], 350_765);
+    aldric["attributes"]["sides"] = sides.clone();
+    let id = aldric["entity_id"].as_str().unwrap().to_string();
+    let from = tmp.path().join("nine");
+    std::fs::create_dir(&from).unwrap();
+    std::fs::write(from.join("universe.json"), file.to_string()).unwrap();
+
+    let info = sws_core::import(&from, tmp.path()).unwrap();
+    let u = Universe::open(Path::new(&info.path)).unwrap();
+    let entry = u.entry("canon", &id).unwrap().unwrap();
+    let values: Value = serde_json::from_str(&entry.attributes).unwrap();
+    assert_eq!(values["sides"], sides);
+    let born = json!({"calendar": "plain", "entered": "year 961", "lo": 350_765 * DAY, "hi": 350_765 * DAY});
+    assert_eq!(values["born"]["from"], born);
 }
 
 #[test]

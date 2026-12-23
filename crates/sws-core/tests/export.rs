@@ -372,7 +372,7 @@ fn an_export_from_before_format_5_has_no_saved_views() {
     assert_eq!(again, before);
 }
 
-/// Formats 5 and 6 only allow more, 7 has the positions of pictures and 8 the caption of the fact box; a file in format 4 has everything it needs.
+/// Formats 5 and 6 only allow more, 7 has the positions of pictures, 8 the caption of the fact box and 9 two more kinds of fields; a file in format 4 has everything it needs.
 #[test]
 fn an_export_in_format_4_is_read() {
     let (tmp, dir) = universe();

@@ -4662,6 +4662,331 @@ article .holder > .fact-box {
 .linked.old span:not(.seal) {
   color: var(--muted);
 }
+/* The sides of a war, next to each other: a column for each, a row for each line of the type. */
+.fact-group.whole {
+  margin-top: 0.9rem;
+}
+.fact-group.whole:first-child {
+  margin-top: 0;
+}
+.sides {
+  font-size: 14.5px;
+  line-height: 1.4;
+  color: var(--strong);
+}
+.side-cols {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 1.5rem;
+}
+.side-cols > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* What divides the two. */
+.side-cols:not(.many)::before {
+  content: "";
+  position: absolute;
+  /* Not down beside the line for someone new. */
+  grid-row: 1 / 2;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--border-strong);
+}
+/* The line for someone new: under all sides, and where they stand below each other, under its own. */
+.side-adder {
+  grid-column: 1 / -1;
+  order: 1;
+}
+.side-names {
+  font: 600 18px/1.2 var(--display);
+  font-stretch: 75%;
+}
+.sides.editing .side-names > div {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+.side-names input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  font: inherit;
+  font-size: 16px;
+}
+.sides h4,
+.side-add > p {
+  margin: 0.75rem 0 0.2rem;
+  font: 13.5px/1.4 var(--display);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.of-side {
+  display: none;
+  font: 600 13px/1.3 var(--display);
+  color: var(--muted);
+}
+.people ul,
+.unsided ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.24rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.people li,
+.unsided li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.people li > .linked,
+.unsided li > .linked {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.people .linked small,
+.unsided .linked small {
+  font-size: 12.5px;
+}
+.sides .years {
+  margin: 0.1rem 0 0.15rem;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.sides ul + .years {
+  margin-top: 0.55rem;
+}
+.sides .link,
+.tie-row .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.sides .link:hover,
+.tie-row .link:hover {
+  text-decoration: underline;
+}
+.ghost.icon.more {
+  flex: none;
+  margin: -0.1rem 0;
+  padding: 0.2rem;
+  color: var(--muted);
+}
+.ghost.and-more,
+.ghost.side-plus {
+  margin: 0.25rem 0 0 -0.45rem;
+  padding: 0.2rem 0.45rem;
+  font-size: 13.5px;
+  color: var(--link);
+}
+.sides textarea {
+  width: 100%;
+  min-height: 2.1rem;
+  field-sizing: content;
+  resize: vertical;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--fg);
+  font: 14.5px/1.4 var(--sans);
+}
+.sides p {
+  margin: 0;
+}
+/* Names stand below each other, whether or not each has a picture. */
+.people ul:has(.seal) .linked:not(:has(.seal)) {
+  padding-left: calc(20px + 0.4rem);
+}
+.side-row + .unsided {
+  margin-top: 0.9rem;
+}
+.unsided h4 {
+  margin-top: 0;
+}
+.sides:not(.editing) .unsided:not(:first-child) {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+.sides.editing .unsided {
+  margin-top: 0.9rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px dashed var(--edge);
+  border-radius: 9px;
+}
+.sides.editing .unsided li {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+}
+.sides.editing .unsided ul {
+  gap: 0.6rem;
+}
+.side-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+.side-pick button {
+  max-width: 100%;
+  padding: 0.2rem 0.7rem;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.side-add {
+  margin-top: 0.6rem;
+}
+.side-add .sentence.adding {
+  margin: 0.2rem 0 0.6rem;
+  padding: 0.6rem 0.8rem 0.8rem;
+}
+.side-add .finder {
+  width: 100%;
+}
+.side-add .finder small {
+  overflow-wrap: normal;
+}
+/* Three or four stand two by two until there is room for one row; then each cell says whose it is. */
+.side-cols.many:not(.side-names) .of-side {
+  display: block;
+}
+.sides:not(.editing) .side-cols.many.side-names {
+  display: none;
+}
+.side-cols.many {
+  gap: 0.5rem 1.5rem;
+}
+.sides:not(.editing) .many > .side-cell:not(:has(.people, p)) {
+  display: none;
+}
+@container facts (min-width: 560px) {
+  .side-cols.many {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .side-cols.many.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sides:not(.editing) .side-cols.many.side-names {
+    display: grid;
+  }
+  .side-cols.many:not(.side-names) .of-side {
+    display: none;
+  }
+  .sides:not(.editing) .many > .side-cell:not(:has(.people, p)) {
+    display: block;
+  }
+  .side-add {
+    max-width: 30rem;
+  }
+}
+/* Too narrow for two: one below the other. */
+@container facts (max-width: 215px) {
+  .side-cols,
+  .side-cols.many {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side-cols::before {
+    display: none;
+  }
+  .side-cols:not(.side-names) .of-side {
+    display: block;
+  }
+  .sides:not(.editing) .side-names {
+    display: none;
+  }
+}
+/* Boxes and buttons need more room than names to read. */
+@container facts (max-width: 420px) {
+  .sides.editing .side-cols,
+  .sides.editing .side-cols.many {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .sides.editing .side-adder {
+    order: 0;
+  }
+  .sides.editing .side-cols::before {
+    display: none;
+  }
+  .sides.editing .side-cols:not(.side-names) .of-side {
+    display: block;
+  }
+}
+/* What stands on each side, in the type's editor. */
+.side-parts {
+  min-width: 0;
+  margin: 0.4rem 0 0.8rem;
+  padding: 0;
+  border: 0;
+  container: parts / inline-size;
+}
+.side-parts legend {
+  padding: 0;
+  font: 600 18px var(--display);
+  color: var(--strong);
+}
+.side-parts > p {
+  margin: 0.2rem 0 0.6rem;
+  font-size: 14px;
+  max-width: 34rem;
+}
+.side-parts ul {
+  margin: 0 0 0.4rem;
+  padding: 0;
+  list-style: none;
+}
+.side-parts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem 0.6rem;
+  align-items: center;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.side-parts li > input,
+.side-parts li > select {
+  width: 100%;
+  min-width: 0;
+}
+.side-parts li > input,
+.side-parts li > .field-problem {
+  grid-column: 1 / -1;
+}
+.side-parts li > select {
+  grid-column: 1 / -1;
+}
+.part-do {
+  display: flex;
+  justify-self: end;
+}
+.side-parts .check {
+  font-size: 13.5px;
+}
+@container parts (min-width: 400px) {
+  .side-parts li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+  .side-parts li > input,
+  .side-parts li > select {
+    grid-column: auto;
+  }
+}
+.side-parts .side-tip {
+  margin-top: 0.9rem;
+  padding-left: 0.8rem;
+  border-left: 3px solid var(--accent);
+  font: 15px/1.5 var(--serif);
+}
 /* The article's text, small: several lines in a row, or a caption. */
 .small-text {
   position: relative;
@@ -4932,6 +5257,7 @@ article .holder > .fact-box {
   }
   .fact-group h3::before,
   .fact-group h3::after,
+  .side-cols::before,
   .contents .go::before {
     forced-color-adjust: none;
     background: CanvasText;

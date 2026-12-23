@@ -22,7 +22,7 @@ const settle = () => act(async () => {});
 const calls = (name: string) => invoke.mock.calls.filter((c) => c[0] === name).map((c) => c[1]);
 let saves: Revision[];
 const open = async (status?: string, timelineName: string | null = null) => {
-  render(<EntryHistory ed={editor(status)} now={now} timeline="canon" timelineName={timelineName} onClose={onClose} onRestored={onRestored} />);
+  render(<EntryHistory ed={editor(status)} now={now} kinds={[]} timeline="canon" timelineName={timelineName} onClose={onClose} onRestored={onRestored} />);
   await settle();
 };
 
@@ -75,7 +75,7 @@ test("date_fields_and_missing_names_read_as_words", async () => {
   const is = { ...now, name: "", attributes: JSON.stringify({ born: { from: date(3), to: date(4) }, house: "h1" }) };
   const was = { ...then, tags: [], dates_meta: "{}", dates_unread: [], attributes: '{"born":"year 2"}' };
   invoke.mockImplementation(async (c: string) => (c === "entry_history" ? saves : was));
-  render(<EntryHistory ed={ed} now={is} timeline="canon" timelineName={null} onClose={onClose} onRestored={onRestored} />);
+  render(<EntryHistory ed={ed} now={is} kinds={[]} timeline="canon" timelineName={null} onClose={onClose} onRestored={onRestored} />);
   await settle();
   expect(screen.getByRole("dialog", { name: "History of (no name)" })).toBeTruthy();
   const rows = [...document.querySelectorAll(".past-values tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
@@ -167,6 +167,6 @@ test("keeping_less_asks_before_it_deletes", async () => {
 test("says_that_restoring_leaves_relationships_as_they_are", async () => {
   const before = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (c: string) => (c === "entry_history" ? [{ seq: 1, changed_at: "2026-01-01T00:00:00Z", changes: ["Relationships"] }] : before(c)));
-  render(<EntryHistory ed={{ fields: [], targets: {} } as never} now={now} timeline="canon" timelineName={null} onClose={() => {}} onRestored={() => {}} />);
+  render(<EntryHistory ed={{ fields: [], targets: {} } as never} now={now} kinds={[]} timeline="canon" timelineName={null} onClose={() => {}} onRestored={() => {}} />);
   expect(await screen.findByText(/leaves relationships as they are/)).toBeTruthy();
 });

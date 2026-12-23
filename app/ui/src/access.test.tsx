@@ -35,7 +35,7 @@ const kinds = [{
   fields: [field("seat", "text")], used: 4,
 }];
 /** As the core places a day of a year of 365 days. */
-const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year) });
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year), exact: String(year * 365 + day).padStart(9, "0") });
 const reigns = [1, 2, 3, 4].map((n) => ({
   id: `r${n}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id: "salt", name: "Saltmarch", type_name: "People", archived: n === 1 },
   from: `year ${n}`, to: `year ${n + 1}`, from_lo: at(n), from_hi: at(n), to_lo: at(n + 1), to_hi: at(n + 1), strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",

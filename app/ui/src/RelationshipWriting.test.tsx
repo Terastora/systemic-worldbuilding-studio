@@ -19,7 +19,7 @@ const kind = (id: string, forward: string, inverse: string, source: string[], ta
 const seat = { id: "f1", key: "seat", label: "Seat", kind: "text" as const, required: false, indexed: false, min: null, max: null, pattern: null, options: [], target_type: null };
 const kinds = [kind("reign", "rules", "ruled by", ["noble"], ["holding"], { fields: [seat] }), kind("liege", "liege of", "vassal of", ["noble"], ["noble"])];
 /** As the core places a day of a year of 365 days. */
-const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year) });
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year), exact: String(year * 365 + day).padStart(9, "0") });
 const line = (id: string, name: string, year: number, more: Partial<Related> = {}): Related => ({
   id: `r-${id}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id, name, type_name: "Noble", archived: false },
   from: `year ${year}`, to: `year ${year + 5}`, from_lo: at(year), from_hi: at(year), to_lo: at(year + 5), to_hi: at(year + 5),

@@ -1,1 +1,3 @@
--- Only a new version number; nothing changes in the database.
+-- Sides, and relationships of a kind as a row of the fact box (#19). Nothing changes in the tables: fields of two new
+-- kinds can stand in entity_type.schema_json, and an older app has to say that it needs an update instead of
+-- calling such a type damaged. The sides of an entry are in entity_version.attributes.

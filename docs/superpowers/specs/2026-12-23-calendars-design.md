@@ -40,6 +40,7 @@ In one transaction, after the usual backup. The number is multiplied by 86,400 a
 - **Calculations count in whole days**; the time of day decides only between two exact dates. `year()` and `inYear()` use the calendar's own count, not its eras; step 4 has to settle that.
 - **A date without an earliest or a latest moment** ("before 412") counts as not filled in for a calculation, like an open one.
 - **For drawing, a new year stands where an old one does**, at its beginning, so the bars of old and new dates are alike.
+- **The page sorts by text, not by numbers:** where a date stands comes with `exact`, a text that sorts as the date does. The sides of a war order people by it (#19).
 - **Old and new years beside each other give no hints:** tested with every mixture for three reigns that follow each other.
 - **The hint "couldn't be read" comes with the save**, because the page can't read dates any more. Step 3 brings an answer while typing.
 - **Days per year at creation** changes the main calendar only while it is a plain count.

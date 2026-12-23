@@ -106,14 +106,16 @@ pub struct RelatedEntry {
     pub archived: bool,
 }
 
-/// Where a date stands in the main calendar. Only for drawing and labels: it is rounded.
+/// Where a date stands in the main calendar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Moment {
-    /// The year, and how much of it has gone by.
+    /// The year, and how much of it has gone by. Only for drawing: it is rounded.
     pub at: f64,
     /// The year as it is written, without the word "year".
     pub year: String,
+    /// For sorting, as text: the earlier one comes first. A page would round the number.
+    pub exact: String,
 }
 
 /// A relationship as it reads from one entry's page.
@@ -583,8 +585,9 @@ impl<'a> Look<'a> {
         let moments = |(lo, hi): Bounds| {
             let whole_year = calendar.year_at(lo) == Some((lo, hi));
             [lo, if whole_year { lo } else { hi }].map(|at| {
+                let exact = format!("{:016x}", at.abs_diff(i64::MIN));
                 let (at, year) = calendar.place(at)?;
-                Some(Moment { at, year })
+                Some(Moment { at, year, exact })
             })
         };
         let ([from_lo, from_hi], [to_lo, to_hi]) = (moments(row.from), moments(row.to));
@@ -668,6 +671,10 @@ pub(crate) struct EveryRelationship<'a> {
 }
 
 impl EveryRelationship<'_> {
+    pub(crate) fn is_directed(&self, kind: &str) -> bool {
+        self.look.rules.get(kind).is_none_or(|r| r.kind.directed)
+    }
+
     /// Those of one entry, as they read from its page, without what doesn't fit.
     pub(crate) fn of(
         &self,
@@ -961,6 +968,12 @@ impl Universe {
                     f.label
                 )));
             }
+            if matches!(f.kind, FieldKind::Relationships | FieldKind::Sides) {
+                return Err(bad(format!(
+                    "{}: a relationship can't have rows of relationships or sides",
+                    f.label
+                )));
+            }
             if !keys.insert(&f.key) {
                 return Err(bad(format!("the field key '{}' is used twice", f.key)));
             }
@@ -1101,6 +1114,7 @@ impl Universe {
                 });
             }
         }
+        ops.extend(self.sides_merged(&k)?);
         let mut found: BTreeMap<&str, HashSet<String>> = BTreeMap::new();
         for t in self.timelines()? {
             let mut look = Look::new(self, &t.id)?;

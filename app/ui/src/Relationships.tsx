@@ -4,7 +4,8 @@ import { type Category, errorMessage, inheritRelationship, type Moment, type Rel
 import AddRelationship, { type Phrase } from "./AddRelationship";
 import { type Editor, parse } from "./EntryEditor";
 import { Sentence } from "./RelationshipEdit";
-import { named, show, when } from "./shown";
+import { inTime, named, show, when } from "./shown";
+import { lineData } from "./sideRows";
 import { isStep, Marks } from "./Strength";
 import Terrain from "./Terrain";
 import { T } from "./texts";
@@ -224,7 +225,9 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     void act(id, () => removeRelationship(timeline, id), () => {
       // At once, so that the focus goes to a row that stays; a branch gets its "not here" line with the next read.
       setLines((all) => all.filter((l) => l.id !== id));
-      want.current = next ? `${rowOf(next.dataset.rel!)} ${editing ? "[data-do]" : "[data-open]"}` : ".rel-add";
+      // Asked for from the fact box, the focus stays there.
+      if (document.activeElement === document.body || section.current?.contains(document.activeElement))
+        want.current = next ? `${rowOf(next.dataset.rel!)} ${editing ? "[data-do]" : "[data-open]"}` : ".rel-add";
       onChanged();
       onRemoved(T.relationships.removed(`${named(entry.name)} ${r.phrase} ${named(r.other.name)}`));
     });
@@ -254,7 +257,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   // One group for each phrase; a kind that is the same from both sides comes from the core in two runs.
   const groups = new Map<string, Related[]>();
   for (const r of lines) if (!r.removed) groups.set(place(r).phrase, [...(groups.get(place(r).phrase) ?? []), r]);
-  for (const g of groups.values()) g.sort((a, b) => (place(a).from_lo?.at ?? -Infinity) - (place(b).from_lo?.at ?? -Infinity) || a.other.name.localeCompare(b.other.name));
+  for (const g of groups.values()) g.sort((a, b) => inTime(place(a).from_lo, place(b).from_lo, -1) || a.other.name.localeCompare(b.other.name));
   const canonLabel = (key: string) => statuses.find((s) => s.key === key)?.label ?? key;
 
   // Three or more dated lines get a block of their own, with bars; the rest share one list.
@@ -326,16 +329,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
       <li
         key={r.id}
         className={`rel${r.other.archived ? " archived" : ""}`}
-        data-picture={`entry:${r.other.id}`}
-        data-name={r.other.name}
-        data-title={`${r.phrase} ${name}`}
-        data-kind={r.kind}
-        data-kind-name={kind?.name ?? r.phrase}
-        data-archived={r.other.archived || undefined}
-        data-rel={r.id}
-        data-phrase={r.phrase}
-        data-own={(!canon && r.own_version) || undefined}
-        data-fixed={!!kind?.damaged || undefined}
+        {...lineData(r, kinds, canon)}
       >
         <span className="seal">
           <Terrain owner={`entry:${r.other.id}`} seed={r.other.id} zoom={60} round />

@@ -22,7 +22,6 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-/// 9 only says that a kind of relationship can have sides.
 const FORMAT_VERSION: u32 = 10;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.

@@ -188,9 +188,15 @@ fn plain_sort(f: &FieldDef) -> Option<Sort> {
                 ..Shape::default()
             })
         }
-        FieldKind::Reference | FieldKind::ReferenceList | FieldKind::Calculated => return None,
+        FieldKind::Reference
+        | FieldKind::ReferenceList
+        | FieldKind::Calculated
+        | FieldKind::Relationships
+        | FieldKind::Sides => return None,
     })
 }
+
+const NO_RELATIONSHIPS: &str = "is made of relationships. A calculation can't use those.";
 
 /// What can be taken from an entry a link leads to: one step, and nothing that is worked out there.
 fn linked_shape(what: &str, fields: &[FieldDef]) -> Shape {
@@ -207,6 +213,7 @@ fn linked_shape(what: &str, fields: &[FieldDef]) -> Shape {
                     FieldKind::Calculated => {
                         "is worked out there. A calculation can't use what is worked out for another entry."
                     }
+                    FieldKind::Relationships | FieldKind::Sides => NO_RELATIONSHIPS,
                     _ => "is a link of its own. A calculation can only go one link far.",
                 };
                 shape
@@ -582,7 +589,13 @@ impl Universe {
                 }
                 _ => match plain_sort(f) {
                     Some(sort) => sort,
-                    None => continue,
+                    None => {
+                        if f.kind != FieldKind::Calculated {
+                            let why = format!("{} {NO_RELATIONSHIPS}", f.label);
+                            plan.shape.refused.insert(f.key.clone(), why);
+                        }
+                        continue;
+                    }
                 },
             };
             let name = (f.label.clone(), sort);
