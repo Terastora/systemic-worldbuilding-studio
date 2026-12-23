@@ -3524,6 +3524,18 @@ input.line:focus {
   font: 13.5px/1.5 var(--display);
   color: var(--muted);
 }
+.placed-note button {
+  padding: 0.1rem 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 600;
+}
+.placed-note button:hover {
+  text-decoration: underline;
+}
 .placed .frame {
   position: relative;
 }
