@@ -19,7 +19,7 @@ use sws_core::{
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Read-held while a backup, restore, export or the copy of the entries runs: the app waits for it before it ends.
+/// Read-held while a backup, restore, export or the copy of the entries runs, or a file is stored: the app waits for it before it ends.
 static WORKING: RwLock<()> = RwLock::new(());
 
 fn working() -> std::sync::RwLockReadGuard<'static, ()> {
@@ -522,10 +522,17 @@ fn set_picture(
     state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<(), CoreError> {
+    let _working = working();
     let (owner, filename, bytes) = sent(&request)?;
+    let before = session(&state).current();
     // Decoded before the lock is taken: a big photo must not hold up a save.
     let picture = Picture::read(&filename, bytes)?;
-    session(&state).set_picture(&owner, &picture)
+    let mut s = session(&state);
+    // Those of the start page belong to no open universe.
+    if owner != "start" && !owner.starts_with("dir:") {
+        s.still_open(before)?;
+    }
+    s.set_picture(&owner, &picture)
 }
 
 #[tauri::command(async)]
@@ -560,19 +567,25 @@ fn attach(
     state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<Vec<Attachment>, CoreError> {
+    let _working = working();
     let (id, filename, bytes) = sent(&request)?;
+    let before = session(&state).current();
     // Before the lock is taken, as for `set_picture`.
     let upload = Upload::read(&filename, bytes)?;
-    session(&state).with_current(|u| u.attach(&id, &upload))
+    let s = session(&state);
+    s.still_open(before)?;
+    s.with_current(|u| u.attach(&id, &upload))
 }
 
+/// `known`: the SHA-256s the page showed; what was attached since stays.
 #[tauri::command(async)]
 fn set_attachments(
     state: State<'_, AppState>,
     id: String,
+    known: Vec<String>,
     list: Vec<AttachmentEdit>,
 ) -> Result<Vec<Attachment>, CoreError> {
-    session(&state).with_current(|u| u.set_attachments(&id, &list))
+    session(&state).with_current(|u| u.set_attachments(&id, &known, &list))
 }
 
 #[tauri::command(async)]
@@ -717,6 +730,15 @@ static CLOSING: AtomicBool = AtomicBool::new(false);
 /// Set as soon as the page answers a close request: the automatic backup may then take its time.
 static ANSWERED: AtomicBool = AtomicBool::new(false);
 
+/// Set if the page needs longer to answer: a file is still being stored.
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// After a close request, before `finish_close`: wait for it as long as for a backup.
+#[tauri::command(async)]
+fn hold_close() {
+    HELD.store(true, Ordering::SeqCst);
+}
+
 /// The page has saved its waiting edits after a close request: close the window now.
 /// The window goes at once; the app itself ends when the backup is written.
 #[tauri::command(async)]
@@ -741,8 +763,8 @@ fn finish_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(),
 fn main() {
     tauri::Builder::default()
         // Closing the window first asks the page to save waiting edits (it answers with finish_close);
-        // if the page never answers, the window closes anyway after five seconds, and a backup that hangs
-        // (a drive that is gone) holds the app for ten minutes at most.
+        // if the page never answers, the window closes anyway after five seconds, and a backup or a file being
+        // stored that hangs (a drive that is gone) holds the app for ten minutes at most.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event
                 && !CLOSING.load(Ordering::SeqCst)
@@ -752,7 +774,7 @@ fn main() {
                 let w = window.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_secs(5));
-                    if ANSWERED.load(Ordering::SeqCst) {
+                    if ANSWERED.load(Ordering::SeqCst) || HELD.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_secs(600));
                     }
                     CLOSING.store(true, Ordering::SeqCst);
@@ -866,6 +888,7 @@ fn main() {
             export_universe,
             backups_kept,
             set_backups_kept,
+            hold_close,
             finish_close
         ])
         .run(tauri::generate_context!())

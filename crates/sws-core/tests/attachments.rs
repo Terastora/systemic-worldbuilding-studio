@@ -51,7 +51,8 @@ impl World {
         new.unwrap_or_else(|| now.last().unwrap()).sha256.clone()
     }
     fn set(&self, id: &str, list: &[(&str, &str)]) {
-        self.u.set_attachments(id, &edits(list)).unwrap();
+        let known = shas(&self.u, id);
+        self.u.set_attachments(id, &known, &edits(list)).unwrap();
     }
     /// Everything so far happened a minute earlier.
     fn pass(&self) {
@@ -188,11 +189,26 @@ fn files_that_are_too_large_damaged_or_programs_are_refused_and_nothing_is_store
         "a.txt:b.exe",
         r"C:\x\run.Ps1",
         ".bat",
+        "a.docx.\u{202e}exe\u{200f}",
     ] {
         assert!(refusal(Upload::read(name, PDF)).contains("program"));
         assert!(refusal(Upload::read(name, &png(1))).contains("program"));
     }
-    for name in ["exe", "exe.pdf", "a.exe.pdf", "map.svg", "page.html", ""] {
+    for end in "pyzw rbw appref-ms wsb msu diagpkg ade mde accde flatpakref snap theme \
+        iso img vhd vhdx cab rdp iqy udl"
+        .split_whitespace()
+    {
+        assert!(refusal(Upload::read(&format!("a.{end}"), PDF)).contains("program"));
+    }
+    for name in [
+        "exe",
+        "exe.pdf",
+        "a.exe.pdf",
+        "map.svg",
+        "page.html",
+        "a.docm",
+        "",
+    ] {
         assert!(Upload::read(name, PDF).is_ok(), "{name}");
     }
     let gone = w.u.attach("nope", &Upload::read("a.pdf", PDF).unwrap());
@@ -231,11 +247,45 @@ fn captions_order_and_removal_are_written_as_one_list_and_only_where_they_differ
     std::fs::remove_file(w.path(&c, "png")).unwrap();
     for bad in ["0".repeat(64), "../../x".into(), c] {
         let list = edits(&[(&b, ""), (&bad, "")]);
-        refusal(w.u.set_attachments(&w.salt, &list));
+        refusal(w.u.set_attachments(&w.salt, &[], &list));
         assert_eq!(names(&w.u, &w.salt), ["a.png"]);
     }
-    let missing = w.u.set_attachments("nope", &[]);
+    let missing = w.u.set_attachments("nope", &[], &[]);
     assert!(matches!(missing, Err(CoreError::NotFound(_))));
+}
+
+/// A page can be older than the entry: another window, or a file that was still being added.
+#[test]
+fn an_old_list_never_takes_away_what_it_did_not_know() {
+    let w = world();
+    let a = w.attach(&w.salt, "a.png", &png(1));
+    let b = w.attach(&w.salt, "b.pdf", PDF);
+    let known = shas(&w.u, &w.salt);
+    let c = w.attach(&w.salt, "c.png", &png(3));
+    let d = w.attach(&w.salt, "d.png", &png(4));
+    w.set(&w.salt, &[(&a, ""), (&b, ""), (&d, "New"), (&c, "")]);
+    let old = edits(&[(&b, "The ledger")]);
+    let now = w.u.set_attachments(&w.salt, &known, &old).unwrap();
+    let now: Vec<_> = now.iter().map(|a| (&*a.name, &*a.caption)).collect();
+    assert_eq!(
+        now,
+        [("b.pdf", "The ledger"), ("d.png", "New"), ("c.png", "")]
+    );
+    w.u.set_attachments(&w.salt, &[], &[]).unwrap();
+    assert_eq!(names(&w.u, &w.salt).len(), 3);
+}
+
+/// Sizes are only shown; a damaged one must not keep the author from the entry.
+#[test]
+fn an_impossible_size_does_not_close_the_entry() {
+    let w = world();
+    w.attach(&w.salt, "a.png", &png(1));
+    w.db()
+        .execute("UPDATE asset SET width = -1, height = 99999999999", [])
+        .unwrap();
+    let entry = w.u.entry("canon", &w.salt).unwrap().unwrap();
+    let a = &entry.attachments[0];
+    assert_eq!((a.width, a.height), (0, u32::MAX));
 }
 
 #[test]
@@ -431,6 +481,59 @@ fn only_unused_files_of_this_universe_can_be_deleted() {
     assert!(validate(&w.dir()).unwrap().damage.is_empty());
 }
 
+/// A crash between deleting a file and writing it down leaves a record nobody sees.
+#[test]
+fn a_record_whose_file_is_gone_leaves_with_the_next_delete() {
+    let w = world();
+    let a = w.attach(&w.salt, "a.png", &png(1));
+    let b = w.attach(&w.salt, "b.pdf", PDF);
+    let used = w.attach(&w.salt, "c.png", &png(3));
+    let unused = w.attach(&w.salt, "d.png", &png(4));
+    w.set(&w.salt, &[(&used, "")]);
+    std::fs::remove_file(w.path(&a, "png")).unwrap();
+    std::fs::remove_file(w.path(&used, "png")).unwrap();
+    w.u.delete_unused_files(&[format!("{b}.bin")]).unwrap();
+    let db = w.db();
+    let mut left = db.prepare("SELECT sha256 FROM asset").unwrap();
+    let left = left.query_map([], |r| r.get(0)).unwrap();
+    let mut left: Vec<String> = left.map(Result::unwrap).collect();
+    let mut kept = [used, unused];
+    left.sort();
+    kept.sort();
+    assert_eq!(left, kept);
+}
+
+/// A junction on Windows, where making other links needs special rights.
+fn link(to: &Path, at: &Path) {
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([at, to])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, at).unwrap();
+}
+
+#[test]
+fn a_link_inside_assets_is_never_followed() {
+    let w = world();
+    let sha = w.attach(&w.salt, "a.png", &png(1));
+    w.set(&w.salt, &[]);
+    let folder = w.path(&sha, "png").parent().unwrap().to_path_buf();
+    let elsewhere = w.tmp.path().join("elsewhere");
+    std::fs::rename(&folder, &elsewhere).unwrap();
+    link(&elsewhere, &folder);
+    assert!(w.path(&sha, "png").is_file(), "the link works");
+    assert!(w.unused().is_empty());
+    refusal(w.u.delete_unused_files(&[format!("{sha}.png")]));
+    assert_eq!(files(&elsewhere).len(), 1);
+}
+
 /// What was unused when the list was shown may be in use when the author presses Delete.
 #[test]
 fn a_file_attached_again_meanwhile_is_not_deleted() {
@@ -466,7 +569,7 @@ fn attaching_and_deleting_at_the_same_time_never_loses_a_file() {
         for _ in 0..40 {
             let sha = u.attach(&w.salt, &upload).unwrap()[0].sha256.clone();
             assert!(w.path(&sha, "png").is_file());
-            u.set_attachments(&w.salt, &[]).unwrap();
+            u.set_attachments(&w.salt, &[sha], &[]).unwrap();
         }
     });
 }
@@ -489,6 +592,13 @@ fn only_pictures_are_handed_out_to_be_drawn() {
         std::fs::write(w.path(&sha, "png"), bytes).unwrap();
         refusal(shown(&sha));
     }
+    // Stored pictures are never larger than 2560 pixels, so this isn't the app's.
+    let mut large = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(2561, 1)
+        .write_to(&mut large, image::ImageFormat::Png)
+        .unwrap();
+    std::fs::write(w.path(&picture, "png"), large.get_ref()).unwrap();
+    assert!(refusal(shown(&picture)).contains("damaged"));
     for bad in ["", "..", "../../universe.sqlite", &"0".repeat(64)] {
         refusal(shown(bad));
     }
@@ -542,6 +652,11 @@ fn a_copy_goes_to_the_folder_under_its_own_name_and_never_over_a_file() {
         ("../../up.pdf", Some("up.pdf")),
         ("a<b>|c?.pdf ", Some("abc.pdf")),
         ("...", Some("File")),
+        ("\u{202e}\u{200e}", Some("File (2)")),
+        (
+            "fdp\u{202e}\u{61c}\u{200e}\u{200f}\u{202a}\u{2066}\u{2069}.pdf",
+            Some("fdp.pdf"),
+        ),
         (&long, Some(&*format!("{}.pdf", "é".repeat(75)))),
         ("x.exe", None),
         ("x.exe.", None),
@@ -717,6 +832,7 @@ fn an_export_from_someone_else_cannot_lead_outside_or_lie() {
         Box::new(|d| asset(d, "bytes", json!(1.5))),
         Box::new(|d| asset(d, "width", json!("wide"))),
         Box::new(|d| asset(d, "height", json!(-1))),
+        Box::new(|d| asset(d, "width", json!(2561))),
         Box::new(|d| attachment(d, "sha256", json!("../../x"))),
         Box::new(|d| attachment(d, "entity_id", json!("gone"))),
         Box::new(|d| attachment(d, "position", json!("first"))),
@@ -770,7 +886,7 @@ fn thousands_of_attachments_stay_quick() {
     assert_eq!(all.len(), 5000);
     let seq = u.entry_history("canon", &w.salt).unwrap()[0].seq;
     let moved: Vec<_> = all.iter().rev().map(|s| (s.as_str(), "")).collect();
-    u.set_attachments(&w.salt, &edits(&moved)).unwrap();
+    u.set_attachments(&w.salt, &all, &edits(&moved)).unwrap();
     u.entry_history("canon", &w.salt).unwrap();
     u.restore_revision("canon", &w.salt, seq, true).unwrap();
     println!("{:?}", start.elapsed());

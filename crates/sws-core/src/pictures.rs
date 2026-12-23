@@ -16,13 +16,14 @@ use crate::{CoreError, Session, Universe};
 
 pub(crate) const MAX_FILE: usize = 40 * 1024 * 1024;
 /// The most pixels one side may have, and the most memory decoding may take.
-pub(crate) const MAX_SIDE: u32 = 16_000;
+const MAX_SIDE: u32 = 16_000;
 const MAX_DECODED: u64 = 512 * 1024 * 1024;
 /// Larger pictures are stored shrunk to this: enough for a full-width page, and kind to the author's disk.
-const KEPT_SIDE: u32 = 2560;
+pub(crate) const KEPT_SIDE: u32 = 2560;
 
 /// A checked picture, ready to store. Making one can take a second, so it needs no universe (and no lock).
 pub struct Picture {
+    sha256: String,
     pub(crate) bytes: Vec<u8>,
     pub(crate) ext: &'static str,
     pub(crate) filename: String,
@@ -75,11 +76,18 @@ impl Picture {
             return Err(refused("The picture has too many pixels to open"));
         }
         let mut image = DynamicImage::from_decoder(decoder).map_err(explain)?;
+        // Kept as it is, a photo with this note is turned by whatever shows it.
+        let on_its_side = ext == "jpg" && matches!(turned.to_exif(), 5..=8);
         let (mut kept, mut ext) = (bytes.to_vec(), ext);
-        if image.width().max(image.height()) > KEPT_SIDE {
+        let (mut width, mut height) = (image.width(), image.height());
+        if on_its_side {
+            (width, height) = (height, width);
+        }
+        if width.max(height) > KEPT_SIDE {
             image = image.resize(KEPT_SIDE, KEPT_SIDE, image::imageops::FilterType::Triangle);
             // The photo's own "this way up" note is lost when it is written again, so turn it here.
             image.apply_orientation(turned);
+            (width, height) = (image.width(), image.height());
             let mut out = Cursor::new(Vec::new());
             let pixels = image.to_rgba8();
             let written = if pixels.pixels().any(|p| p[3] < 255) {
@@ -100,18 +108,26 @@ impl Picture {
             written.map_err(|e| CoreError::Io(e.to_string()))?;
             kept = out.into_inner();
         }
-        Ok(Self {
-            bytes: kept,
-            ext,
-            filename: filename.to_owned(),
-            width: image.width(),
-            height: image.height(),
-        })
+        Ok(Self::new(filename, kept, ext, width, height))
     }
 
-    fn sha256(&self) -> String {
-        let hash = Sha256::digest(&self.bytes);
-        hash.iter().map(|b| format!("{b:02x}")).collect()
+    /// Hashes the content, which takes a moment for a large file.
+    pub(crate) fn new(
+        filename: &str,
+        bytes: Vec<u8>,
+        ext: &'static str,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        let hash = Sha256::digest(&bytes);
+        Self {
+            sha256: hash.iter().map(|b| format!("{b:02x}")).collect(),
+            bytes,
+            ext,
+            filename: filename.to_owned(),
+            width,
+            height,
+        }
     }
 
     /// Written under a temporary name, flushed and renamed: a file with the final name is complete. One that
@@ -200,7 +216,7 @@ impl Universe {
     /// Stores the file and its record, inside the caller's `writing`; returns its SHA-256. The record of a file
     /// that is there already keeps its name.
     pub(crate) fn store(&self, picture: &Picture) -> Result<String, CoreError> {
-        let sha = picture.sha256();
+        let sha = picture.sha256.clone();
         picture.write(&asset_path(&self.folder(), &sha, picture.ext))?;
         self.conn.execute(
             "INSERT INTO asset(sha256, ext, filename, bytes, width, height)
@@ -285,7 +301,7 @@ impl Session {
     pub fn set_picture(&mut self, owner: &str, picture: &Picture) -> Result<(), CoreError> {
         if owner == "start" {
             let old = self.start_files();
-            let name = format!("{START}{}.{}", picture.sha256(), picture.ext);
+            let name = format!("{START}{}.{}", picture.sha256, picture.ext);
             let new = self.config_dir().join(name);
             picture.write(&new)?;
             for file in old.into_iter().filter(|f| *f != new) {

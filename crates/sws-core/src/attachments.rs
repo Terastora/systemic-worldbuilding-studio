@@ -12,7 +12,7 @@ use ts_rs::TS;
 
 use crate::archive::{copy_hashed, is_asset, list, not_during_backup};
 use crate::entries::refused;
-use crate::pictures::{MAX_FILE, MAX_SIDE, Picture, picture_ext};
+use crate::pictures::{KEPT_SIDE, MAX_FILE, Picture, picture_ext};
 use crate::universe::folder_name;
 use crate::{CoreError, Universe};
 
@@ -20,11 +20,13 @@ use crate::{CoreError, Universe};
 const OTHER: &str = "bin";
 
 /// What a double-click runs on some system. This stops accidents, not a determined attacker.
-const PROGRAMS: &str = "action apk app appimage appinstaller application appx appxbundle bash bat chm cjs cmd com \
-    command cpl csh deb desktop diagcab dll dmg exe fish gadget hlp hta inf jar jnlp js jse ksh \
-    library-ms lnk mjs msc msi msix msixbundle msp mst ocx php pif pkg pl ps1 ps1xml psc1 psd1 psm1 \
-    py pyc pyw pyz rb reg rpm run scf scr sct search-ms settingcontent-ms sh shb shs sys url vb vbe \
-    vbs webloc website workflow ws wsc wsf wsh xbap xll zsh";
+/// Disk images and archives of Windows are here too: what comes out of them can lose its "from the internet" mark.
+const PROGRAMS: &str = "accde action ade apk app appimage appinstaller application appref-ms appx appxbundle bash bat \
+    cab chm cjs cmd com command cpl csh deb desktop diagcab diagpkg dll dmg exe fish flatpakref gadget \
+    hlp hta img inf iqy iso jar jnlp js jse ksh library-ms lnk mde mjs msc msi msix msixbundle msp mst \
+    msu ocx php pif pkg pl ps1 ps1xml psc1 psd1 psm1 py pyc pyw pyz pyzw rb rbw rdp reg rpm run scf scr \
+    sct search-ms settingcontent-ms sh shb shs snap sys theme udl url vb vbe vbs vhd vhdx webloc website \
+    workflow ws wsb wsc wsf wsh xbap xll zsh";
 
 /// One picture or file of an entry.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -107,13 +109,7 @@ impl Upload {
         };
         Ok(Self(match picture_ext(bytes) {
             Some(_) => Picture::read(name, bytes)?,
-            None => Picture {
-                bytes: bytes.to_vec(),
-                ext: OTHER,
-                filename: name.into(),
-                width: 0,
-                height: 0,
-            },
+            None => Picture::new(name, bytes.to_vec(), OTHER, 0, 0),
         }))
     }
 }
@@ -192,9 +188,12 @@ fn unwritten(why: impl std::fmt::Display) -> CoreError {
     refused(format!("The copy couldn't be saved: {why}"))
 }
 
-/// The name without what a file system doesn't take. Names may come from someone else's universe.
+/// The name without what a file system doesn't take, and without the unseen marks that turn the direction of
+/// text: they can make "exe" read as "pdf". Names may come from someone else's universe.
 fn clean(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let turns = |c| matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let name = &name.replace(turns, "");
     folder_name(name)
         .or_else(|_| folder_name(&format!("File {name}")))
         .unwrap_or_else(|_| "File".into())
@@ -252,7 +251,7 @@ pub fn read_picture(path: &Path) -> Result<Vec<u8>, CoreError> {
         reader.with_guessed_format().ok()?.into_dimensions().ok()
     });
     match sides {
-        Some((width, height)) if width.max(height) <= MAX_SIDE => Ok(bytes),
+        Some((width, height)) if width.max(height) <= KEPT_SIDE => Ok(bytes),
         _ => Err(damaged()),
     }
 }
@@ -274,7 +273,7 @@ pub(crate) fn not_allowed(conn: &Connection) -> Result<Option<String>, CoreError
              WHERE typeof(bytes) <> 'integer' OR bytes NOT BETWEEN 0 AND ?1
                 OR typeof(width) <> 'integer' OR width NOT BETWEEN 0 AND ?2
                 OR typeof(height) <> 'integer' OR height NOT BETWEEN 0 AND ?2 LIMIT 1",
-            [MAX_FILE as i64, i64::from(MAX_SIDE)],
+            [MAX_FILE as i64, i64::from(KEPT_SIDE)],
             |r| r.get(0),
         )
         .optional()?;
@@ -299,6 +298,10 @@ impl Universe {
     pub(crate) fn attachments(&self, id: &str) -> Result<Vec<Attachment>, CoreError> {
         let mut stmt = self.conn.prepare(LIST_SQL)?;
         let rows = stmt.query_map(named_params! {":id": id}, |r| {
+            // One impossible size must not keep the author from the entry.
+            let side = |at| {
+                Ok::<_, rusqlite::Error>(r.get::<_, i64>(at)?.clamp(0, u32::MAX.into()) as u32)
+            };
             let (name, ext): (String, String) = (r.get(1)?, r.get(3)?);
             Ok(Attachment {
                 sha256: r.get(0)?,
@@ -306,8 +309,8 @@ impl Universe {
                 picture: ext != OTHER,
                 kind: kind(&name, &ext),
                 bytes: r.get::<_, i64>(4)? as f64,
-                width: r.get(5)?,
-                height: r.get(6)?,
+                width: side(5)?,
+                height: side(6)?,
                 name,
             })
         })?;
@@ -334,11 +337,13 @@ impl Universe {
         Ok(list)
     }
 
-    /// The entry's whole list: captions, order, and what isn't in it is removed (its file stays). A stored file
-    /// the entry doesn't have is added under the name it was first stored with.
+    /// The entry's whole list: captions, order, and what isn't in it is removed (its file stays). `known` is what
+    /// the page showed, as SHA-256s: what came to the entry since stays, at the end. A stored file the entry
+    /// doesn't have is added under the name it was first stored with.
     pub fn set_attachments(
         &self,
         id: &str,
+        known: &[String],
         list: &[AttachmentEdit],
     ) -> Result<Vec<Attachment>, CoreError> {
         let tx = self.writing()?;
@@ -355,6 +360,8 @@ impl Universe {
             };
             wanted.push((edit.sha256.clone(), name, edit.caption.clone()));
         }
+        let new = (now.iter()).filter(|a| !seen.contains(&a.sha256) && !known.contains(&a.sha256));
+        wanted.extend(new.map(|a| (a.sha256.clone(), a.name.clone(), a.caption.clone())));
         self.write_attachments(id, &wanted)?;
         let list = self.attachments(id)?;
         tx.commit()?;
@@ -482,8 +489,12 @@ impl Universe {
                 if is_asset(&format!("assets/{start}/{sha}.{whole}"))
                     && (ext == "tmp" || !used.contains(sha))
                 {
-                    let size = path.symlink_metadata()?.len();
-                    found.push((sha.into(), ext.into(), size));
+                    match path.symlink_metadata() {
+                        Ok(there) => found.push((sha.into(), ext.into(), there.len())),
+                        // Another window just finished or deleted it.
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(e.into()),
+                    }
                 }
             }
         }
@@ -587,6 +598,27 @@ impl Universe {
         Ok(self.conn.query_row(sql, [id], |r| r.get(0))?)
     }
 
+    /// Deletes the records of unused files that aren't there: of those just deleted, and of those a crash left
+    /// after deleting the file.
+    fn forget_lost_files(&self) -> Result<(), CoreError> {
+        let mut stmt = (self.conn).prepare(&format!(
+            "SELECT sha256, ext FROM asset WHERE sha256 NOT IN ({USED})"
+        ))?;
+        let unused: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (sha, ext) in unused {
+            let start: String = sha.chars().take(2).collect();
+            let path = format!("assets/{start}/{sha}.{ext}");
+            // Only if it surely isn't there, not if the drive can't say.
+            if is_asset(&path) && matches!(self.folder().join(path).try_exists(), Ok(false)) {
+                self.conn
+                    .execute("DELETE FROM asset WHERE sha256 = ?1", [sha])?;
+            }
+        }
+        Ok(())
+    }
+
     /// Deletes files chosen from `unused_files`, for good. If one of them isn't unused at this moment, nothing
     /// is deleted.
     pub fn delete_unused_files(&self, files: &[String]) -> Result<(), CoreError> {
@@ -609,15 +641,10 @@ impl Universe {
             let path = self.folder().join("assets").join(&f.file[..2]);
             match std::fs::remove_file(path.join(&f.file)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => left.push(&*f.name),
-                _ => {
-                    let (sha, ext) = f.file.split_once('.').unwrap_or_default();
-                    self.conn.execute(
-                        "DELETE FROM asset WHERE sha256 = ?1 AND ext = ?2",
-                        [sha, ext],
-                    )?;
-                }
+                _ => {}
             }
         }
+        self.forget_lost_files()?;
         tx.commit()?;
         match left.is_empty() {
             true => Ok(()),

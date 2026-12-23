@@ -41,10 +41,10 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
     let sha = u.attach(&salt, &ledger).unwrap().remove(0).sha256;
     let caption = "é \"the\" ledger".into();
     let edit = AttachmentEdit {
-        sha256: sha,
+        sha256: sha.clone(),
         caption,
     };
-    u.set_attachments(&salt, &[edit]).unwrap();
+    u.set_attachments(&salt, &[sha], &[edit]).unwrap();
     u.set_calendar_year_days(360).unwrap();
     let dir = PathBuf::from(u.info().path);
     drop(u);
@@ -450,9 +450,13 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
     let size = format!("\"bytes\": {}", whole.len());
     refuse(&good.replace(&size, "\"bytes\": 1"), "isn't as large");
     std::fs::write(Path::new(&made.path).join("universe.json"), &good).unwrap();
-    std::fs::write(&asset, b"another picture").unwrap();
+    std::fs::write(&asset, vec![b'x'; whole.len()]).unwrap();
     let error = import(Path::new(&made.path), &into).unwrap_err();
     assert!(error.to_string().contains("checksum"), "{error}");
+    // Longer than listed: noticed without copying all of it.
+    std::fs::write(&asset, [&whole[..], b"x"].concat()).unwrap();
+    let error = import(Path::new(&made.path), &into).unwrap_err();
+    assert!(error.to_string().contains("isn't as large"), "{error}");
 }
 
 #[test]
@@ -483,12 +487,14 @@ fn what_the_author_took_away_only_leaves_with_the_history() {
     let mut keep = u
         .attach(&id, &Upload::read("SECRET.pdf", b"x").unwrap())
         .unwrap();
+    let known: Vec<_> = keep.iter().map(|a| a.sha256.clone()).collect();
     keep.pop();
     let keep = keep.into_iter().map(|a| AttachmentEdit {
         sha256: a.sha256,
         caption: a.caption,
     });
-    u.set_attachments(&id, &keep.collect::<Vec<_>>()).unwrap();
+    u.set_attachments(&id, &known, &keep.collect::<Vec<_>>())
+        .unwrap();
     u.set_tags(&id, &["coast".into(), "SECRET-tag".into()])
         .unwrap();
     u.set_tags(&id, &["coast".into()]).unwrap();

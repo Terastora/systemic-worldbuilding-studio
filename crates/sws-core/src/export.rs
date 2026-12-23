@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -271,15 +271,19 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             let target = partial.join(&path);
             std::fs::create_dir_all(target.parent().expect("inside the new folder"))?;
             let mut out = File::create(target)?;
-            let (size, sha) = copy_hashed(File::open(from)?, &mut out, CoreError::from)?;
-            out.sync_all()?;
-            if !path.contains(&format!("/{sha}.")) {
-                return Err(refused(format!("{path} doesn't match its checksum")));
-            }
+            // `asset_paths` made it: assets/, two digits, / and the 64 of the checksum.
+            let sha = &path[10..74];
             let sql = "SELECT bytes FROM asset WHERE sha256 = ?1";
             let listed: i64 = universe.conn.query_row(sql, [sha], |r| r.get(0))?;
-            if listed != size as i64 {
+            // One byte more than listed is enough to notice that it is longer, and never fills the disk.
+            let from = File::open(from)?.take(listed as u64 + 1);
+            let (size, found) = copy_hashed(from, &mut out, CoreError::from)?;
+            out.sync_all()?;
+            if size != listed as u64 {
                 return Err(refused(format!("{path} isn't as large as the list says")));
+            }
+            if found != sha {
+                return Err(refused(format!("{path} doesn't match its checksum")));
             }
         }
         universe.close(&crate::NoopSink);
