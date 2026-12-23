@@ -491,5 +491,37 @@ A release build with its own identifier and profile, dark, on a scratch copy of 
 | 8 | The speed check's universe of 10,000 entries: close it about a second after its first run began | Pass: the start page after half a second, and nothing is left behind |
 | 9 | The same universe: close the window while the files are being put in place | Pass: the program ends 12 s later, with all 10,000 files in place |
 | 10 | The page while the files are written (the longest of 120 frames, twice) | Pass: 8 and 9 ms |
+| 11 | On the build with the review's fixes: hold a file open in another program, edit its entry; then steps 5 and 6 again | Pass: the overview says "another program is using it", the file stays where it is; 5 and 6 as before |
 
 Drives without hard links (USB, some network drives) are covered by tests that make hard links fail. Not run: Linux by hand; a screen reader; OneDrive; a full disk; duplicating or restoring during a run.
+
+## 2026-12-23: search by folder, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Search everything: the choices under Folder | Pass: folders in the sidebar's order, an inner one as "The Crown / Kings and queens", then "In no folder" |
+| 2 | Choose The Crown without a word | Pass: finds Aldric I, who is in a folder inside it |
+| 3 | Add "osric"; then choose "In no folder" | Pass: only entries that match both |
+| 4 | At 480 pixels | Pass: nothing runs out of the window |
+
+Not run: an alternate timeline by hand (tests only); a screen reader; Linux by hand.
+
+## 2026-12-23: closing tabs in one place, renaming a universe, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark, driven with real mouse and key events.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open seven entries, put the pointer on the × of the second and click seven times without moving it | Pass: every click closes one; an eighth click does nothing |
+| 2 | Close three, then move the pointer away | Pass: the tabs go back to their own widths |
+| 3 | At 620 pixels, with the row scrolled to its end: four clicks in one place | Pass |
+| 4 | Middle click on a tab; right-click on a tab | Pass: closed; the four ways to close, then what the entry can do |
+| 5 | Open a type to edit and close it unchanged | Pass: closes at once |
+| 6 | Add a field to it, then click its × five times quickly | Pass: asked once, the tab stays, "Keep editing" has the focus; Esc keeps it |
+| 7 | Two changed types: Close all; then Close universe | Pass: one question naming both each time; "Discard changes" leaves the universe |
+| 8 | F2 on the overview, a new name, Enter | Pass: title and top bar show it, the open tabs stay |
+| 9 | Rename… on the start page, type, Esc | Pass: the name stays |
+
+Not run: Linux by hand, where the tabs may snap back instead of sliding; a screen reader; reduced motion.

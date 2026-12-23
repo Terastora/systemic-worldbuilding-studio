@@ -808,6 +808,17 @@ button.search {
   flex: 1;
   min-width: 0;
 }
+.rename input {
+  width: 100%;
+  font: 600 1.4rem var(--display);
+}
+.rename small {
+  display: block;
+}
+.title-row .rename {
+  flex: 1;
+  min-width: 0;
+}
 .side-problem {
   margin: 0.25rem 0.45rem;
   font-size: 13px;
@@ -850,6 +861,29 @@ button.search {
   box-shadow: inset 0 -2px transparent;
   color: var(--fg);
 }
+.tab button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+/* Wide enough that a tab never narrows to nothing when it takes a closed one's width. */
+.tab:not(:first-child) {
+  min-width: 5rem;
+}
+.tab-room {
+  flex: none;
+}
+/* Back to their own widths once the pointer has left; not while they are held. */
+.tabs {
+  interpolate-size: allow-keywords;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tabs:not(.held) .tab {
+    transition: width 0.15s;
+  }
+}
 .tab button {
   border: none;
   border-radius: 8px;
@@ -862,7 +896,12 @@ button.search {
   outline-offset: -2px;
 }
 .tab .tab-close {
-  padding: 0.2rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   margin-left: -0.4rem;
 }
 .tab.active {

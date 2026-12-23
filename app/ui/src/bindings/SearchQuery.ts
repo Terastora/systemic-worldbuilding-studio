@@ -8,4 +8,8 @@ export type SearchQuery = { text: string,
 /**
  * This type or its descendants.
  */
-type_id: string | null, tag: string | null, canon_status: string | null, field: FieldFilter | null, };
+type_id: string | null, tag: string | null, canon_status: string | null, field: FieldFilter | null, 
+/**
+ * In this folder or a folder inside it; "" is in no folder.
+ */
+folder: string | null, };

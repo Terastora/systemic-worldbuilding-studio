@@ -136,6 +136,16 @@ fn duplicate_universe(state: State<'_, AppState>, path: String) -> Result<Univer
 }
 
 #[tauri::command(async)]
+fn rename_universe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+) -> Result<UniverseInfo, CoreError> {
+    session(&state).rename(absolute(&path)?, &name, &TauriSink(app))
+}
+
+#[tauri::command(async)]
 fn set_archived(state: State<'_, AppState>, path: String, archived: bool) -> Result<(), CoreError> {
     session(&state).set_archived(absolute(&path)?, archived)
 }
@@ -733,6 +743,7 @@ fn main() {
             close_universe,
             duplicate_universe,
             set_archived,
+            rename_universe,
             forget_universe,
             list_timelines,
             list_categories,

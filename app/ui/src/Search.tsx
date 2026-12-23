@@ -1,13 +1,16 @@
 import { Search as SearchIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   type CanonStatus,
   type Category,
+  changes,
   type EntrySummary,
   errorMessage,
   type FieldDef,
+  type Folder,
   getType,
   listCanonStatuses,
+  listFolders,
   listLinkTargets,
   listTags,
   search,
@@ -21,6 +24,18 @@ import { T } from "./texts";
 /** The core puts matched words between U+FDD0 and U+FDD1. */
 const Marked = ({ text }: { text: string }) => text.split(/[\uFDD0\uFDD1]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));
 const plain = (text: string) => text.replace(/[\uFDD0\uFDD1]/g, "");
+
+/** The select's value for the entries in no folder, which the core asks for as "". No folder's id. */
+const NO_FOLDER = "none";
+
+/** Every folder under its full path, in the tree's order. */
+const paths = (folders: Folder[], parent: string | null = null, outer = ""): [string, string][] =>
+  folders
+    .filter((f) => f.parent_id === parent)
+    .flatMap((f) => {
+      const path = outer ? T.search.inside(outer, f.name) : f.name;
+      return [[f.id, path], ...paths(folders, f.id, path)];
+    });
 
 /** Search over the whole universe (#11), as the timeline shows it. */
 export default function Search({
@@ -43,6 +58,8 @@ export default function Search({
   const [status, setStatus] = useState("");
   const [fieldKey, setFieldKey] = useState("");
   const [value, setValue] = useState("");
+  const [folder, setFolder] = useState("");
+  const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<CanonStatus[]>([]);
   const [fields, setFields] = useState<FieldDef[]>([]);
@@ -79,6 +96,22 @@ export default function Search({
     };
   }, [type]);
 
+  // Read again after every write, so that a folder renamed or deleted meanwhile doesn't stay.
+  const written = useSyncExternalStore(changes.subscribe, changes.done);
+  useEffect(() => {
+    let live = true;
+    listFolders(timeline)
+      .then((f) => {
+        if (!live) return;
+        setFolders(f.folders);
+        setFolder((now) => (f.folders.some((x) => x.id === now) || (now === NO_FOLDER && f.folders.length) ? now : ""));
+      })
+      .catch(fail);
+    return () => {
+      live = false;
+    };
+  }, [timeline, written]);
+
   const field = fields.find((f) => f.key === fieldKey);
   const links = field?.kind === "reference" || field?.kind === "reference_list";
   useEffect(() => {
@@ -94,7 +127,7 @@ export default function Search({
     };
   }, [fieldKey]);
 
-  const asked = !!(text.trim() || type || tag || status);
+  const asked = !!(text.trim() || type || tag || status || folder);
   useEffect(() => {
     setAt(0);
     current.current = openFirst.current = false;
@@ -115,6 +148,7 @@ export default function Search({
                 tag: tag || null,
                 canon_status: status || null,
                 field: field && value.trim() ? { key: field.key, value, exact: !contains } : null,
+                folder: folder === NO_FOLDER ? "" : folder || null,
               })
             : null,
       );
@@ -137,7 +171,7 @@ export default function Search({
       live = false;
       clearTimeout(timer);
     };
-  }, [text, type, tag, status, field, value, timeline]);
+  }, [text, type, tag, status, field, value, folder, timeline]);
 
   const hits = results?.hits ?? [];
   useEffect(() => {
@@ -215,6 +249,15 @@ export default function Search({
               <option key={s.key} value={s.key}>{s.label}</option>
             ))}
           </select>
+          {folders.length > 0 && (
+            <select aria-label={T.search.folder} title={paths(folders).find(([id]) => id === folder)?.[1]} className={folder && "on"} value={folder} onChange={(e) => setFolder(e.target.value)}>
+              <option value="">{T.search.anyFolder}</option>
+              {paths(folders).map(([id, path]) => (
+                <option key={id} value={id}>{path}</option>
+              ))}
+              <option value={NO_FOLDER}>{T.search.noFolder}</option>
+            </select>
+          )}
           {fields.length > 0 && (
             <select aria-label={T.search.field} className={fieldKey && "on"} value={fieldKey} onChange={(e) => setFieldKey(e.target.value)}>
               <option value="">{T.search.anyField}</option>

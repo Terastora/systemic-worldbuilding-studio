@@ -33,6 +33,9 @@ pub struct SearchQuery {
     pub tag: Option<String>,
     pub canon_status: Option<String>,
     pub field: Option<FieldFilter>,
+    /// In this folder or a folder inside it; "" is in no folder.
+    #[serde(default)]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -94,7 +97,8 @@ impl Universe {
         let filtered = query.type_id.is_some()
             || query.tag.is_some()
             || query.canon_status.is_some()
-            || query.field.is_some();
+            || query.field.is_some()
+            || query.folder.is_some();
         if words.is_empty() && (!filtered || !query.text.trim().is_empty()) {
             return Ok(results);
         }
@@ -146,7 +150,14 @@ impl Universe {
         if let Some(key) = &key {
             params.push((":key", key));
         }
-        let given: Vec<&str> = params.iter().map(|(name, _)| *name).collect();
+        let folder = query.folder.as_deref().filter(|f| !f.is_empty());
+        if let Some(folder) = &folder {
+            params.push((":folder", folder));
+        }
+        let mut given: Vec<&str> = params.iter().map(|(name, _)| *name).collect();
+        if query.folder.as_deref() == Some("") {
+            given.push(UNFILED);
+        }
         let mut stmt = self.conn.prepare(&candidates_sql(&given))?;
         let scores = match all_words {
             "" => HashMap::new(),
@@ -273,7 +284,11 @@ fn words_of(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c| !in_word(c)).filter(|w| !w.is_empty())
 }
 
-/// `given`: which of the optional parameters `:q`, `:types`, `:tag`, `:status` and `:key` are bound.
+/// Asks `candidates_sql` for the entries in no folder; there is nothing to bind.
+pub(crate) const UNFILED: &str = "unfiled";
+
+/// `given`: which of the optional parameters `:q`, `:types`, `:tag`, `:status`, `:folder` and `:key` are bound,
+/// and `UNFILED`.
 pub(crate) fn candidates_sql(given: &[&str]) -> String {
     let mut filter = LIVE.to_string();
     for (name, condition) in [
@@ -290,6 +305,19 @@ pub(crate) fn candidates_sql(given: &[&str]) -> String {
             "x.entity_id IN (SELECT et.entity_id FROM entity_tag et WHERE et.tag_id = (SELECT id FROM tag WHERE name = :tag))",
         ),
         (":status", "x.canon_status = :status"),
+        // UNION, so that folders in a circle end.
+        (
+            ":folder",
+            "x.entity_id IN (WITH RECURSIVE inside(id) AS (SELECT id FROM folder WHERE id = :folder
+                 UNION SELECT f.id FROM inside chain_f JOIN folder f ON f.parent_id = chain_f.id)
+             SELECT ef.entity_id FROM inside chain_f CROSS JOIN entity_folder ef ON ef.folder_id = chain_f.id)",
+        ),
+        // As `folders::unfiled_sql`: a row that names a folder that is gone counts as none.
+        (
+            UNFILED,
+            "NOT EXISTS (SELECT 1 FROM entity_folder ef JOIN folder f ON f.id = ef.folder_id
+                         WHERE ef.entity_id = x.entity_id)",
+        ),
     ] {
         if given.contains(&name) {
             filter.push_str(" AND ");

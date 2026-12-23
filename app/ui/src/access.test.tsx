@@ -157,7 +157,23 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the places to move to": async () => (await openFolder(), fireEvent.contextMenu(button("Saltmarch")), await use(screen.getByRole("menuitem", { name: "Move to folder…" }))),
   "a selection among the folders": async () => (await openFolder(), fireEvent.click(button("Saltmarch"), { ctrlKey: true }), expect(screen.getByText("1 entry selected")).toBeTruthy()),
   "the folders in a drawer": async () => (atWidth(480), (withFolders = true), await universe(), await use(button("Sidebar"))),
+  "a universe being renamed": async () => (await universe(), await use(button("Rename universe"))),
+  "a universe card being renamed": async () => {
+    render(<App />);
+    await settle();
+    fireEvent.contextMenu(document.querySelector(".universe-card")!);
+    await use(screen.getByRole("menuitem", { name: "Rename…" }));
+  },
+  "the question about unapplied changes": async () => {
+    await universe();
+    fireEvent.click(screen.getByRole("button", { name: "New kind of relationship" }));
+    await settle();
+    fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
+    await use(button("Close universe"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  },
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),
+  "a tab's menu": async () => (await openIlse(), fireEvent.contextMenu(within(openPages()).getByRole("button", { name: "Ilse Varn" }))),
 };
 for (const [name, show] of Object.entries(screens))
   test(`the checker finds nothing on ${name}`, async () => {
