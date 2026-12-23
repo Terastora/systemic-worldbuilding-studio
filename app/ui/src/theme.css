@@ -1666,12 +1666,16 @@ button.primary.danger {
   max-height: calc(100vh - 16px);
   overflow-y: auto;
   min-width: 230px;
+  max-width: min(28rem, calc(100vw - 16px));
 }
 .page-menu small {
   padding: 0.2rem 0.95rem 0.35rem;
 }
 .page-menu button {
   justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   border-radius: 9px;
 }
 /* One list, not a stack of buttons, also inside the top bar, which draws its own buttons as pills. */
@@ -1683,6 +1687,9 @@ button.primary.danger {
 }
 .page-menu[role] .ghost:not(:focus-visible) {
   box-shadow: none;
+}
+.page-menu svg {
+  flex: none;
 }
 .page-menu [aria-disabled="true"] {
   opacity: 0.5;

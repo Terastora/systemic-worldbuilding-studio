@@ -1,8 +1,8 @@
-import { Captions, Download, FileText, ImageUp, MoveLeft, MoveRight, Plus, Trash2, X, ZoomIn } from "lucide-react";
+import { Captions, Download, FileText, ImageUp, MoveLeft, MoveRight, Plus, Trash2, Wallpaper, X, ZoomIn } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent, type RefObject, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { type Attachment, errorMessage, saveCopy, useAsPicture as makePicture } from "./api";
 import type { Files } from "./files";
-import { loadPictures, type MenuItem } from "./pictures";
+import { backgroundOf, loadPictures, type MenuItem } from "./pictures";
 import Print from "./Print";
 import Terrain from "./Terrain";
 import { T } from "./texts";
@@ -167,10 +167,11 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
       if (!a) return [];
       const kind = a.picture ? pictures : papers;
       const at = kind.indexOf(a);
-      const chosen = () =>
-        makePicture(id, sha)
+      const use = (owner: string, done: string) => () =>
+        void makePicture(owner, sha)
           .then(loadPictures)
-          .then(() => say(T.files.isPicture(nameOf(a))));
+          .then(() => say(done))
+          .catch(fail);
       return [
         [
           ...(a.picture && !viewing ? [{ label: T.files.view, icon: <ZoomIn {...icon} />, run: () => setViewing(sha) }] : []),
@@ -188,7 +189,12 @@ export default function Attachments({ files, id, timeline, canon, editing, open,
                   if (editing && !viewing) focusWanted();
                 },
               },
-              ...(a.picture ? [{ label: T.files.asPicture, icon: <ImageUp {...icon} />, run: () => void chosen().catch(fail) }] : []),
+              ...(a.picture
+                ? [
+                    { label: T.files.asPicture, icon: <ImageUp {...icon} />, run: use(`entry:${id}`, T.files.isPicture(nameOf(a))) },
+                    { label: T.files.asBackground, icon: <Wallpaper {...icon} />, run: use(backgroundOf(`entry:${id}`), T.files.isBackground(nameOf(a))) },
+                  ]
+                : []),
               { label: T.files.earlier, keys: "Ctrl+←", icon: <MoveLeft {...icon} />, disabled: at === 0, run: () => move(a, -1) },
               { label: T.files.later, keys: "Ctrl+→", icon: <MoveRight {...icon} />, disabled: at === kind.length - 1, run: () => move(a, 1) },
             ]

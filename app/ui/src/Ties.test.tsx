@@ -187,7 +187,7 @@ test("an_entrys_menu_on_the_chart_lists_everything", async () => {
     "Make Aldric the centre", "Open Aldric", "Edit Aldric", "History of Aldric", "Add a relationship…", "Archive Aldric",
     "Show only ties of “Reign”", "Hide ties of “Reign”", "Edit the kind “Reign”",
     "Fit the whole chart", "Zoom in", "Zoom out", "Show as a list", "One step more", "One step less", "Hide ties that aren't settled", "Show archived entries",
-    "Back", "All commands", "Choose a picture…",
+    "Back", "All commands", "Choose a picture…", "Choose a background for this entry…",
   ]);
   await choose(/^Show only ties/);
   expect(asked().at(-1)!.query).toMatchObject({ kinds: ["reign"] });
@@ -466,7 +466,7 @@ const tabNamed = (name: string) => within(openPages()).getByRole("button", { nam
 test("the_charts_tab_closes_like_any_other_and_offers_what_its_entry_can_do", async () => {
   await openTies();
   fireEvent.contextMenu(tabNamed("Ties of The Crown"));
-  expect(items()).toEqual(["CloseCtrl+W", "Close others", "Close those to the right", "Close all", "Open The Crown", "Edit The Crown", "History of The Crown", "Add a relationship…", "Archive The Crown", "Choose a picture…"]);
+  expect(items()).toEqual(["CloseCtrl+W", "Close others", "Close those to the right", "Close all", "Open The Crown", "Edit The Crown", "History of The Crown", "Add a relationship…", "Archive The Crown", "Choose a picture…", "Choose a background for this entry…"]);
   await choose(/^History of/);
   expect(current()).toBe("The Crown");
   expect(screen.getByRole("dialog", { name: /History/ })).toBeTruthy();

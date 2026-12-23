@@ -25,9 +25,9 @@ const f = (key: string, extra: Partial<FieldDef> = {}): FieldDef => ({
 
 let info: TypeInfo;
 const types = [
-  { type_id: "living", key: "living", name: "Living being", count: 0 },
-  { type_id: "chars", key: "chars", name: "Characters", count: 2 },
-  { type_id: "factions", key: "factions", name: "Factions", count: 1 },
+  { type_id: "living", key: "living", name: "Living being", parent_type_id: null, count: 0 },
+  { type_id: "chars", key: "chars", name: "Characters", parent_type_id: null, count: 2 },
+  { type_id: "factions", key: "factions", name: "Factions", parent_type_id: null, count: 1 },
 ];
 beforeEach(() => {
   info = {

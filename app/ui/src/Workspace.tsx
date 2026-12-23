@@ -43,7 +43,7 @@ import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
 import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./EntryEditor";
-import { type MenuItem, PageMenu, type Target } from "./pictures";
+import { backgroundOf, type MenuItem, PageMenu, type Target, useFirst } from "./pictures";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
 import Tabs, { UnappliedDialog } from "./Tabs";
@@ -625,6 +625,23 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   }, [found]);
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
+  /** An entry's type and those above it, the nearest first. */
+  const typesAbove = (type?: string | null) => {
+    const found: Category[] = [];
+    for (let t = categories?.find((c) => c.type_id === type); t && !found.includes(t); t = categories?.find((c) => c.type_id === t!.parent_type_id)) found.push(t);
+    return found;
+  };
+  const isEntry = owner.startsWith("entry:");
+  // Whose picture the top of the page shows, the first that has one. An entry never shows its own picture there, nor its type's: only backgrounds.
+  const behind = [backgroundOf(owner), ...(isEntry ? typesAbove(entry?.type_id).map((t) => backgroundOf(TYPE + t.type_id)) : [owner])];
+  const top = {
+    owner: useFirst(behind) ?? behind[0],
+    seed: active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, ""),
+    zoom: active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250,
+  };
+  /** Until the entry and its types are here the last page's stays, or a map would flash up before the type's background. */
+  const shownTop = useRef(top);
+  if (!isEntry || entry === null || (entry?.id === active && categories)) shownTop.current = top;
   const [theme, toggleTheme] = useTheme();
   /** What is being left, from the first click until it is done or called off; a close of the window goes before one of the universe. */
   const goal = useRef<"universe" | "window" | null>(null);
@@ -888,7 +905,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     <div className={`workspace${paneled && showDetails && !narrow ? "" : " no-details"}${slim ? " slim" : ""}${drawer ? " drawer" : ""}`}>
       <button type="button" className="skip" onClick={toPage}>{T.workspace.skip}</button>
       <div ref={backdrop} className={`backdrop${ed.editing || isEditor(active) ? " low" : isTies(active) ? " whole" : ""}`}>
-        <Terrain header={!isTies(active)} owner={owner} seed={active === OVERVIEW ? universe.id : active.replace(/^(type|edit|kind|ties):/, "")} zoom={active === OVERVIEW ? 150 : active.includes(":") && !isTies(active) ? 170 : 250} />
+        <Terrain header={!isTies(active)} {...shownTop.current} />
       </div>
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
@@ -951,7 +968,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             {showDetails ? <PanelRightClose size={16} aria-hidden="true" /> : <PanelRightOpen size={16} aria-hidden="true" />}
           </button>
         )}
-        <PageMenu items={menu} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
+        <PageMenu items={menu} typesOf={(at) => (entry && at.owner === `entry:${entry.id}` ? typesAbove(entry.type_id) : [])} page={{ owner, bare: active.startsWith(KIND) || isTies(active), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
         <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={() => leave("universe")}>
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>
