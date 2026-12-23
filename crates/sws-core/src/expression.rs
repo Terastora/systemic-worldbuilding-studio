@@ -22,6 +22,9 @@ use ts_rs::TS;
 use crate::EnumOption;
 use crate::types::{whole_years, year_of, year_start};
 
+mod say;
+pub use say::Phrase;
+
 const CHARACTERS: usize = 500;
 const BRACKETS: usize = 16;
 const DEPTH: usize = 32;

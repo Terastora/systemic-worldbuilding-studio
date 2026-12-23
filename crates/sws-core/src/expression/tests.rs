@@ -175,6 +175,92 @@ fn table(rows: &[(&str, &str)]) {
 }
 
 #[test]
+fn in_plain_words() {
+    let rows = [
+        (
+            "years(entry._from, entry._to)",
+            "Whole years from *From* to *To*.",
+        ),
+        (
+            "days(entry.reign.from, entry._to)",
+            "Days from the start of *Reign* to *To*.",
+        ),
+        (
+            "years(entry._from, inYear(1100))",
+            "Whole years from *From* to year 1100.",
+        ),
+        ("year(entry._from)", "The year of *From*."),
+        ("entry.sons * 2", "*Sons* times 2."),
+        (
+            "(entry.sons + 1.5) * -entry.sons",
+            "(*Sons* plus 1.5) times minus *Sons*.",
+        ),
+        ("entry.sons - (1 - 2)", "*Sons* minus (1 minus 2)."),
+        ("entry.house.words", "The *Words* of *House*."),
+        (
+            "entry.house.founded.from",
+            "The start of the *Founded* of *House*.",
+        ),
+        (
+            "has(entry.epithet) ? entry._name + ' ' + entry.epithet : entry._name",
+            "If *Epithet* is filled in, then *Name*, a space and *Epithet*; otherwise *Name*.",
+        ),
+        (
+            "entry._name + ', ' + (entry.alive ? 'x' : '')",
+            "*Name*, “, ” and (if *Alive* is yes, then “x”; otherwise nothing).",
+        ),
+        (
+            "entry.sex == 'f' && !(entry.sons < 16 || entry.alive) ? 'a' : 'b'",
+            "If *Sex* is Female and it isn't true that (*Sons* is less than 16 or *Alive* is yes), then “a”; otherwise “b”.",
+        ),
+        (
+            "!has(entry.rank) || 'king' != entry.rank",
+            "Whether *Rank* isn't filled in or King is not *Rank*.",
+        ),
+        (
+            "(entry.sons > 1 || entry.alive) && !entry.alive",
+            "Whether (*Sons* is more than 1 or *Alive* is yes) and *Alive* is no.",
+        ),
+        (
+            "entry._from <= entry._to",
+            "Whether *From* is not after *To*.",
+        ),
+        ("entry.alive", "*Alive*."),
+        (
+            "entry.alive ? true : false",
+            "If *Alive* is yes, then yes; otherwise no.",
+        ),
+        ("count(entry.fiefs)", "The number of *Fiefs*."),
+        (
+            "count(entry.fiefs.filter(x, x.taxed && x.income >= 10))",
+            "The number of *Fiefs* where *Taxed* is yes and *Income* is at least 10.",
+        ),
+        (
+            "sum(entry.fiefs.filter(x, has(x.income)).map(x, x.income))",
+            "The sum of *Income* of all *Fiefs* where *Income* is filled in.",
+        ),
+        (
+            "entry.fiefs.exists(x, x._name == 'Vail')",
+            "Whether for at least one of *Fiefs*, *Name* is “Vail”.",
+        ),
+        (
+            "entry.fiefs.all(x, !x.taxed)",
+            "Whether for all *Fiefs*, *Taxed* is no.",
+        ),
+        ("entry['in'] / 2", "*Inches* divided by 2."),
+    ];
+    for (source, expected) in rows {
+        let read = Expression::check(source, &person());
+        let read = read.unwrap_or_else(|m| panic!("{source}: {m:?}"));
+        let words = read.in_words().into_iter().map(|p| match p.name {
+            true => format!("*{}*", p.text),
+            false => p.text,
+        });
+        assert_eq!(words.collect::<String>(), expected, "{source}");
+    }
+}
+
+#[test]
 fn results() {
     table(&[
         // Numbers are all decimal.
