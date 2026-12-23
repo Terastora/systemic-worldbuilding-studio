@@ -74,6 +74,13 @@ test("the_list_narrows_by_words_and_enter_runs_the_chosen_command", async () => 
   vi.useRealTimers();
 });
 
+test("a_new_command_leaves_the_author_their_keys", () => {
+  localStorage.setItem("sws.shortcuts", '{"theme":"Ctrl+Shift+L"}');
+  render(<ShortcutsDialog onClose={onClose} />);
+  const all = screen.getAllByRole("button").map((b) => b.textContent);
+  expect(all.filter((keys) => keys === "Ctrl+Shift+L")).toHaveLength(1);
+});
+
 test("a_shortcut_is_changed_by_pressing_the_new_keys", () => {
   render(<ShortcutsDialog onClose={onClose} />);
   const button = (label: string) => screen.getByRole("button", { name: new RegExp(`^${label}:`) });

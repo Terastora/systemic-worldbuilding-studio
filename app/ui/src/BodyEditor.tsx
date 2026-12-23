@@ -6,7 +6,7 @@ import { type EditorState as DocState, TextSelection, type Transaction } from "@
 import { selectedRect } from "@tiptap/pm/tables";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { Bold, ExternalLink, Heading2, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
+import { Bold, ExternalLink, Heading2, Heading3, Italic, Link2, Link2Off, List, Plus, Quote, Table, Trash2 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { findEntries, type LinkTarget } from "./api";
 import { converter, entityHref, entityId, escapeLabel, extensions, type Loaded } from "./markdown";
@@ -26,7 +26,7 @@ type Props = {
   onBlur: () => void;
   onOpen: (e: { id: string; name: string }) => void;
   /** Tells the author that what is on screen can't be saved. */
-  onProblem: (message: string) => void;
+  onProblem: (message: string | null) => void;
 };
 type Rect = { left: number; top: number; bottom: number };
 
@@ -146,8 +146,11 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       try {
         text = md.save(editor.state.doc, l.from, l.originals as never);
       } catch {
+        unwritten.current = true;
         return onProblem(T.body.cannotWrite);
       }
+      if (unwritten.current) onProblem(null);
+      unwritten.current = false;
       if (text !== l.text) {
         l.text = text;
         onChange(text);
@@ -163,6 +166,8 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       onBlur();
     },
   });
+  /** Its last change is only on the screen. */
+  const unwritten = useRef(false);
   const md = useMemo(() => converter(editor.schema), [editor]);
 
   useLayoutEffect(() => {
@@ -330,7 +335,8 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
     selector: ({ editor: e }) => ({
       bold: e.isActive("bold"),
       italic: e.isActive("italic"),
-      heading: e.isActive("heading"),
+      heading: e.isActive("heading") && !e.isActive("heading", { level: 3 }),
+      subheading: e.isActive("heading", { level: 3 }),
       list: e.isActive("bulletList"),
       quote: e.isActive("blockquote"),
       table: e.isActive("table"),
@@ -356,6 +362,7 @@ function Tools({ editor, onLink }: { editor: Editor; onLink: () => void }) {
       {tool(T.body.bold, T.body.boldHow, on.bold, Bold, () => run().toggleBold().run())}
       {tool(T.body.italic, T.body.italicHow, on.italic, Italic, () => run().toggleItalic().run())}
       {tool(T.body.heading, T.body.headingHow, on.heading, Heading2, () => run().toggleHeading({ level: 2 }).run())}
+      {tool(T.body.subheading, T.body.subheadingHow, on.subheading, Heading3, () => run().toggleHeading({ level: 3 }).run())}
       {tool(T.body.list, T.body.listHow, on.list, List, () => run().toggleBulletList().run())}
       {tool(T.body.quote, T.body.quoteHow, on.quote, Quote, () => run().toggleBlockquote().run())}
       {tool(T.body.table, T.body.table, on.table, Table, () => !on.table && setSizing((s) => (s ? null : row.current!.querySelector("[data-table]")!.getBoundingClientRect())))}

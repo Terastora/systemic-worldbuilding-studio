@@ -14,6 +14,8 @@ export const COMMANDS = {
   overview: "Alt+Home",
   closePage: "Ctrl+W",
   details: "Ctrl+Shift+D",
+  view: "Ctrl+Shift+L",
+  contents: "Ctrl+Shift+O",
   newEntry: "Ctrl+Shift+N",
   theme: "",
 } as const;
@@ -63,7 +65,10 @@ function current(): Shortcuts {
   } catch {
     // A damaged choice counts as none.
   }
-  const value = Object.fromEntries(IDS.map((id) => [id, own[id] === "" || (typeof own[id] === "string" && SAFE.test(own[id])) ? own[id] : COMMANDS[id]])) as Shortcuts;
+  const kept = (id: CommandId) => own[id] === "" || (typeof own[id] === "string" && SAFE.test(own[id]));
+  // A later version's new command doesn't take keys the author has given to another.
+  const theirs = new Set(IDS.filter(kept).map((id) => own[id]));
+  const value = Object.fromEntries(IDS.map((id) => [id, kept(id) ? own[id] : theirs.has(COMMANDS[id]) ? "" : COMMANDS[id]])) as Shortcuts;
   cached = { text, value };
   return value;
 }
