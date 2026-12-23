@@ -14,15 +14,15 @@ const show = (next: Record<string, string>) => {
 };
 export const loadPictures = () => listPictures().then((all) => show(all ?? {}));
 
+const subscribe = (changed: () => void) => {
+  listeners.add(changed);
+  return () => void listeners.delete(changed);
+};
+/** All of them, by owner. */
+export const usePictures = () => useSyncExternalStore(subscribe, () => chosen);
+
 /** The picture's fingerprint, or undefined while the owner shows its drawn map. */
-export const usePicture = (owner: string): string | undefined =>
-  useSyncExternalStore(
-    (changed) => {
-      listeners.add(changed);
-      return () => void listeners.delete(changed);
-    },
-    () => chosen[owner],
-  );
+export const usePicture = (owner: string): string | undefined => useSyncExternalStore(subscribe, () => chosen[owner]);
 
 export type Target = {
   owner: string;
@@ -141,7 +141,7 @@ export function PageMenu({
             },
           },
           ...(set
-            ? [{ label: T.pictures.drawnMap, icon: <MapIcon size={15} aria-hidden="true" />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }]
+            ? [{ label: menu.ties ? T.ties.markAgain : T.pictures.drawnMap, icon: <MapIcon size={15} aria-hidden="true" />, disabled: busy, run: () => run(() => clearPicture(menu.owner)) }]
             : []),
         ],
       ].filter((group) => group.length > 0)

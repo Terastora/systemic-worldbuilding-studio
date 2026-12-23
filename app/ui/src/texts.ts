@@ -603,6 +603,7 @@ export const T = {
     drawn: (n: number) => `${count(n, "tie", "ties")} drawn`,
     more: (n: number) => `, ${n.toLocaleString("en")} more`,
     makeCentre: "Make centre",
+    markAgain: "Go back to the mark",
     actions: "All actions",
     makeCentreNamed: (entry: string) => `Make ${entry} the centre`,
     unchoose: "Close",

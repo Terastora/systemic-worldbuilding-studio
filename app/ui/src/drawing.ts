@@ -1,4 +1,5 @@
 // Every picture and drawn map on the screen is drawn here, in the screen's own pixels: anything else is blurred.
+import { assetData } from "./api";
 import { drawTerrain, PALETTES } from "./drawTerrain";
 
 /** `header`: the top of a page. `card`: cards and rounds. `tile`: the gallery. `whole`: the large view. */
@@ -169,6 +170,9 @@ async function layer({ sha, read }: Picture, how: How, w: number, h: number, wan
   if (made !== undefined) keep(key, made);
   return made;
 }
+
+/** A picture filling `side` × `side` pixels, for a drawing of its own. Undefined: not wanted any more. */
+export const square = async (sha: string, side: number, wanted: () => boolean) => (await layer({ sha, read: () => assetData(sha) }, "card", side, side, wanted))?.canvas;
 
 type Drawn = { seed: string; zoom: number; theme: "dark" | "light"; how: How; picture?: Picture; list?: boolean; told?: (shows: "picture" | "map" | "bad") => void };
 

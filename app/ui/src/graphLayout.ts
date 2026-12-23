@@ -7,7 +7,14 @@ export type Box = Point & { w: number; h: number };
 /** A line from `a` to `b`, bent towards `q`. */
 export type Route = { a: Point; q: Point; b: Point };
 /** `rings`: the radius of each step's ring, from the first. They are `stretch` times as wide as high. */
-export type Layout = { places: Map<string, Point>; rings: number[]; outer: number; stretch: number };
+export type Layout = {
+  places: Map<string, Point>;
+  rings: number[];
+  outer: number;
+  stretch: number;
+  /** How many times as large as a mark an entry's picture can be without touching its neighbours. */
+  grow: number;
+};
 /** The centre's place on the screen, and how many pixels a unit is. */
 export type View = Point & { k: number };
 export type Size = { w: number; h: number };
@@ -17,6 +24,9 @@ export type Inset = { left: number; right: number; top: number; bottom: number }
 const GAP = 115;
 /** The least from one entry's middle to another's. */
 const APART = 30;
+/** An entry's mark at a scale of 1, from its middle; the centre's is half as large again. */
+const MARK = 12;
+const MOST_GROWN = 1.75;
 
 /** How far out entries at these angles must be to stay `APART`. */
 function room(angles: number[]) {
@@ -70,7 +80,10 @@ export function layout(graph: Graph, stretch: number): Layout {
     radii.push(radius + ((bands - 1) * APART) / 2);
     outer = radius + (bands - 1) * APART;
   }
-  return { places, rings: radii, outer, stretch };
+  const all = [...places.values()];
+  let least = Infinity;
+  for (let i = 0; i < all.length; i++) for (let j = 0; j < i; j++) least = Math.min(least, Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y));
+  return { places, rings: radii, outer, stretch, grow: Math.max(1, Math.min(MOST_GROWN, (0.45 * least) / MARK)) };
 }
 
 /** For each entry but the centre: the tie that found it, and from whom. */
@@ -122,7 +135,10 @@ export const along = ({ a, q, b }: Route, t: number): Point => ({
 
 export const toScreen = (view: View, p: Point): Point => ({ x: view.x + p.x * view.k, y: view.y + p.y * view.k });
 /** An entry's mark on the screen, half its width. */
-export const markSize = (view: View, step: number) => Math.max(3.5, (step === 0 ? 18 : 12) * Math.min(view.k, 1.25));
+export const markSize = (view: View, step: number) => Math.max(3.5, (step === 0 ? 1.5 : 1) * MARK * Math.min(view.k, 1.25));
+
+/** An entry's mark, or its picture, which is as much larger as its neighbours leave room for. */
+export const sizeOf = (l: Layout, view: View, step: number, pictured: boolean) => markSize(view, step) * (!pictured ? 1 : step ? l.grow : MOST_GROWN);
 
 /** The whole chart, as large as the free part of the window allows. */
 export function fit(l: Layout, size: Size, inset: Inset): View {
@@ -132,14 +148,14 @@ export function fit(l: Layout, size: Size, inset: Inset): View {
 }
 
 /** What is at a point of the screen: an entry, else a line. */
-export function hit(l: Layout, lines: Map<string, Route>, view: View, x: number, y: number): { node: string } | { edge: string } | null {
+export function hit(l: Layout, lines: Map<string, Route>, view: View, x: number, y: number, pictured: (id: string) => boolean = () => false): { node: string } | { edge: string } | null {
   let best: { node: string } | { edge: string } | null = null;
   let least = Infinity;
   let first = true;
   for (const [id, p] of l.places) {
     const s = toScreen(view, p);
     const d = Math.hypot(s.x - x, s.y - y);
-    if (d < least && d <= Math.max(10, markSize(view, first ? 0 : 1) + 4)) [best, least] = [{ node: id }, d];
+    if (d < least && d <= Math.max(10, sizeOf(l, view, first ? 0 : 1, pictured(id)) + 4)) [best, least] = [{ node: id }, d];
     first = false;
   }
   if (best) return best;

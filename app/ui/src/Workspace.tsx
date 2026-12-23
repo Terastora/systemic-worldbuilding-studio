@@ -1221,6 +1221,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               onRestore={() => restoreEntry(entry.id).then(reloadEntry).catch(fail)}
               onDelete={() => setDeleting(true)}
               onHistory={openHistory}
+              onTies={() => openTies(entry)}
             >
               {ed.draft && (
                 <Attachments

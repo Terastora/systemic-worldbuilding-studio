@@ -1,6 +1,6 @@
 // Draws a chart of ties (#22) on a canvas, in the look of the app's maps: rings of dots, bent routes, names with an edge.
 import type { Graph } from "./api";
-import { along, type Box, type Layout, markSize, meet, place, type Point, type Route, type Size, toScreen, type View, type Wanted } from "./graphLayout";
+import { along, type Box, type Layout, markSize, meet, place, type Point, type Route, type Size, sizeOf, toScreen, type View, type Wanted } from "./graphLayout";
 import { named, when } from "./shown";
 import { T } from "./texts";
 
@@ -58,7 +58,11 @@ export type Drawing = {
   hover: string | null;
   /** The panels lying on the chart: no name goes under them. */
   covered: Box[];
+  /** Of the entries that have one, once it is read. */
+  pictures: Map<string, CanvasImageSource>;
 };
+/** Smaller than this, a picture can't be made out, so its entry has the mark. */
+const LEAST_PICTURE = 10;
 
 const MANY = 200;
 const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd()}…` : name);
@@ -66,6 +70,8 @@ const short = (name: string) => (name.length > 28 ? `${name.slice(0, 27).trimEnd
 export function drawGraph(pen: CanvasRenderingContext2D, d: Drawing, ink: Ink) {
   const { graph, layout, routes, view, size } = d;
   const centre = graph.nodes[0].id;
+  const pictured = (id: string) => (markSize(view, 1) * layout.grow >= LEAST_PICTURE ? d.pictures.get(id) : undefined);
+  const radius = (n: Graph["nodes"][number]) => sizeOf(layout, view, n.step, !!pictured(n.id));
   const at = new Map(graph.nodes.map((n) => [n.id, toScreen(view, layout.places.get(n.id)!)]));
   const font = (px: number, weight = 400) => (pen.font = `${weight} ${px}px ${ink.font}`);
   pen.clearRect(0, 0, size.w, size.h);
@@ -173,7 +179,7 @@ export function drawGraph(pen: CanvasRenderingContext2D, d: Drawing, ink: Ink) {
 
   for (const n of graph.nodes) {
     const p = at.get(n.id)!;
-    const r = markSize(view, n.step);
+    const r = radius(n);
     if (p.x < -40 || p.y < -40 || p.x > size.w + 40 || p.y > size.h + 40) continue;
     pen.save();
     pen.translate(p.x, p.y);
@@ -198,11 +204,32 @@ export function drawGraph(pen: CanvasRenderingContext2D, d: Drawing, ink: Ink) {
       pen.lineWidth = n.id === d.chosen ? 2.5 : 1.5;
       pen.stroke();
     }
-    const shape = SHAPES[d.shapeOf(n.type_id)];
-    pen.beginPath();
-    if (shape.length) for (const c of shape) pen.lineTo(c.x * r, c.y * r);
-    else pen.arc(0, 0, r, 0, 2 * Math.PI);
-    pen.closePath();
+    const mark = (r: number) => {
+      const shape = SHAPES[d.shapeOf(n.type_id)];
+      pen.beginPath();
+      if (shape.length) for (const c of shape) pen.lineTo(c.x * r, c.y * r);
+      else pen.arc(0, 0, r, 0, 2 * Math.PI);
+      pen.closePath();
+    };
+    const picture = pictured(n.id);
+    if (picture) {
+      pen.beginPath();
+      pen.arc(0, 0, r, 0, 2 * Math.PI);
+      pen.fillStyle = ink.panel;
+      pen.fill();
+      pen.save();
+      pen.clip();
+      pen.imageSmoothingQuality = "high";
+      if (n.archived) pen.globalAlpha = 0.45;
+      pen.drawImage(picture, -r, -r, 2 * r, 2 * r);
+      pen.restore();
+      pen.strokeStyle = n.archived ? ink.muted : n.id === centre ? ink.accent : ink.mark;
+      pen.lineWidth = 2;
+      pen.stroke();
+      // The type's mark stays, at the lower right edge.
+      pen.translate(r * 0.72, r * 0.72);
+      mark(Math.max(5, r * 0.28));
+    } else mark(r);
     // An archived entry is hollow.
     pen.fillStyle = n.archived ? ink.panel : n.id === centre ? ink.accent : ink.mark;
     pen.fill();
@@ -226,10 +253,10 @@ export function drawGraph(pen: CanvasRenderingContext2D, d: Drawing, ink: Ink) {
       font(16, 600);
       const wide = pen.measureText(text).width;
       font(12.5);
-      return [{ id: n.id, at: p, r: markSize(view, n.step) + (n.id === centre ? 24 : looked(n.id) ? 12 : 0), w: Math.max(wide, sub ? pen.measureText(sub).width : 0) + 8, h: sub ? 38 : 21, must, text, sub, archived: n.archived }];
+      return [{ id: n.id, at: p, r: radius(n) + (n.id === centre ? 24 : looked(n.id) ? 12 : 0), w: Math.max(wide, sub ? pen.measureText(sub).width : 0) + 8, h: sub ? 38 : 21, must, text, sub, archived: n.archived }];
     });
   const marks: Box[] = graph.nodes.map((n) => {
-    const [p, r] = [at.get(n.id)!, markSize(view, n.step)];
+    const [p, r] = [at.get(n.id)!, radius(n)];
     return { x: p.x - r, y: p.y - r, w: 2 * r, h: 2 * r };
   });
   marks.push(...d.covered);

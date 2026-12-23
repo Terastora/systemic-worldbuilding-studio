@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Entry } from "./bindings/Entry";
 import type { FieldDef } from "./bindings/FieldDef";
@@ -343,7 +343,7 @@ test("undo_while_editing_puts_the_date_box_back_too", async () => {
   expect(from.value).toBe("year 500 ");
   fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
   await screen.findByText("Undone: Dates");
-  expect(from.value).toBe("year 389");
+  await waitFor(() => expect(from.value).toBe("year 389"));
 });
 
 test.each(["Db", "Validation"])("undo_keeps_away_from_text_a_failed_save_left_on_the_page_%s", async (kind) => {
@@ -431,7 +431,7 @@ test("undo_while_editing_puts_a_date_fields_box_back_too", async () => {
   expect(from.value).toBe("year 500 ");
   fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
   await screen.findByText("Undone: Born");
-  expect(from.value).toBe("year 389");
+  await waitFor(() => expect(from.value).toBe("year 389"));
 });
 
 test.each([
