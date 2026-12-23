@@ -4,6 +4,7 @@ mod archive;
 mod attachments;
 mod browse;
 mod calculated;
+mod calendar;
 mod copier;
 mod copies;
 mod entries;
@@ -33,6 +34,10 @@ pub use attachments::{
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
 pub use calculated::{Calculated, Calculation, Checked, Chosen, Example, Explained, Input, Offer};
+pub use calendar::{
+    Calendar, Counted, Date, Day, DayOf, Definition, Era, Leap, Month, Named, NamedEnd, Naming,
+    Order, Place, Reading, Refusal, Rules, Unit, Writing,
+};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
 pub use copies::{CopyReport, SkippedFile, copy_entries};
 /// For tests/copies.rs, which stops a run at every step.
