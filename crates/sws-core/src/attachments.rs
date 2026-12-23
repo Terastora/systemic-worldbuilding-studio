@@ -298,7 +298,7 @@ pub(crate) const LIST_SQL: &str = "
     FROM attachment t JOIN asset a ON a.sha256 = t.sha256
     WHERE t.entity_id = :id ORDER BY t.position, t.sha256";
 
-/// Files mentioned in articles, `![caption](swu://asset/<sha256> "right 40%")`: `$from` gives the texts as
+/// Files mentioned in texts, `![caption](swu://asset/<sha256> "right 40%")`: `$from` gives the texts as
 /// `body`. Each is split at the address, and the checksum starts every part but the first.
 macro_rules! mentioned {
     ($from:literal) => {
@@ -314,16 +314,20 @@ macro_rules! mentioned {
 /// Every file something shows now, in any timeline.
 pub(crate) const SHOWN: &str = concat!(
     "SELECT sha256 FROM picture WHERE sha256 IS NOT NULL UNION SELECT sha256 FROM attachment UNION ",
-    mentioned!("SELECT body_md AS body FROM entity_version")
+    mentioned!(
+        "SELECT body_md || ' ' || box_caption || ' ' || attributes AS body FROM entity_version"
+    )
 );
 
 /// Every file that isn't unused: also what a text had that History can bring back.
 const USED: &str = concat!(
     "SELECT sha256 FROM picture WHERE sha256 IS NOT NULL UNION SELECT sha256 FROM attachment UNION ",
-    mentioned!("SELECT body_md AS body FROM entity_version"),
+    mentioned!(
+        "SELECT body_md || ' ' || box_caption || ' ' || attributes AS body FROM entity_version"
+    ),
     " UNION ",
     mentioned!(
-        "SELECT state ->> 'body_md' AS body FROM revision
+        "SELECT state AS body FROM revision
          WHERE record_kind = 'entity_version' AND instr(state, 'swu://asset/')
            AND state ->> 'entity_id' IN (SELECT id FROM entity)"
     )
@@ -421,12 +425,16 @@ impl Universe {
         known: &[String],
         list: &[AttachmentEdit],
     ) -> Result<Vec<Attachment>, CoreError> {
-        if list.iter().filter(|e| e.in_box).count() > IN_BOX {
-            return Err(refused("At most six pictures fit in the fact box"));
-        }
         let tx = self.writing()?;
         self.require_entity(id)?;
         let now = self.attachments(id)?;
+        let (marked, before) = (
+            list.iter().filter(|e| e.in_box).count(),
+            now.iter().filter(|a| a.in_box).count(),
+        );
+        if marked > IN_BOX.max(before) {
+            return Err(refused("At most six pictures fit in the fact box"));
+        }
         let names: HashMap<&str, &str> = now.iter().map(|a| (&*a.sha256, &*a.name)).collect();
         let (mut seen, mut wanted) = (HashSet::new(), vec![]);
         for edit in list.iter().filter(|e| seen.insert(&e.sha256)) {

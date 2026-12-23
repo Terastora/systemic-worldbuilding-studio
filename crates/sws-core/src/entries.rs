@@ -181,6 +181,41 @@ pub(crate) fn linking_texts_sql() -> String {
         .into()
 }
 
+/// Puts the links in fields of several lines into the index: until schema 12 and export format 8 only those in
+/// articles were there.
+pub(crate) fn index_text_fields(conn: &Connection) -> Result<(), CoreError> {
+    let mut texts = conn.prepare(
+        "WITH RECURSIVE above(type_id, id) AS (
+           SELECT id, id FROM entity_type
+           UNION SELECT a.type_id, t.parent_type_id FROM above a JOIN entity_type t ON t.id = a.id
+             WHERE t.parent_type_id IS NOT NULL)
+         SELECT v.vid, a.key, a.value
+         FROM entity_version v JOIN entity e ON e.id = v.entity_id JOIN above u ON u.type_id = e.type_id
+           JOIN entity_type t ON t.id = u.id, json_each(t.schema_json, '$.fields') f, json_each(v.attributes) a
+         WHERE instr(v.attributes, 'swu://entity/') AND f.value ->> 'kind' = 'rich_text'
+           AND a.key = f.value ->> 'key' AND a.type = 'text'",
+    )?;
+    let texts: Vec<(i64, String, String)> = texts
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (vid, key, text) in texts {
+        for target in links::targets(&text) {
+            add_field_link(conn, vid, &target, &key)?;
+        }
+    }
+    Ok(())
+}
+
+/// Nothing if there is no such entry.
+fn add_field_link(conn: &Connection, vid: i64, target: &str, key: &str) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO reference(source_kind, source_id, target_id, kind, field_key)
+         SELECT 'entity_version', ?1, id, 'field', ?3 FROM entity WHERE id = ?2",
+        params![vid.to_string(), target, key],
+    )?;
+    Ok(())
+}
+
 /// After version `vid` of entity `id` took a new name: link text that was the old name follows it, in every
 /// timeline that shows this version. Text the author worded differently stays.
 fn rename_links(
@@ -451,11 +486,7 @@ impl Universe {
         }
         for (key, targets) in found {
             for t in targets {
-                tx.execute(
-                    "INSERT OR IGNORE INTO reference(source_kind, source_id, target_id, kind, field_key)
-                     SELECT 'entity_version', ?1, id, 'field', ?3 FROM entity WHERE id = ?2",
-                    params![vid.to_string(), t, key],
-                )?;
+                add_field_link(tx, vid, &t, key)?;
             }
         }
 

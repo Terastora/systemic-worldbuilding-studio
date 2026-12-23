@@ -35,6 +35,9 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
     for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > from) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
+        if *version == 12 {
+            crate::entries::index_text_fields(&tx)?;
+        }
         tx.execute(
             "UPDATE universe_meta SET value = ?1 WHERE key = 'schema_version'",
             [version.to_string()],

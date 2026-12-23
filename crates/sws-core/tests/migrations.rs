@@ -922,8 +922,16 @@ fn a_v11_universe_keeps_every_row_and_has_no_captions() {
     let conn = db(tmp.path());
     conn.execute_batch(include_str!("../migrations/0011_backgrounds.sql"))
         .unwrap();
-    conn.execute_batch("UPDATE universe_meta SET value = '11' WHERE key = 'schema_version'")
-        .unwrap();
+    conn.execute_batch(
+        r#"UPDATE universe_meta SET value = '11' WHERE key = 'schema_version';
+           INSERT INTO entity_type(id, key, name, parent_type_id, schema_json) VALUES
+             ('up', 'up', 'Up', NULL, '{"fields": [{"key": "deeds", "kind": "rich_text"}, {"key": "note", "kind": "text"}]}'),
+             ('down', 'down', 'Down', 'up', '{}');
+           INSERT INTO entity(id, type_id) VALUES ('z', 'down');
+           INSERT INTO entity_version(vid, entity_id, timeline_id, name, attributes) VALUES (900, 'z', 'canon', 'Z',
+             '{"deeds": "took [B](swu://entity/b), not `[A](swu://entity/a)` nor [C](swu://entity/gone)", "note": "[A](swu://entity/a)"}');"#,
+    )
+    .unwrap();
     let before = everything(tmp.path());
     // The migration's last step fails: nothing changes, and it can be tried again.
     let named = "SELECT sql FROM sqlite_schema WHERE name = 'entity_version_rev_del'";
@@ -939,6 +947,10 @@ fn a_v11_universe_keeps_every_row_and_has_no_captions() {
     drop(Universe::open(tmp.path()).unwrap());
     let empty = "SELECT count(*) FROM entity_version WHERE box_caption = '' AND author_notes = ''";
     assert_eq!(count(&conn, empty), versions);
+    // Links in fields of several lines weren't in the index before.
+    let found = "SELECT group_concat(target_id || ' ' || kind || ' ' || field_key) FROM reference WHERE source_id = '900'";
+    let found: String = conn.query_row(found, [], |r| r.get(0)).unwrap();
+    assert_eq!(found, "b field deeds");
 
     // The log knows the new columns, and an update that changes nothing isn't in it.
     conn.execute_batch(

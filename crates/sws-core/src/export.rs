@@ -252,6 +252,9 @@ pub fn import(folder: &Path, parent: &Path) -> Result<UniverseInfo, CoreError> {
             }
             insert(&tx, table, rows.get(), version)?;
         }
+        if version < 8 {
+            crate::entries::index_text_fields(&tx)?;
+        }
         if lists.iter().all(|(table, _)| *table != "revision") {
             // One moment, however long it took: otherwise a page's history could start with several saves, and
             // undo would take away what came with the import.

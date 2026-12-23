@@ -125,6 +125,58 @@ fn links_in_the_caption_and_in_several_lines_are_links() {
 }
 
 #[test]
+fn links_in_fields_of_an_older_export_are_links() {
+    let w = world();
+    let (ilse, salt) = (w.add("Ilse"), w.add("Saltmarch"));
+    w.save("canon", &ilse, deeds(&link("Saltmarch", &salt)));
+    let made = sws_core::export(w.dir.path(), None, false).unwrap();
+    let file = std::path::Path::new(&made.path).join("universe.json");
+    let mut old: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    old["format_version"] = 7.into();
+    old["references"] = json!([]);
+    for row in old["entity_versions"].as_array_mut().unwrap() {
+        let row = row.as_object_mut().unwrap();
+        row.remove("box_caption");
+        row.remove("author_notes");
+    }
+    std::fs::write(&file, old.to_string()).unwrap();
+    let to = tempfile::tempdir().unwrap();
+    let info = sws_core::import(std::path::Path::new(&made.path), to.path()).unwrap();
+    let u = Universe::open(std::path::Path::new(&info.path)).unwrap();
+    let links = u.entry("canon", &ilse).unwrap().unwrap().links;
+    assert_eq!(names(links.iter().map(|l| &l.name)), ["Saltmarch"]);
+}
+
+#[test]
+fn a_picture_in_the_caption_or_a_field_is_in_use_now_and_in_the_history() {
+    let w = world();
+    let ilse = w.add("Ilse");
+    let mut files = vec![];
+    for n in 0..2u8 {
+        let bytes = [b"%PDF-1.7".as_slice(), &[n]].concat();
+        let list =
+            w.u.attach(&ilse, &Upload::read(&format!("{n}.pdf"), &bytes).unwrap())
+                .unwrap();
+        files.push(list.last().unwrap().sha256.clone());
+    }
+    w.u.set_attachments(&ilse, &files, &[]).unwrap();
+    assert_eq!(w.u.unused_files().unwrap().count, 2);
+    let shown = |sha: &str| format!("![\"x\"](swu://asset/{sha})");
+    let mut patch = deeds(&shown(&files[0]));
+    patch["box_caption"] = shown(&files[1]).into();
+    w.save("canon", &ilse, patch);
+    assert_eq!(w.u.unused_files().unwrap().count, 0);
+    let made = sws_core::export(w.dir.path(), None, false).unwrap();
+    assert_eq!(made.pictures, 2);
+    w.save(
+        "canon",
+        &ilse,
+        json!({"box_caption": "", "attributes": "{}"}),
+    );
+    assert_eq!(w.u.unused_files().unwrap().count, 0);
+}
+
+#[test]
 fn an_archived_link_has_its_name_and_a_missing_one_none() {
     let w = world();
     let (ilse, salt) = (w.add("Ilse"), w.add("Saltmarch"));
@@ -248,6 +300,14 @@ fn six_pictures_at_most_are_in_the_box_and_their_places_come_back() {
         refused.to_string(),
         "At most six pictures fit in the fact box"
     );
+    // More than that in the stored data keeps nobody from other changes, also from taking one out.
+    w.db()
+        .execute("UPDATE attachment SET in_box = 1", [])
+        .unwrap();
+    let mut others = marked(7, none.clone());
+    others[0].caption = "First".into();
+    let set = w.u.set_attachments(&ilse, &known, &others).unwrap();
+    assert_eq!(set.iter().filter(|a| a.in_box).count(), 7);
     let far = Framing {
         all: Some([9.0, 0.0, 1.0]),
         ..Default::default()
