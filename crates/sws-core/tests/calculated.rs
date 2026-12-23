@@ -696,6 +696,25 @@ fn an_edited_calculation_is_taken_with_the_new_keys() {
 }
 
 #[test]
+fn a_new_key_does_not_hide_what_else_changed() {
+    let w = world();
+    let info = w.u.type_info(&w.person).unwrap();
+    let ops = |fields: &[FieldDef]| -> Vec<String> {
+        let ops =
+            w.u.preview_type_change(&w.person, fields, info.schema_version);
+        ops.unwrap().into_iter().map(|o| o.description).collect()
+    };
+    let mut fields = info.fields.clone();
+    let at = fields.iter().position(|f| f.key == "share").unwrap();
+    fields[at].key = "part".into();
+    let renamed = "Rename key 'share' to 'part'";
+    assert_eq!(ops(&fields), [renamed]);
+    let more = format!("Change settings of '{}'", fields[at].label);
+    expression(&mut fields, "part", "1.0");
+    assert_eq!(ops(&fields), [renamed.to_string(), more]);
+}
+
+#[test]
 fn a_field_keeps_only_what_its_kind_has() {
     let mut w = world();
     let person = w.person.clone();

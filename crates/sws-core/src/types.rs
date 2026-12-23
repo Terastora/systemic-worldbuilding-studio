@@ -466,10 +466,22 @@ impl Universe {
                     description: format!("Add field '{}' ({})", f.label, f.key),
                     entries_affected: 0,
                 }),
-                Some(o) if o.key != f.key => ops.push(ChangeOp {
-                    description: format!("Rename key '{}' to '{}'", o.key, f.key),
-                    entries_affected: self.holding(id, &o.key)?,
-                }),
+                Some(o) if o.key != f.key => {
+                    ops.push(ChangeOp {
+                        description: format!("Rename key '{}' to '{}'", o.key, f.key),
+                        entries_affected: self.holding(id, &o.key)?,
+                    });
+                    let only_the_key = FieldDef {
+                        key: o.key.clone(),
+                        ..f.clone()
+                    };
+                    if **o != only_the_key {
+                        ops.push(ChangeOp {
+                            description: format!("Change settings of '{}'", f.label),
+                            entries_affected: 0,
+                        });
+                    }
+                }
                 // One that only got a new key has its own line.
                 Some(o)
                     if told.contains(&crate::calculated::updated(&format!("'{}'", f.label)))
