@@ -3,14 +3,13 @@
 mod archive;
 mod attachments;
 mod browse;
+mod calculated;
 mod copier;
 mod copies;
 mod entries;
 mod error;
 mod events;
 mod export;
-// Nothing calls it before calculated fields (#23, part 2); then this line warns and goes.
-#[cfg_attr(not(test), expect(dead_code))]
 mod expression;
 mod folders;
 mod history;
@@ -32,6 +31,7 @@ pub use attachments::{
     read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
+pub use calculated::{Calculated, Calculation, Chosen};
 pub use copier::{Copier, EntryFiles, QUICK, write_last};
 /// For tests/copies.rs, which stops a run at every step.
 #[doc(hidden)]

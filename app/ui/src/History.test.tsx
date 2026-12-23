@@ -8,7 +8,7 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
-const now = { id: "i", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", own_version: true, aliases: ["Owl"], tags: [], attachments: [] } as unknown as Entry;
+const now = { id: "i", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", own_version: true, aliases: ["Owl"], tags: [], attachments: [], calculated: [] } as unknown as Entry;
 const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false };
 const save = (seq: number, minute: number, ...changes: string[]): Revision => ({ seq, changed_at: new Date(2026, 0, 5, 12, minute).toISOString(), changes });
 const editor = (status = "saved") =>

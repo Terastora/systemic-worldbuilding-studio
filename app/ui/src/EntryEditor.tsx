@@ -23,6 +23,7 @@ import {
   updateEntry,
 } from "./api";
 import { KEPT } from "./Attachments";
+import type { Calculated } from "./bindings/Calculated";
 import BodyEditor from "./BodyEditor";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
@@ -142,7 +143,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         const newer = queue.current.some((j) => sameTarget(j, job));
         if (mounted.current && shown.current && sameTarget(job, shown.current)) {
           // The core finds the text's links, and renames this entry's links to itself.
-          const { links, body_md, name } = saved.entry;
+          const { links, body_md, name, calculated } = saved.entry;
           const label = (n: string) => `[${n}](${entityHref(job.id)}`;
           const old = savedName.current;
           const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
@@ -150,7 +151,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           // Text typed since the save left still has the old name in those links.
           const waiting = queue.current.find((j) => sameTarget(j, job))?.patch as EntryPatch | undefined;
           if (waiting?.body_md) waiting.body_md = renamed(waiting.body_md);
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, body_md: newer ? renamed(d.body_md) : body_md } : d));
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, calculated, body_md: newer ? renamed(d.body_md) : body_md } : d));
         }
         savedRef.current(saved.entry);
         if (mounted.current) setSaves((n) => n + 1);
@@ -665,6 +666,12 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
   return <>{show(value)}</>;
 }
 
+/** What a calculated field comes to, or what it still waits for. */
+function CalculatedValue({ c }: { c: Calculated | undefined }) {
+  if (c?.shown) return <span title={c.how || undefined}>{c.shown}</span>;
+  return <span className="muted">{c?.needs.length ? T.entry.needs(c.needs) : c?.how}</span>;
+}
+
 /** Goes to a part of the page, with the focus. */
 const jumpTo = (id: string) => {
   const part = document.getElementById(id);
@@ -679,6 +686,9 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
   const dates = parse(e.dates_meta) as Dates;
   const problem = (k: string) => ed.problems.find((p) => p.key === k)?.message;
   const known = new Set(ed.fields.map((f) => f.key));
+  const results = new Map(e.calculated.map((c) => [c.key, c]));
+  // Read, a page shows what is there: a result, or why there can't be one.
+  const isThere = (f: FieldDef) => (f.kind === "calculated" ? !!(results.get(f.key)?.shown || results.get(f.key)?.how) : attrs[f.key] != null);
   const extra = Object.keys(attrs).filter((k) => !known.has(k));
   const shared = (save: Promise<void>, next: Partial<Entry>) =>
     save
@@ -719,21 +729,25 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
           {ed.fields.map((f) => (
             <div key={f.key}>
               <dt>
-                {/* A date has two boxes, each with a label of its own. */}
-                <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
-                  {f.label}
-                  {f.required && <span aria-hidden="true"> *</span>}
-                </label>
+                {/* A date has two boxes, each with a label of its own. A calculated field has none. */}
+                {f.kind === "calculated" ? (
+                  f.label
+                ) : (
+                  <label id={`field-${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `field-${f.key}`}>
+                    {f.label}
+                    {f.required && <span aria-hidden="true"> *</span>}
+                  </label>
+                )}
               </dt>
               <dd>
-                <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />
+                {f.kind === "calculated" ? <CalculatedValue c={results.get(f.key)} /> : <FieldInput f={f} value={attrs[f.key]} ed={ed} bad={!!problem(f.key)} />}
                 {problem(f.key) && <span id={`field-${f.key}-problem`} className="field-problem">{problem(f.key)}</span>}
               </dd>
             </div>
           ))}
         </dl>
       ) : (
-        (dates.from || dates.to || Object.keys(attrs).length > 0) && (
+        (dates.from || dates.to || Object.keys(attrs).length > 0 || ed.fields.some(isThere)) && (
           <dl className="infobox">
             {dates.from?.entered && (
               <div>
@@ -747,12 +761,12 @@ export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept:
                 <dd>{dates.to.entered}</dd>
               </div>
             )}
-            {[...ed.fields.filter((f) => attrs[f.key] != null).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
+            {[...ed.fields.filter(isThere).map((f) => [f.key, f.label, f] as const), ...extra.map((k) => [k, k, undefined] as const)].map(
               ([k, label, f]) => (
                 <div key={k}>
                   <dt>{label}</dt>
                   <dd>
-                    <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />
+                    {f?.kind === "calculated" ? <CalculatedValue c={results.get(k)} /> : <FieldValue f={f} value={attrs[k]} ed={ed} onOpen={onOpen} />}
                     {problem(k) && <span className="field-problem">{problem(k)}</span>}
                   </dd>
                 </div>

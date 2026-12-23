@@ -313,6 +313,7 @@ export const T = {
     restoreNamed: (entry: string) => `Restore ${entry}`,
   },
   entry: {
+    needs: (fields: string[]) => `Appears once ${fields.join(", ")} ${fields.length === 1 ? "is" : "are"} filled in`,
     needsName: "An entry needs a name, so the last one is kept",
     saving: "Saving…",
     saved: "Saved",
@@ -401,6 +402,7 @@ export const T = {
       enum: "Choice from a list",
       reference: "Link to an entry",
       reference_list: "Links to entries",
+      calculated: "Calculated",
     },
     limits: {
       text: ["Min length", "Max length"],
@@ -408,6 +410,7 @@ export const T = {
       number: ["Min", "Max"],
       reference_list: ["Min entries", "Max entries"],
     } as Record<string, (string | null)[]>,
+    calculation: "Calculation",
     newField: "New field",
     typeName: "Type name",
     inheritsFrom: "Inherits from",

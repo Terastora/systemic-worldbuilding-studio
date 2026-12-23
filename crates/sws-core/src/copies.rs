@@ -224,7 +224,8 @@ impl Run<'_> {
             }
         }
         let entries = pages.len() as u32;
-        drop((writer, pages));
+        drop(writer);
+        drop(pages);
         drop(tx);
 
         // Old files go before new ones come: "edda" can only become "Edda" once it is gone.

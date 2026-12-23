@@ -57,6 +57,7 @@ beforeEach(() => {
     aliases: [],
     tags: [],
     attachments: [],
+    calculated: [],
   };
   saved = [];
   personType.fields = [f("title"), f("age", { kind: "number", min: 0 }), f("house", { kind: "reference", target_type: "faction" })];
@@ -479,4 +480,28 @@ test("an_entry_without_a_name_shows_a_stand_in_that_is_never_saved", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await vi.waitFor(() => expect(saved).toEqual([{ summary: "Someone" }]));
   expect(JSON.stringify(invoke.mock.calls)).not.toContain("(no name)");
+});
+
+test("a_calculated_field_shows_its_result_and_has_no_box", async () => {
+  const c = (key: string, more: object) => ({ key, shown: "", needs: [], about: false, how: "", ...more });
+  personType.fields = ["age", "reign", "share"].map((key) => f(key, { kind: "calculated", calculation: { expression: "1.0" } }));
+  const results = [c("age", { shown: "about 46", about: true, how: "Only the year" }), c("reign", { needs: ["From", "To"] }), c("share", { how: "It was divided by 0." })];
+  ilse = { ...ilse, attributes: "{}", calculated: results };
+  await openIlse();
+  expect((await within(details()).findByText("about 46")).title).toBe("Only the year");
+  expect(within(details()).getByText("It was divided by 0.")).toBeTruthy();
+  expect(within(details()).queryByText("Reign")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(await within(details()).findByText("Appears once From, To are filled in")).toBeTruthy();
+  expect(within(details()).queryByLabelText("Age")).toBeNull();
+  // Each save brings the new results, and none of them is sent back.
+  const answer = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "update_entry") ilse = { ...ilse, calculated: [c("age", { shown: "47" }), ...results.slice(1)] };
+    return answer(cmd, args);
+  });
+  fireEvent.change(screen.getByLabelText("Summary"), { target: { value: "Exiled queen" } });
+  expect(await within(details()).findByText("47", undefined, { timeout: 2000 })).toBeTruthy();
+  expect(lastPatch()).toEqual({ summary: "Exiled queen" });
 });

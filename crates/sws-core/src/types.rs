@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::{CoreError, Universe};
+use crate::{Calculation, CoreError, Universe};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +24,8 @@ pub enum FieldKind {
     Enum,
     Reference,
     ReferenceList,
+    /// Worked out from `calculation`; an entry holds no value for it.
+    Calculated,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -58,6 +60,10 @@ pub struct FieldDef {
     /// A reference's allowed type (that type or its descendants); `None` allows any entry.
     #[serde(default)]
     pub target_type: Option<String>,
+    /// Of a calculated field only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub calculation: Option<Calculation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -132,6 +138,27 @@ fn key_ok(key: &str) -> bool {
         && c.all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
 }
 
+/// Without what is left over from another sort of field, which the editor keeps while the author tries sorts.
+fn tidy(fields: &[FieldDef]) -> Vec<FieldDef> {
+    let fields = fields.iter().cloned().map(|f| match f.kind {
+        FieldKind::Calculated => FieldDef {
+            required: false,
+            indexed: false,
+            min: None,
+            max: None,
+            pattern: None,
+            options: vec![],
+            target_type: None,
+            ..f
+        },
+        _ => FieldDef {
+            calculation: None,
+            ..f
+        },
+    });
+    fields.collect()
+}
+
 fn slug(name: &str) -> String {
     let mut s: String = name
         .to_lowercase()
@@ -194,7 +221,7 @@ pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError>
             schema
                 .fields
                 .into_iter()
-                .filter(|f| f.indexed && key_ok(&f.key))
+                .filter(|f| f.indexed && f.kind != FieldKind::Calculated && key_ok(&f.key))
                 .map(|f| f.key),
         );
     }
@@ -351,10 +378,14 @@ impl Universe {
                 "the parent can only change while the type and its child types have no entries",
             ));
         }
-        self.conn.execute(
+        let before = self.plans()?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
             "UPDATE entity_type SET parent_type_id = ?2 WHERE id = ?1",
             params![id, parent],
         )?;
+        self.check_calculations(&before)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -386,9 +417,12 @@ impl Universe {
                 info.name
             )));
         }
-        self.conn
-            .execute("DELETE FROM entity_type WHERE id = ?1", [id])?;
-        sync_indexes(&self.conn)?;
+        let before = self.plans()?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM entity_type WHERE id = ?1", [id])?;
+        self.check_calculations(&before)?;
+        sync_indexes(&tx)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -399,7 +433,9 @@ impl Universe {
         fields: &[FieldDef],
         base_version: i64,
     ) -> Result<Vec<ChangeOp>, CoreError> {
+        let fields = &tidy(fields);
         let info = self.check_change(id, fields, base_version)?;
+        let updated = self.try_schema(&info, fields)?;
         let old: HashMap<&str, &FieldDef> =
             info.fields.iter().map(|f| (f.id.as_str(), f)).collect();
         let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
@@ -432,6 +468,10 @@ impl Universe {
                 });
             }
         }
+        ops.extend(updated.into_iter().map(|calculation| ChangeOp {
+            description: format!("Update the calculation {calculation}, which uses it"),
+            entries_affected: 0,
+        }));
         let order_changed = {
             let kept_old: Vec<&str> = info
                 .fields
@@ -455,6 +495,12 @@ impl Universe {
         Ok(ops)
     }
 
+    /// `write_schema`, taken back at once: refuses what that would refuse.
+    fn try_schema(&self, info: &TypeInfo, fields: &[FieldDef]) -> Result<Vec<String>, CoreError> {
+        let _taken_back = self.conn.unchecked_transaction()?;
+        self.write_schema(info, fields)
+    }
+
     /// Applies `fields` as the type's own fields in one transaction, after a backup. Key renames and
     /// removals reach every version of this type and its child types in every timeline, their assertions,
     /// their field references and the searchable indexes.
@@ -464,7 +510,10 @@ impl Universe {
         fields: &[FieldDef],
         base_version: i64,
     ) -> Result<TypeInfo, CoreError> {
+        let fields = &tidy(fields);
         let info = self.check_change(id, fields, base_version)?;
+        // Before the backup: a change that is refused needs none.
+        self.try_schema(&info, fields)?;
         let new_ids: HashSet<&str> = fields.iter().map(|f| f.id.as_str()).collect();
         let renames: Vec<(String, String)> = info
             .fields
@@ -499,16 +548,9 @@ impl Universe {
                 version,
             )?;
         }
-        let tx = self.conn.transaction()?;
+        let tx = self.conn.unchecked_transaction()?;
         // First, so the history has the new keys before the first value under them (see history.rs).
-        let schema = serde_json::to_string(&Schema {
-            fields: fields.to_vec(),
-        })
-        .map_err(|e| CoreError::Db(e.to_string()))?;
-        tx.execute(
-            "UPDATE entity_type SET schema_json = ?2, schema_version = schema_version + 1 WHERE id = ?1",
-            params![id, schema],
-        )?;
+        self.write_schema(&info, fields)?;
         let versions = format!(
             "{SUBTREE} SELECT vid FROM entity_version WHERE entity_id IN (SELECT id FROM entity WHERE type_id IN sub)"
         );
@@ -593,7 +635,7 @@ impl Universe {
         attrs: &Value,
     ) -> Result<Vec<FieldError>, CoreError> {
         let mut errors = Vec::new();
-        for f in fields {
+        for f in fields.iter().filter(|f| f.kind != FieldKind::Calculated) {
             let v = attrs.get(&f.key).filter(|v| !v.is_null());
             let empty = match v {
                 None => true,
@@ -736,6 +778,16 @@ impl Universe {
                     f.label
                 )));
             }
+            // Values no field has, from an import: under a calculated one they would be there and never seen.
+            if f.kind == FieldKind::Calculated
+                && info.fields.iter().all(|o| o.key != f.key)
+                && self.holding(id, &f.key)? > 0
+            {
+                return Err(bad(format!(
+                    "{}: entries already have values under the key '{}'; give this field another key",
+                    f.label, f.key
+                )));
+            }
         }
         Ok(info)
     }
@@ -772,6 +824,10 @@ impl Universe {
                     f.label
                 )));
             }
+        }
+        let calculation = f.calculation.as_ref().map_or("", |c| c.expression.trim());
+        if f.kind == FieldKind::Calculated && calculation.is_empty() {
+            return Err(bad(format!("{}: there is no calculation yet", f.label)));
         }
         if let Some(t) = &f.target_type
             && self.type_row(t).is_err()

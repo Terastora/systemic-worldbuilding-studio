@@ -13,6 +13,7 @@ fn shape(what: &str, names: &[(&str, &str, Sort)]) -> Shape {
         names: names
             .map(|(key, label, sort)| (key.to_string(), (label.to_string(), sort.clone())))
             .collect(),
+        ..Shape::default()
     }
 }
 
@@ -902,7 +903,7 @@ fn values_of_another_sort() {
         ("entry.alive", "false"),
         ("entry.house._name", "needs House"),
         ("has(entry.house._name)", "false"),
-        ("count(entry.fiefs)", "needs Fiefs"),
+        ("count(entry.fiefs)", "0"),
     ] {
         assert_eq!(told(source, &data), expected, "{source}");
     }
@@ -1654,4 +1655,41 @@ fn more_mistakes() {
         about: false,
     };
     assert_eq!(e.run(&data, YEAR), expected);
+}
+
+/// Nothing linked is 0 of them, but no sum: that one waits for the list.
+#[test]
+fn lists_with_nothing_in_them() {
+    let empty = [entry(&[]), entry(&[("fiefs", Datum::List(vec![]))])];
+    for data in empty {
+        for (source, expected) in [
+            ("count(entry.fiefs)", "0"),
+            ("count(entry.fiefs.filter(f, f.income > 1))", "0"),
+            ("has(entry.fiefs)", "false"),
+            ("entry.fiefs.exists(f, f.taxed)", "false"),
+            ("sum(entry.fiefs.map(f, f.income))", "needs Fiefs"),
+            (
+                "sum(entry.fiefs.filter(f, f.taxed).map(f, f.income)) + entry.sons",
+                "needs Fiefs, Sons",
+            ),
+        ] {
+            assert_eq!(told(source, &data), expected, "{source}");
+        }
+    }
+    assert_eq!(told("has(entry.fiefs)", &edda()), "true");
+}
+
+#[test]
+fn names_that_are_refused_say_why() {
+    let mut person = person();
+    let why = "Heir is a link.".to_string();
+    person.refused.insert("heir".into(), why.clone());
+    let mistakes = Expression::check("entry.heir == 1", &person).unwrap_err();
+    assert_eq!((mistakes[0].start, &mistakes[0].message), (6, &why));
+}
+
+#[test]
+fn the_fields_a_text_mentions() {
+    let source = r#"entry.a + entry["in"] + f.b + "entry.c" + entry . d + entry.a.e + entry["#;
+    assert_eq!(mentions(source), ["a", "in", "d"]);
 }

@@ -8,6 +8,7 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 |---|--:|--:|--:|
 | Open, with the sidebar | 2 s | 1 s | 80 to 115 ms |
 | An entry's page | 50 ms | 20 ms | 1 to 3 ms |
+| An entry's page with ten calculations, seven of them over 100 linked entries | 50 ms | 20 ms | 4 to 5 ms (2026-12-23) |
 | An entry's relationships | 50 ms | 10 ms | 1 to 3 ms (2026-12-23) |
 | A thousand relationships of one entry, with limits on both sides | 50 ms | 150 ms | 30 to 39 ms, the first time 70 to 90 ms (2026-12-23) |
 | Examples of a kind | none | 50 ms | 11 to 14 ms (2026-12-23) |
@@ -34,6 +35,7 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 | Export with the history | none | 20 s | 1.8 s |
 | Copy the entries to files, the first time (10,001 files) | none | 180 s | 27 to 49 s (2026-12-23) |
 | Copy the entries again, nothing changed | none | 15 s | 2.8 to 3.2 s (2026-12-23) |
+| `sws validate`: a calculation of every entry | none | 300 ms | 70 to 85 ms, once 150 ms (2026-12-23) |
 
 The limits themselves are in `crates/sws-core/benches/scale.rs`. A **target** is what the author should get on their own computer. A **limit** only finds regressions: it is well above what was measured, because CI machines differ and the same code varies by half from run to run. That is why the limit for search is above its target. The slowest search is at its target already (KI-032).
 

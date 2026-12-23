@@ -951,6 +951,12 @@ impl Universe {
             if f.id.is_empty() || !ids.insert(&f.id) {
                 return Err(bad("every field needs its own id"));
             }
+            if f.kind == FieldKind::Calculated {
+                return Err(bad(format!(
+                    "{}: a relationship can't have calculated fields",
+                    f.label
+                )));
+            }
             if !keys.insert(&f.key) {
                 return Err(bad(format!("the field key '{}' is used twice", f.key)));
             }

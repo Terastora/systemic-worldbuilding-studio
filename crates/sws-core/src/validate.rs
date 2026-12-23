@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
@@ -14,6 +15,9 @@ use crate::migrate::{self, SCHEMA_VERSION};
 use crate::universe::DB_FILE;
 use crate::{CoreError, FieldDef, Universe};
 
+/// For the calculations of all entries together. Each has limits of its own, but there may be very many.
+const CALCULATING: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct Validation {
     /// What the app never does itself: broken storage, records or pictures.
@@ -24,6 +28,8 @@ pub struct Validation {
     pub entries_checked: u32,
     /// Pictures and attached files.
     pub pictures_checked: u32,
+    /// Entries whose calculated fields there was no time left to check.
+    pub calculations_not_checked: u32,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -160,6 +166,22 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
                 timeline: timeline.clone(),
                 problem,
             }));
+    }
+
+    match universe.unreadable_calculations() {
+        Ok(why) => found.damage.extend(why),
+        Err(e) => found
+            .damage
+            .push(format!("the calculations can't be read: {e}")),
+    }
+    match universe.calculation_problems(Instant::now() + CALCULATING) {
+        Ok((problems, _, left)) => {
+            found.entry_problems.extend(problems);
+            found.calculations_not_checked = left;
+        }
+        Err(e) => found
+            .damage
+            .push(format!("the calculations can't be checked: {e}")),
     }
 
     match crate::folders::circles(&tx) {

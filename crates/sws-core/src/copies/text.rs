@@ -7,6 +7,7 @@ use rusqlite::named_params;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::calculated::{Plan, Source};
 use crate::links::{escape, parser, readdress};
 use crate::relationships::{EveryRelationship, Related, entered, named, object};
 use crate::resolve::{Fact, resolved};
@@ -26,6 +27,17 @@ pub(super) struct Page {
     type_name: String,
     aliases: Vec<String>,
     tags: Vec<String>,
+}
+
+impl Page {
+    fn source(&self) -> Source<'_> {
+        Source {
+            type_id: &self.type_id,
+            name: &self.name,
+            values: &self.values,
+            dates: &self.dates,
+        }
+    }
 }
 
 /// Every live entry of the timeline, the oldest first, and the name of every entry, archived ones too.
@@ -81,18 +93,26 @@ pub(super) struct Writer<'a> {
     fields: HashMap<String, Vec<FieldDef>>,
     statuses: HashMap<String, String>,
     relationships: EveryRelationship<'a>,
+    plans: HashMap<String, Plan>,
+    /// By id.
+    pages: HashMap<&'a str, &'a Page>,
+    year_days: u32,
 }
 
 impl<'a> Writer<'a> {
     pub fn new(
         u: &'a Universe,
         timeline: &'a str,
-        pages: &[Page],
+        pages: &'a [Page],
         names: HashMap<String, String>,
         places: HashMap<String, String>,
     ) -> Result<Self, CoreError> {
         let types: HashSet<&String> = pages.iter().map(|p| &p.type_id).collect();
         // A damaged type (`sws validate` names it) takes only its own fields out of the files.
+        let plans = types
+            .iter()
+            .map(|t| (t.to_string(), u.plan(t).unwrap_or_default()));
+        let plans = plans.collect();
         let fields = types
             .into_iter()
             .map(|t| (t.clone(), u.effective_fields(t).unwrap_or_default()));
@@ -104,6 +124,9 @@ impl<'a> Writer<'a> {
             relationships: u.every_relationship(timeline)?,
             names,
             places,
+            plans,
+            pages: pages.iter().map(|p| (p.id.as_str(), p)).collect(),
+            year_days: u.calendar_year_days()?,
         })
     }
 
@@ -128,6 +151,7 @@ impl<'a> Writer<'a> {
             }
         }
         out += &self.head_fields(fields, &page.values);
+        out += &self.calculated(page);
         out += &format!("---\n\n# {}\n", self.name(&page.name));
         if !page.summary.trim().is_empty() {
             out += &format!("\n{}\n", escape(page.summary.trim()));
@@ -149,28 +173,20 @@ impl<'a> Writer<'a> {
     }
 
     fn head_fields(&self, fields: &[FieldDef], values: &Map<String, Value>) -> String {
-        let mut out = String::new();
-        let mut used = HashSet::new();
-        for f in fields {
-            let value = values.get(&f.key).map(|v| self.value(f, v));
-            let Some(value) = value.filter(|v| !is_empty(v)) else {
-                continue;
-            };
-            // The same key twice, or one of more than 1024 characters, would make the head unreadable.
-            let label: String = f.label.chars().take(150).collect();
-            let label = (1..)
-                .map(|n| match n {
-                    1 => label.clone(),
-                    n => format!("{label} ({n})"),
-                })
-                .find(|label| used.insert(label.clone()))
-                .expect("an unused label exists");
-            out += &format!("  {}: {}\n", yaml(&label), yaml(&value));
-        }
-        match out.is_empty() {
-            true => out,
-            false => format!("fields:\n{out}"),
-        }
+        let fields = fields.iter().filter(|f| f.kind != FieldKind::Calculated);
+        let values = fields.filter_map(|f| Some((f, self.value(f, values.get(&f.key)?))));
+        section("fields", values.filter(|(_, v)| !is_empty(v)))
+    }
+
+    /// Under a heading of their own: nobody typed these, and they change by themselves.
+    fn calculated(&self, page: &Page) -> String {
+        let linked = |id: &str| self.pages.get(id).map(|p| p.source());
+        let all = self.plans[&page.type_id].work_out(page.source(), &linked, self.year_days);
+        let fields = &self.fields[&page.type_id];
+        let shown = all.iter().filter(|c| !c.shown.is_empty());
+        let shown =
+            shown.filter_map(|c| Some((fields.iter().find(|f| f.key == c.key)?, json!(c.shown))));
+        section("worked_out", shown)
     }
 
     /// A field's value as the author knows it: names and labels, not ids and keys.
@@ -280,6 +296,28 @@ fn missing_fence(body: &str) -> String {
     let sign = open.chars().next().unwrap_or('`');
     let fence: String = open.chars().take_while(|c| *c == sign).collect();
     fence + "\n"
+}
+
+/// Labels and values under a heading in the head of a file; nothing at all without any.
+fn section<'a>(title: &str, values: impl Iterator<Item = (&'a FieldDef, Value)>) -> String {
+    let mut out = String::new();
+    let mut used = HashSet::new();
+    for (f, value) in values {
+        // The same key twice, or one of more than 1024 characters, would make the head unreadable.
+        let label: String = f.label.chars().take(150).collect();
+        let label = (1..)
+            .map(|n| match n {
+                1 => label.clone(),
+                n => format!("{label} ({n})"),
+            })
+            .find(|label| used.insert(label.clone()))
+            .expect("an unused label exists");
+        out += &format!("  {}: {}\n", yaml(&label), yaml(&value));
+    }
+    match out.is_empty() {
+        true => out,
+        false => format!("{title}:\n{out}"),
+    }
 }
 
 fn is_empty(value: &Value) -> bool {

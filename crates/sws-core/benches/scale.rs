@@ -8,11 +8,11 @@ mod generator;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use generator::{DIVERGES, Size, YEAR, entry_id, folder_id, generate, type_id};
+use generator::{DIVERGES, Size, TYPES, YEAR, entry_id, folder_id, generate, type_id};
 use rusqlite::{Connection, OpenFlags, named_params};
-use sws_core::{Fact, FieldFilter, SearchQuery, Universe, resolved};
+use sws_core::{EntryPatch, Fact, FieldFilter, SearchQuery, Universe, resolved};
 
 const DEFAULT_ENTRIES: u32 = 10_000;
 const RUNS: usize = 15;
@@ -111,6 +111,7 @@ fn main() {
     looking_up(&mut bench, &dir, size);
     exporting(&mut bench, &dir, &tmp.path().join("exports"));
     copying(&mut bench, &dir);
+    calculating(&mut bench, &dir);
 
     let table = bench.table(size);
     println!("{table}");
@@ -402,4 +403,68 @@ fn copying(bench: &mut Bench, dir: &Path) {
         },
     );
     std::fs::remove_dir_all(dir.join("Entries")).unwrap(); // these runs made it
+}
+
+/// Last, because it adds fields to the types.
+fn calculating(bench: &mut Bench, dir: &Path) {
+    let mut u = Universe::open(dir).unwrap();
+    let field = |key: &str, kind: &str| serde_json::json!({"id": key, "key": key, "label": key, "kind": kind});
+    let calculation = |key: &str, expression: &str| {
+        let mut f = field(key, "calculated");
+        f["calculation"] = serde_json::json!({"expression": expression});
+        f
+    };
+    let mut apply = |n: u32, fields: Vec<serde_json::Value>| {
+        let version = u.type_info(&type_id(n)).unwrap().schema_version;
+        let fields: Vec<_> = serde_json::from_value(fields.into()).unwrap();
+        u.apply_type_change(&type_id(n), &fields, version).unwrap();
+    };
+    for n in 0..TYPES {
+        apply(
+            n,
+            vec![
+                field("age", "number"),
+                calculation("next", "entry.age + 1.0"),
+            ],
+        );
+    }
+    let whole = Universe::open(dir).unwrap();
+    bench.time("validate: a calculation of every entry", 300.0, 5, || {
+        let until = Instant::now() + Duration::from_secs(60);
+        let (problems, entries, left) = whole.calculation_problems(until).unwrap();
+        assert_eq!((problems.len(), left), (0, 0));
+        entries as usize
+    });
+    // Three texts, dates and numbers, and seven that go through 100 linked entries.
+    let mut fields = vec![field("age", "number"), field("friends", "reference_list")];
+    fields[1]["target_type"] = type_id(2).into();
+    let friends = [
+        "count(entry.friends)",
+        "sum(entry.friends.map(f, f.age))",
+        "count(entry.friends.filter(f, f.age > 40.0))",
+        "entry.friends.exists(f, f.age > entry.age)",
+        "entry.friends.all(f, has(f.age))",
+        "sum(entry.friends.filter(f, f.age > 9.0).map(f, f.age))",
+        "entry.c4 / entry.c3",
+    ];
+    let own = ["entry._name + \"!\"", "entry.age > 40.0", "entry.age / 7.0"];
+    let ten = own.iter().chain(&friends).enumerate();
+    fields.extend(ten.map(|(i, text)| calculation(&format!("c{i}"), text)));
+    apply(1, fields);
+    let id = entry_id(1);
+    let linked: Vec<String> = (0..100).map(|n| entry_id(n * TYPES + 2)).collect();
+    let patch = EntryPatch {
+        attributes: Some(serde_json::json!({"age": 7, "friends": linked}).to_string()),
+        ..Default::default()
+    };
+    u.update_entry("canon", &id, &patch).unwrap();
+    bench.time("an entry's page with ten calculations", 20.0, RUNS, || {
+        let entry = u.entry("canon", &id).unwrap().unwrap();
+        entry
+            .calculated
+            .iter()
+            .filter(|c| !c.shown.is_empty())
+            .count()
+            / 10
+    });
 }

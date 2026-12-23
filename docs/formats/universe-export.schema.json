@@ -8,7 +8,7 @@
       "const": "sws-universe"
     },
     "format_version": {
-      "const": 4
+      "const": 6
     },
     "universe": {
       "description": "The universe itself: id, name, created_at, calendar_year_days and other settings, all as text.",
@@ -116,7 +116,7 @@
           },
           "schema_json": {
             "type": "object",
-            "description": "The fields this type defines."
+            "description": "The fields this type defines, in \"fields\". A field of the kind \"calculated\" has a \"calculation\" with its \"expression\"; what it comes to for an entry is worked out by the app and is not in the export."
           },
           "schema_version": {
             "type": "integer"

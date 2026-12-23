@@ -48,7 +48,7 @@ beforeEach(() => {
       preview_type_change: [{ description: "Add field 'Rank' (rank)", entries_affected: 0 }],
       apply_type_change: { ...info, schema_version: 5 },
       list_entries: [{ id: "ilse", name: "Ilse", summary: "" }],
-      get_entry: { attributes: '{"title": "Queen", "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
+      get_entry: { calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "" }], attributes: '{"title": "Queen", "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
     };
     return Promise.resolve(answers[cmd]);
   });
@@ -236,4 +236,20 @@ test("a_refused_review_is_brought_into_view_and_focused", async () => {
   await screen.findByRole("alert");
   expect(scroll.mock.contexts).toContain(screen.getByRole("alert"));
   expect(document.activeElement).toBe(screen.getByLabelText("Label"));
+});
+
+test("a_calculated_field_is_shown_but_its_calculation_is_not_edited_here", async () => {
+  const age = f("age", { kind: "calculated", calculation: { expression: "years(entry._from, entry._to)" } });
+  info = { ...info, fields: [f("title"), age] };
+  render(<TypeEditor {...props} />);
+  expect(await within(await screen.findByRole("complementary", { name: "Preview" })).findByText("about 46")).toBeTruthy();
+  fireEvent.click(within(fieldList()).getByRole("button", { name: "Age" }));
+  const kinds = () => within(screen.getByLabelText("Field type")).getAllByRole("option").map((o) => o.textContent);
+  expect(kinds()).toEqual(["Calculated"]);
+  const calculation = screen.getByLabelText("Calculation") as HTMLInputElement;
+  expect([calculation.value, calculation.readOnly]).toEqual(["years(entry._from, entry._to)", true]);
+  expect(screen.queryByLabelText("Required")).toBeNull();
+  // Another field can't be made into one yet.
+  fireEvent.click(within(fieldList()).getByRole("button", { name: "Title" }));
+  expect(kinds()).not.toContain("Calculated");
 });

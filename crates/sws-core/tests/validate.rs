@@ -34,6 +34,7 @@ fn world(dir: &Path) -> (String, PathBuf) {
         pattern: None,
         options: vec![],
         target_type: None,
+        calculation: None,
     };
     u.apply_type_change(&people.id, &[motto], people.schema_version)
         .unwrap();

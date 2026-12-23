@@ -1,0 +1,2 @@
+-- Calculated fields (#23). Nothing changes in the database: they stand in entity_type.schema_json with the other
+-- fields. The version goes up because an older app would call such a type damaged; now it says to update the app.

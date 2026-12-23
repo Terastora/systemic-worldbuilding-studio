@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use crate::browse::{LIVE, SUMMARY_COLUMNS};
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, Entry, EntrySummary, FieldError, FieldKind, Universe, links};
+use crate::{CoreError, Entry, EntrySummary, FieldDef, FieldError, FieldKind, Universe, links};
 
 /// The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
 /// `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
@@ -275,7 +275,7 @@ impl Universe {
                     r.get(0)
                 })?;
         let ty = self.type_info(&type_id)?;
-        let attributes = patch
+        let mut attributes = patch
             .attributes
             .as_deref()
             .map(|a| json_object(a, "attributes"))
@@ -285,6 +285,13 @@ impl Universe {
             .as_deref()
             .map(|d| json_object(d, "dates"))
             .transpose()?;
+        let inherited = ty.inherited.iter().map(|i| &i.field);
+        let fields: Vec<&FieldDef> = inherited.chain(&ty.fields).collect();
+        if let Some(values) = &mut attributes {
+            for f in fields.iter().filter(|f| f.kind == FieldKind::Calculated) {
+                values.remove(&f.key);
+            }
+        }
         let mut problems = Vec::new();
         // What this timeline showed, link names included, is what its own version starts from.
         let inherited_body = if shown_in == timeline {
@@ -397,11 +404,8 @@ impl Universe {
             "DELETE FROM reference WHERE source_kind = 'entity_version' AND source_id = ?1 AND kind = 'field'",
             [vid.to_string()],
         )?;
-        let links = ty
-            .inherited
+        let links = fields
             .iter()
-            .map(|i| &i.field)
-            .chain(ty.fields.iter())
             .filter(|f| matches!(f.kind, FieldKind::Reference | FieldKind::ReferenceList));
         for f in links {
             let targets: Vec<&str> = match stored.get(&f.key) {

@@ -99,7 +99,7 @@ export default function TypeEditor({ typeId, timeline, types, onChanged, onDelet
       .then((list) => (list?.[0] ? getEntry(timeline, list[0].id) : null))
       .then((e) => {
         try {
-          if (e) setSample(JSON.parse(e.attributes));
+          if (e) setSample({ ...JSON.parse(e.attributes), ...Object.fromEntries(e.calculated.map((c) => [c.key, c.shown])) });
         } catch {
           /* a damaged sample just leaves the preview empty */
         }
@@ -357,7 +357,7 @@ export function FieldSettings({
         {T.type.kind}
         <select value={field.kind} onChange={(e) => update({ kind: e.target.value as FieldKind })}>
           {Object.entries(T.type.kinds)
-            .filter(([k]) => !relationship || !k.startsWith("reference") || k === field.kind)
+            .filter(([k]) => k === field.kind || (![k, field.kind].includes("calculated") && !(relationship && k.startsWith("reference"))))
             .map(([k, l]) => (
               <option key={k} value={k}>
                 {l}
@@ -365,6 +365,12 @@ export function FieldSettings({
             ))}
         </select>
       </label>
+      {field.kind === "calculated" && (
+        <label>
+          {T.type.calculation}
+          <input readOnly value={field.calculation?.expression ?? ""} />
+        </label>
+      )}
       {limits && (
         <div className="pair">
           {limits.map(
@@ -426,16 +432,18 @@ export function FieldSettings({
           </button>
         </fieldset>
       )}
-      <div className="checks">
-        <label className="check">
-          <input type="checkbox" checked={field.required} onChange={(e) => update({ required: e.target.checked })} /> {T.type.required}
-        </label>
-        {!relationship && (
-          <label className="check" title={T.type.searchableHow}>
-            <input type="checkbox" checked={field.indexed} onChange={(e) => update({ indexed: e.target.checked })} /> {T.type.searchable}
+      {field.kind !== "calculated" && (
+        <div className="checks">
+          <label className="check">
+            <input type="checkbox" checked={field.required} onChange={(e) => update({ required: e.target.checked })} /> {T.type.required}
           </label>
-        )}
-      </div>
+          {!relationship && (
+            <label className="check" title={T.type.searchableHow}>
+              <input type="checkbox" checked={field.indexed} onChange={(e) => update({ indexed: e.target.checked })} /> {T.type.searchable}
+            </label>
+          )}
+        </div>
+      )}
       <button type="button" className="ghost danger" onClick={onRemove}>
         <Trash2 size={14} aria-hidden="true" /> {T.type.removeField}
       </button>
