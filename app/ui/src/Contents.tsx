@@ -91,8 +91,10 @@ export function useContents(root: RefObject<HTMLElement | null>, id: string, act
     measure();
     const written = new MutationObserver(read);
     written.observe(at, { childList: true, subtree: true, characterData: true });
-    const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => (measure(), scrolled()));
     sized?.observe(page);
+    // Pictures in the text change where its headings are.
+    sized?.observe(at);
     page.addEventListener("scroll", scrolled);
     const byHand = ["wheel", "touchmove", "pointerdown", "keydown"];
     byHand.forEach((e) => window.addEventListener(e, free, true));

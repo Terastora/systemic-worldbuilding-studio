@@ -637,6 +637,22 @@ A release build of `c9a9aad` with its own identifier and a scratch universe, dar
 
 Not run by hand: dragging an entry from the folders onto the relationships (tried only in a separate browser with made-up data), changing a kind that is in use, the light theme, Linux, a screen reader.
 
+## 2026-12-23: pictures in the text, Windows 11 Pro 10.0.26300
+
+A release build of `f79d8fc` with its own identifier and a scratch universe, dark mode, 1400×900 unless said otherwise, with real mouse and key events through the web view's debugging port.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | While editing, drop a file between two paragraphs | Pass: it stands there, and is under Pictures too |
+| 2 | Pull its edge | Pass: 60 % becomes 29 %, stored as such |
+| 3 | Drag it to the left side of the next paragraph | Pass: the text flows around it |
+| 4 | Right-click it | Pass: all actions |
+| 5 | Alt+→, Shift and +, Ctrl+Z twice, Ctrl+Y | Pass |
+| 6 | Done | Pass: it stays, without the bar; the contents list lists Pictures below |
+| 7 | 480 px wide | Pass: it takes the full width |
+
+The file was dropped by the debugging port, not dragged from Explorer. Not run by hand: that, pasting, removing a placed picture under Pictures, touch, the light theme, Linux, a screen reader.
+
 ## 2026-12-23: calculated fields (issue #23), Windows 11 Pro 10.0.26300
 
 A release build with its own identifier and a scratch universe, dark mode, 1400×900 unless said otherwise, driven with real key presses through the web view's debugging port. The build also held the branch with adjustable pictures; the code of the calculated fields is the same.

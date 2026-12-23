@@ -11,6 +11,8 @@ import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
 import MarkdownIt from "markdown-it";
 import { MarkdownParser, MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
+import { addressOf, Article, Picture, standingPictures } from "./placed";
+import { afterTable } from "./placing";
 import { T } from "./texts";
 
 const ENTITY = "swu://entity/";
@@ -81,7 +83,12 @@ const PlainTables = Extension.create({
           return text;
         },
         // Lines pasted into a cell go into that cell, instead of replacing it and its neighbours.
-        handlePaste(view, _, slice) {
+        handlePaste(view, event, slice) {
+          const rest = afterTable(view, slice);
+          if (rest) {
+            if (rest.size && !view.someProp("handlePaste", (f) => f(view, event, rest))) view.dispatch(view.state.tr.replaceSelection(rest).scrollIntoView());
+            return true;
+          }
           const { $from, from, to } = view.state.selection;
           if (grid || !(view.state.selection instanceof TextSelection) || !$from.node(-1)?.type.spec.tableRole) return false;
           const parts: Node[] = [];
@@ -139,7 +146,9 @@ const PlainTables = Extension.create({
 });
 
 export const extensions = [
-  StarterKit.configure({ link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
+  Article,
+  Picture,
+  StarterKit.configure({ document: false, link: false, underline: false, code: false, bulletList: false, orderedList: false, listItem: false }),
   BulletList.extend(listStyle("-")),
   OrderedList.extend(listStyle(".")),
   TaskList.extend(listStyle("-")),
@@ -195,6 +204,28 @@ function taskLists(tokens: Token[]) {
 const md = new MarkdownIt({ html: true });
 md.normalizeLink = (url) => url;
 md.core.ruler.push("task_lists", (state) => taskLists(state.tokens));
+md.core.ruler.push("standing_pictures", standingPictures);
+
+/** Where `line` goes to stand before the part of the text that holds place `at`, and what to write there. */
+export function lineBefore(text: string, at: number, line: string): { from: number; insert: string } {
+  const lines = text.split("\n");
+  const blank = (i: number) => !lines[i]?.trim();
+  let n = text.slice(0, at).split("\n").length - 1;
+  // The words after it make code or a comment that isn't closed reach over the last empty line.
+  const blocks = md.parse(`${text}\n\nx`, {}).flatMap(({ level, map, type }): [number, number][] => {
+    if (level || !map) return [];
+    let [from, end] = map;
+    // The empty lines after a list are counted in; those in code that isn't closed belong to it.
+    if (!/^(fence|html_block)$/.test(type)) while (end > from && blank(end - 1)) end--;
+    return [[from, end]];
+  });
+  const block = blocks.find(([from, end]) => n >= from && n < end);
+  if (block) n = block[0];
+  // What belongs to no part is where links are defined, line by line.
+  else while (n && !blank(n) && !blank(n - 1) && !blocks.some(([, end]) => end === n)) n--;
+  const from = lines.slice(0, n).reduce((sum, l) => sum + l.length + 1, 0);
+  return { from, insert: `${n && !blank(n - 1) ? "\n" : ""}${line}\n${blank(n) ? "" : "\n"}` };
+}
 
 const isTight = (tokens: Token[], i: number) => {
   while (tokens[++i]?.type.endsWith("_item_open"));
@@ -215,6 +246,7 @@ function parserFor(schema: Schema) {
     code_block: { block: "codeBlock", noCloseToken: true },
     fence: { block: "codeBlock", getAttrs: (t) => ({ language: t.info.trim() || null }), noCloseToken: true },
     hr: { node: "horizontalRule" },
+    picture: { node: "picture", getAttrs: (t) => t.meta },
     hardbreak: { node: "hardBreak" },
     table: { block: "table" },
     thead: { ignore: true },
@@ -243,6 +275,10 @@ const href = (url: string) => {
   const safe = url.replace(/&(?=#?\w+;)|[\\<>]/g, "\\$&");
   return /[\s()<>]/.test(url) || !url ? `<${safe}>` : safe;
 };
+
+/** A link's or picture's title, with the space before it. */
+const titled = (title: string) => (title ? ` "${title.replace(/[\\"]|&(?=#?\w+;)/g, "\\$&")}"` : "");
+export const pictureMarkdown = ({ sha, alt, title }: { sha: string; alt: string; title: string }) => `![${alt}](${addressOf(sha)}${titled(title)})`;
 
 const EMPHASIS = ["bold", "italic", "strike"];
 /** A letter or digit as a character reference, which Markdown treats as punctuation beside a marker. */
@@ -314,6 +350,10 @@ function serializerFor(strict: boolean, apart: boolean) {
         state.write("---");
         state.closeBlock(node);
       },
+      picture(state, node) {
+        state.write(pictureMarkdown(node.attrs as never));
+        state.closeBlock(node);
+      },
       table(state, node) {
         const row = (cells: string[]) => `| ${cells.join(" | ")} |`;
         const width = Math.max(...node.children.map((r) => r.childCount));
@@ -340,7 +380,7 @@ function serializerFor(strict: boolean, apart: boolean) {
       link: {
         open: "[",
         close: (_s: MarkdownSerializerState, mark) =>
-          `](${href(mark.attrs.href)}${mark.attrs.title ? ` "${mark.attrs.title.replace(/[\\"]|&(?=#?\w+;)/g, "\\$&")}"` : ""})`,
+          `](${href(mark.attrs.href)}${titled(mark.attrs.title)})`,
         mixable: true,
       },
       code: {

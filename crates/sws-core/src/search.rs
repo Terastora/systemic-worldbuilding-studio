@@ -375,12 +375,19 @@ fn excerpt(marked: &str) -> String {
         0 => 0,
         i => i + marked[i..first].find(char::is_whitespace).unwrap_or(0),
     };
+    // Inside an address, back to where it begins, so that all of it is left out below.
+    let from = match marked[..from].rfind("](") {
+        Some(at) if !marked[at..from].contains(')') => at,
+        _ => from,
+    };
     let to = marked[from..]
         .char_indices()
         .nth(LENGTH)
         .map_or(marked.len(), |(i, _)| from + i);
     let mut text = String::new();
-    let mut rest = &marked[from..to];
+    // Nor what makes a link a picture.
+    let part = marked[from..to].replace("![", "[");
+    let mut rest = &*part;
     // The address of a link, a web page's too, is not shown.
     while let Some(at) = rest.find("](") {
         text.push_str(&rest[..at]);

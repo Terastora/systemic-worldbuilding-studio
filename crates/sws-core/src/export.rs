@@ -54,19 +54,18 @@ const LISTS: &[(&str, &str, &str)] = &[
 const HISTORY: &str = "revisions";
 
 /// Without the history, what the author took away stays out too: these rows outlive their last use.
-const IN_USE: &[(&str, &str)] = &[
-    ("tag", "WHERE id IN (SELECT tag_id FROM entity_tag)"),
-    (
-        "asset",
-        "WHERE sha256 IN (SELECT sha256 FROM picture UNION SELECT sha256 FROM attachment)",
-    ),
+const IN_USE: &[(&str, &str, &str)] = &[
+    ("tag", "id", "SELECT tag_id FROM entity_tag"),
+    ("asset", "sha256", crate::attachments::SHOWN),
 ];
 
-fn rows_to_export(table: &str, history: bool) -> &'static str {
+fn rows_to_export(table: &str, history: bool) -> String {
     IN_USE
         .iter()
-        .find(|(t, _)| !history && *t == table)
-        .map_or("", |(_, only)| only)
+        .find(|(t, ..)| !history && *t == table)
+        .map_or_else(String::new, |(_, key, used)| {
+            format!("WHERE {key} IN ({used})")
+        })
 }
 
 /// Two exports in the same second would pick the same folder name.
