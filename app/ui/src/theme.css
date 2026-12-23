@@ -2481,44 +2481,6 @@ button.primary.danger {
   gap: 0.5rem;
   margin-top: 0.9rem;
 }
-.phrases {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.2rem 0 0.6rem;
-}
-.phrases button {
-  padding: 0.3rem 0.85rem;
-  font-size: 15px;
-  background: transparent;
-}
-.phrases button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 600;
-}
-.phrases .new {
-  border-style: dashed;
-  color: var(--link);
-}
-/* The matches stand under the blank, not over the page. */
-.finder.matches {
-  width: auto;
-  max-width: 340px;
-  margin-top: 0.5rem;
-}
-.finder.matches li {
-  align-items: center;
-}
-.finder.matches .seal {
-  width: 30px;
-  height: 30px;
-  flex: none;
-}
-.rel-add {
-  margin-top: 0.7rem;
-}
 .gone-here button {
   margin-left: auto;
 }
@@ -2995,11 +2957,6 @@ button.primary.danger {
   display: inline-block;
   font: 600 17px var(--display);
 }
-.link-map {
-  display: grid;
-  grid-template-columns: 218px minmax(0, 1fr) 218px;
-  margin-bottom: 1.6rem;
-}
 .pole {
   position: relative;
   isolation: isolate;
@@ -3031,90 +2988,6 @@ button.primary.danger {
 .pole .chips {
   margin: 0;
 }
-.ways {
-  display: grid;
-  grid-auto-rows: 1fr;
-}
-.way {
-  position: relative;
-  display: grid;
-  align-content: center;
-  gap: 0.4rem;
-  padding: 0.4rem 2.6rem 1.3rem;
-}
-.way::after {
-  content: "";
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 0.45rem;
-  height: 2px;
-  background: var(--accent);
-}
-.way.there::before,
-.way.back::before {
-  content: "";
-  position: absolute;
-  bottom: calc(0.45rem - 4px);
-  width: 9px;
-  height: 9px;
-  border: solid var(--accent);
-  border-width: 2px 2px 0 0;
-}
-.way.there::before {
-  right: 14px;
-  rotate: 45deg;
-}
-.way.back::before {
-  left: 14px;
-  rotate: -135deg;
-}
-/* The same from both sides: one line with a head at each end. */
-.way.there.back::before {
-  right: auto;
-}
-.way label {
-  display: grid;
-  grid-template-columns: 8.4rem minmax(0, 1fr);
-  align-items: center;
-  gap: 0.6rem;
-  font: 13.5px var(--display);
-  color: var(--muted);
-}
-.way input {
-  min-width: 0;
-  font: 600 18px var(--display);
-  font-stretch: 75%;
-  padding: 0.25rem 0.7rem;
-  color: var(--strong);
-}
-.way input.quiet {
-  font: 14.5px var(--sans);
-  color: var(--fg);
-}
-.kind-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
-  gap: 1.25rem;
-  align-items: start;
-}
-.kind-cols > section {
-  min-width: 0;
-  padding: 1rem 1.2rem 1.2rem;
-  border-radius: 16px;
-  background: var(--panel);
-  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
-}
-.kind-cols h2 {
-  font-size: 18px;
-  margin-bottom: 0.5rem;
-}
-.kind-cols * + h2 {
-  margin-top: 1.4rem;
-}
-.kind-cols .form {
-  margin-top: 0.8rem;
-}
 .rule {
   display: flex;
   gap: 0.6rem;
@@ -3133,12 +3006,6 @@ button.primary.danger {
 .rule select {
   padding: 0.1rem 0.5rem;
   font-size: 14px;
-}
-.kind-cols .pick {
-  display: grid;
-  gap: 0.25rem;
-  font: 13.5px var(--display);
-  color: var(--muted);
 }
 .pole-add button {
   font-size: 14px;
@@ -3170,10 +3037,6 @@ button.primary.danger {
 .wording input {
   width: 100%;
   padding: 0.3rem 0.5rem;
-}
-.kind-cols .hint {
-  font-size: 13px;
-  color: var(--muted);
 }
 .reads {
   margin: 0;
@@ -3576,28 +3439,6 @@ input.line:focus {
 .kind-editor {
   container: kind / inline-size;
 }
-@container kind (max-width: 759px) {
-  .link-map {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 1rem;
-  }
-  .ways {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-}
-@container kind (max-width: 459px) {
-  .link-map {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ways {
-    grid-row: auto;
-  }
-  .way label {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.2rem;
-  }
-}
 .type-editor {
   container: type / inline-size;
 }
@@ -3790,8 +3631,9 @@ input.line:focus {
   .toast,
   .sentence,
   .pole,
-  .kind-cols > section,
-  .way::after,
+  .kind-sentence,
+  .kind-more > *,
+  .ready-card,
   .track,
   .ties-key,
   .ties-card,

@@ -151,7 +151,8 @@ const screens: Record<string, () => Promise<unknown>> = {
   "the shortcuts": async () => (await universe(), keys("P"), fireEvent.click(screen.getByRole("option", { name: "Keyboard shortcuts" })), await settle()),
   "a kind's page": async () => (await universe(), await use(button("Reign 4")), await use(button("Add a field"))),
   "a new kind's page": async () => (await universe(), await use(button("New kind of relationship"))),
-  "a kind's review": async () => (await universe(), await use(button("New kind of relationship")), await use(button("Review and apply"))),
+  "a new kind begun": async () => (await universe(), await use(button("New kind of relationship")), await use(button(/^Maud is the parent of/))),
+  "a kind's review": async () => (await universe(), await use(button("Reign 4")), fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Rule" } }), await use(button("Review and apply"))),
   "a relationship's menu": async () => (await openIlse(), fireEvent.contextMenu(screen.getByRole("region", { name: "Relationships" }).querySelector("li.rel")!)),
   "a relationship being edited": async () => {
     await openIlse();
@@ -161,9 +162,20 @@ const screens: Record<string, () => Promise<unknown>> = {
   "adding a relationship": async () => {
     await openIlse();
     await use(button("Edit"));
-    await use(button("Add a relationship"));
-    await use(screen.getByRole("group", { name: "How is it related?" }).querySelector("button")!);
+    screen.getByRole("combobox", { name: "How is it related?" }).focus();
+    await settle();
+    expect(screen.getByRole("option", { name: /^rules/ })).toBeTruthy();
+  },
+  "a new kind made while adding": async () => {
+    await openIlse();
+    await use(button("Edit"));
+    const how = screen.getByRole("combobox", { name: "How is it related?" });
+    how.focus();
+    fireEvent.change(how, { target: { value: "hates" } });
+    fireEvent.keyDown(how, { key: "Enter" });
     fireEvent.change(screen.getByRole("combobox", { name: "Who?" }), { target: { value: "sa" } });
+    await settle();
+    expect(screen.getByRole("textbox", { name: "How it reads the other way" })).toBeTruthy();
   },
   "the chart of ties": async () => {
     await openIlse();
@@ -203,6 +215,7 @@ const screens: Record<string, () => Promise<unknown>> = {
     await universe();
     fireEvent.click(screen.getByRole("button", { name: "New kind of relationship" }));
     await settle();
+    fireEvent.click(button(/^Start from nothing/));
     fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
     await use(button("Close universe"));
     expect(screen.getByRole("dialog")).toBeTruthy();

@@ -94,6 +94,9 @@ const type = (name: string, value: string) => fireEvent.change(box(name), { targ
 const openLine = async (name: string) => {
   await click("Edit");
   await click(`Edit: ruled by ${name}`);
+  for (const later of ["Add where this is written", "Add a note"]) await click(later);
+  fireEvent.focus(box("From"));
+  box("From").focus();
 };
 const names = () => [...section().querySelectorAll(".rel")].map((li) => li.querySelector(".rel-name button, .line .who")!.textContent);
 
@@ -118,8 +121,8 @@ test("a_line_opens_as_a_sentence_and_saves_as_you_type", async () => {
 test("leaving_a_box_saves_at_once", async () => {
   await open();
   await openLine("Osric");
-  type("Source", "Chronicle");
-  fireEvent.blur(box("Source"));
+  type("Where this is written", "Chronicle");
+  fireEvent.blur(box("Where this is written"));
   await wait();
   expect(calls("update_relationship")[0].patch).toEqual({ source: "Chronicle" });
 });
@@ -217,37 +220,175 @@ test("problems_stand_beside_the_box_they_are_about", async () => {
   expect(section().textContent).toContain("Two at once");
 });
 
-const add = async () => {
-  await click("Edit");
-  await click("Add a relationship");
+const how = () => screen.getByRole<HTMLInputElement>("combobox", { name: "How is it related?" });
+const options = () => [...section().querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent!.trim());
+const phrase = async (text: string) => {
+  how().focus();
+  fireEvent.change(how(), { target: { value: text } });
+  await wait();
 };
-const who = () => screen.getByRole("combobox", { name: "Who?" });
+const enter = async (on: HTMLElement) => {
+  fireEvent.keyDown(on, { key: "Enter" });
+  await wait();
+};
+/** Edits, and begins a line with a phrase. */
+const addWith = async (text: string) => {
+  await click("Edit");
+  await phrase(text);
+  await enter(how());
+};
+const who = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Who?" });
 const name = async (text: string) => {
   fireEvent.change(who(), { target: { value: text } });
   await wait();
 };
 
-test("adding_offers_what_fits_then_who_and_opens_the_new_line", async () => {
+test("adding_is_one_line_by_keyboard_and_ready_for_the_next", async () => {
   await open();
-  await add();
-  const phrases = within(screen.getByRole("group", { name: "How is it related?" })).getAllByRole("button").map((b) => b.textContent!.trim());
-  expect(phrases).toEqual(["ruled by", "New kind…"]);
-  expect(document.activeElement).toBe(button("ruled by"));
-  await click("ruled by");
+  await click("Edit");
+  how().focus();
+  await wait();
+  // Only what fits a holding, from its side.
+  expect(options()).toEqual(["ruled byNoble"]);
+  await enter(how());
   expect(document.activeElement).toBe(who());
   await name("mau");
   expect(calls("find_entries").at(-1)).toEqual({ timeline: "canon", text: "mau", types: ["noble"] });
-  fireEvent.keyDown(who(), { key: "Enter" });
-  await wait();
+  await enter(who());
   expect(calls("add_relationship")).toEqual([{ timeline: "canon", entry: "land", kind: "reign", inverse: true, other: "maud" }]);
-  expect(screen.queryByRole("combobox", { name: "Who?" })).toBeNull();
+  expect([how().value, who().value]).toEqual(["", ""]);
+  expect(document.activeElement).toBe(how());
+  expect(options()).toEqual([]);
+  expect(screen.getByRole("status").textContent).toContain("Added: Orrenmark ruled by Maud");
+  await click("Dates and details");
   expect(document.activeElement).toBe(box("From"));
+});
+
+test("words_find_a_phrase_from_either_side_or_by_the_kinds_name", async () => {
+  await open();
+  await click("Edit");
+  for (const text of ["rules", "reign", "RUL by"]) {
+    await phrase(text);
+    expect(options()[0]).toBe("ruled byNoble");
+  }
+  await phrase("zzz");
+  expect(options()).toEqual(["Make a new kind: “zzz”"]);
+});
+
+test("who_first_leaves_only_the_phrases_that_fit_both", async () => {
+  instead = (cmd, args) => (cmd === "relationship_types" ? [...kinds, kind("near", "is near", "is near", [], [], { directed: false }), border] : cmd === "get_entry" && args.id === "maud" ? { ...land, id: "maud", type_id: "noble" } : undefined);
+  await open();
+  await click("Edit");
+  who().focus();
+  await name("mau");
+  expect(calls("find_entries").at(-1)!.types).toEqual([]);
+  await enter(who());
+  expect(document.activeElement).toBe(how());
+  expect(options()).toEqual(["is near", "ruled byNoble"]);
+  await phrase("ruled");
+  await enter(how());
+  expect(calls("add_relationship")[0]).toMatchObject({ kind: "reign", inverse: true, other: "maud" });
+});
+
+test("many_phrases_are_grouped_with_the_ones_used_last_first", async () => {
+  const many = Array.from({ length: 12 }, (_, i) => kind(`k${i}`, `does ${i}`, `done ${i}`, ["holding"], i % 2 ? ["noble"] : [], { used: i }));
+  instead = (cmd) => (cmd === "relationship_types" ? many : undefined);
+  localStorage.setItem("sws.phrases", "k3 false|gone true");
+  await open();
+  await click("Edit");
+  how().focus();
+  await wait();
+  expect(options().slice(0, 3)).toEqual(["does 3Noble", "does 11Noble", "does 10"]);
+  expect([...section().querySelectorAll(".head")].map((h) => h.textContent)).toEqual(["Used most", "With Holding", "With Noble", "With anyone or anything"]);
+});
+
+const makeKind = async () => {
+  const before = instead;
+  instead = (cmd, args) => (cmd === "save_relationship_type" ? { ...(args.kind as RelationshipType), id: "debt" } : before(cmd, args));
+  await open();
+  await addWith("owes a favour to");
+  await name("mau");
+  await enter(who());
+};
+const otherSide = () => screen.getByRole<HTMLInputElement>("textbox", { name: "How it reads the other way" });
+const saved = () => calls("save_relationship_type").map((c) => c.kind as RelationshipType);
+
+test("a_phrase_that_is_new_makes_its_kind_and_the_relationship_together", async () => {
+  await makeKind();
+  expect(document.activeElement).toBe(otherSide());
+  expect([otherSide().value, otherSide().placeholder]).toEqual(["", "is owed a favour by"]);
+  // The guess isn't taken unasked.
+  await enter(otherSide());
+  expect(within(section()).getByRole("alert").textContent).toContain("Say how it reads the other way");
+  expect(saved()).toEqual([]);
+  fireEvent.keyDown(otherSide(), { key: "Tab" });
+  await enter(otherSide());
+  expect(saved()).toMatchObject([{ id: "", name: "Owes a favour", forward_label: "owes a favour to", inverse_label: "is owed a favour by", directed: true, allowed_source_types: [], acyclic: false }]);
+  expect(calls("add_relationship")).toMatchObject([{ kind: "debt", inverse: false, other: "maud" }]);
+  await click("Set more about this kind");
+  expect(within(openPages()).getByRole("button", { name: "Edit Owes a favour", current: "page" })).toBeTruthy();
+});
+
+test.each(["ticked", "typed the same"])("a_new_kind_can_be_the_same_both_ways_(%s)", async (way) => {
+  await makeKind();
+  if (way === "ticked") fireEvent.click(screen.getByLabelText("the same both ways"));
+  else fireEvent.change(otherSide(), { target: { value: "Owes a favour to " } });
+  await click("Make the kind and add");
+  expect(saved()).toMatchObject([{ directed: false, inverse_label: "owes a favour to" }]);
+});
+
+test("a_refusal_after_the_kind_was_made_says_so_and_does_not_make_it_twice", async () => {
+  let refuse = true;
+  instead = (cmd) => (cmd === "add_relationship" && refuse ? Promise.reject({ kind: "Refused", message: "No." }) : undefined);
+  await makeKind();
+  fireEvent.change(otherSide(), { target: { value: "is owed by" } });
+  await enter(otherSide());
+  expect(within(section()).getByRole("alert").textContent).toBe("The new kind “Owes a favour” is saved, but the relationship isn't: No.");
+  expect([how().value, who().value]).toEqual(["owes a favour to", "Maud"]);
+  refuse = false;
+  await click("Add");
+  expect(saved().length).toBe(1);
+  expect(calls("add_relationship").map((c) => c.kind)).toEqual(["debt", "debt"]);
+});
+
+test("a_ready_made_kind_is_found_by_typing_and_asks_nothing_more", async () => {
+  instead = (cmd, args) => (cmd === "save_relationship_type" ? { ...(args.kind as RelationshipType), id: "lies" } : undefined);
+  await open();
+  await addWith("lies in");
+  await name("mau");
+  await enter(who());
+  expect(saved()).toMatchObject([{ name: "Location", inverse_label: "contains", acyclic: true }]);
+  expect(calls("add_relationship")).toMatchObject([{ kind: "lies", inverse: false }]);
+});
+
+test("a_phrase_that_is_there_but_does_not_fit_is_said", async () => {
+  await open();
+  await click("Edit");
+  await phrase("vassal of");
+  expect(section().textContent).toContain("“vassal of” is there already, but only from Noble to Noble.");
+});
+
+test("escape_closes_the_list_then_empties_the_line", async () => {
+  await open();
+  await click("Edit");
+  await phrase("ruled");
+  fireEvent.keyDown(how(), { key: "Escape" });
+  expect([how().value, options()]).toEqual(["ruled", []]);
+  fireEvent.keyDown(how(), { key: "Escape" });
+  expect(how().value).toBe("");
+});
+
+test("an_entry_dropped_on_the_section_starts_the_line", async () => {
+  await open();
+  await act(async () => void window.dispatchEvent(new CustomEvent("sws:entry-dropped", { detail: { id: "maud", name: "Maud" } })));
+  await wait();
+  expect(who().value).toBe("Maud");
+  expect(document.activeElement).toBe(how());
 });
 
 test("enter_before_the_matches_arrive_takes_the_first_and_makes_nothing_new", async () => {
   await open();
-  await add();
-  await click("ruled by");
+  await addWith("ruled by");
   fireEvent.change(who(), { target: { value: "mau" } });
   fireEvent.keyDown(who(), { key: "Enter" });
   await wait();
@@ -257,8 +398,7 @@ test("enter_before_the_matches_arrive_takes_the_first_and_makes_nothing_new", as
 
 test("a_new_entry_can_be_made_on_the_way", async () => {
   await open();
-  await add();
-  await click("ruled by");
+  await addWith("ruled by");
   await name("Bo");
   fireEvent.keyDown(who(), { key: "ArrowDown" });
   fireEvent.keyDown(who(), { key: "Enter" });
@@ -272,18 +412,13 @@ test("a_refusal_is_shown_in_the_cores_words_and_nothing_is_lost", async () => {
   Element.prototype.scrollIntoView = scroll;
   instead = (cmd) => (cmd === "add_relationship" ? Promise.reject({ kind: "Refused", message: "Not added, because it would run in a circle." }) : undefined);
   await open();
-  await add();
-  await click("ruled by");
+  await addWith("ruled by");
   await name("mau");
   fireEvent.keyDown(who(), { key: "Enter" });
   await wait();
   expect(within(section()).getByRole("alert").textContent).toBe("Not added, because it would run in a circle.");
   expect(scroll.mock.contexts).toContain(within(section()).getByRole("alert"));
-  expect((who() as HTMLInputElement).value).toBe("mau");
-  fireEvent.keyDown(who(), { key: "Escape" });
-  await wait();
-  expect(screen.queryByRole("combobox", { name: "Who?" })).toBeNull();
-  expect(document.activeElement).toBe(button("Add a relationship"));
+  expect(who().value).toBe("Maud");
 });
 
 test("removing_asks_nothing_and_shows_undo", async () => {
@@ -368,7 +503,8 @@ test("with_none_yet_there_is_a_section_to_add_to_only_while_editing", async () =
   await open();
   expect(screen.queryByRole("region", { name: "Relationships" })).toBeNull();
   await click("Edit");
-  expect(within(section()).getByRole("button", { name: "Add a relationship" })).toBeTruthy();
+  expect(how()).toBeTruthy();
+  expect(section().textContent).toContain("For example: Orrenmark is at war with the Salt Court");
 });
 
 /** A save that waits to be answered. */
@@ -388,18 +524,51 @@ const blur = async (name: string) => {
   await wait();
 };
 
-test.each([
-  ["0.05", ["0", ".0", "5"]],
-  ["1.05", ["1", ".0", "5"]],
-  ["100.01", ["1", "0", "0", ".0", "1"]],
-  ["-0.5", ["-0", ".5"]],
-])("strength_%s_stays_what_is_typed", async (text, keys) => {
+test("strength_is_a_word_to_press_and_pressing_it_again_clears_it", async () => {
   await open();
   await openLine("Osric");
-  for (const key of keys) type("Strength", box("Strength").value + key);
-  expect(box("Strength").value).toBe(text);
-  await blur("Strength");
-  expect(calls("update_relationship").at(-1)!.patch).toEqual({ strength: Number(text) });
+  await click("Strong");
+  expect(button("Strong").getAttribute("aria-pressed")).toBe("true");
+  await wait(600);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ strength: 4 });
+  await click("Strong");
+  await wait(600);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ strength: null });
+});
+
+test("another_number_as_strength_is_kept_until_it_is_replaced_or_cleared", async () => {
+  store[1].strength = 40;
+  store[0].strength = 2.5;
+  store[2].strength = 2;
+  await open();
+  expect(section().textContent).toContain("Strength: 40");
+  expect(section().textContent).toContain("Strength: 2.5");
+  expect(section().querySelector(".rel-strength")!.textContent!.trim()).toBe("Weak");
+  await openLine("Osric");
+  type("Notes", "x");
+  await wait(600);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ notes: "x" });
+  await click("Clear the strength");
+  await wait(600);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ strength: null });
+});
+
+test("an_untouched_line_shows_no_empty_boxes_and_a_used_one_shows_what_is_in_it", async () => {
+  store[1].notes = "Crowned early.";
+  store[0].status = "secret";
+  await open();
+  await click("Edit");
+  await click("Edit: ruled by Osric");
+  expect(within(section()).queryByLabelText("Where this is written")).toBeNull();
+  expect(box("Notes").value).toBe("Crowned early.");
+  expect(section().textContent).toContain("True in your world.");
+  // Emptied while typing, it stays under the cursor.
+  type("Notes", "");
+  expect(box("Notes").value).toBe("");
+  await click("Add where this is written");
+  expect(document.activeElement).toBe(box("Where this is written"));
+  await click("secret");
+  expect(box("How do things stand?").value).toBe("secret");
 });
 
 test("a_refused_part_is_kept_when_what_was_typed_meanwhile_is_saved", async () => {
@@ -410,15 +579,15 @@ test("a_refused_part_is_kept_when_what_was_typed_meanwhile_is_saved", async () =
   await openLine("Osric");
   type("Notes", "lost?");
   await blur("Notes");
-  type("Source", "Chronicle");
+  type("Where this is written", "Chronicle");
   await act(async () => first.fail({ kind: "Refused", message: "no notes" }));
   await wait(700);
   expect(box("Notes").value).toBe("lost?");
   expect(screen.getByText("Couldn't save: no notes")).toBeTruthy();
   await undoKey();
   expect(calls("restore_revision").length).toBe(0);
-  type("State", "secret");
-  await blur("State");
+  type("How do things stand?", "secret");
+  await blur("How do things stand?");
   expect(calls("update_relationship").at(-1)!.patch).toEqual({ notes: "lost?", status: "secret" });
   expect(screen.queryByText("Couldn't save: no notes")).toBeNull();
 });
@@ -540,16 +709,14 @@ test("removing_in_one_timeline_keeps_what_waits_for_another", async () => {
   expect(calls("update_relationship").length).toBeGreaterThan(before);
 }, 10000);
 
-test("a_cancelled_add_that_is_still_on_its_way_opens_nothing", async () => {
+test("an_add_that_is_still_on_its_way_does_not_take_the_focus_back", async () => {
   const slow = held();
   instead = (cmd) => (cmd === "add_relationship" ? slow.promise : undefined);
   await open();
-  await add();
-  await click("ruled by");
+  await addWith("ruled by");
   await name("mau");
   fireEvent.keyDown(who(), { key: "Enter" });
   await wait();
-  await click("Cancel");
   screen.getByLabelText("Name").focus();
   await act(async () => slow.done(line("maud", "Maud", 0, { id: "r-new" })));
   await wait();
@@ -560,8 +727,7 @@ test("a_cancelled_add_that_is_still_on_its_way_opens_nothing", async () => {
 test("an_entry_made_for_a_refused_add_shows_in_the_sidebar", async () => {
   instead = (cmd) => (cmd === "add_relationship" ? Promise.reject({ kind: "Refused", message: "no" }) : undefined);
   await open();
-  await add();
-  await click("ruled by");
+  await addWith("ruled by");
   await name("Bo");
   const before = calls("list_categories").length;
   fireEvent.keyDown(who(), { key: "ArrowDown" });
@@ -579,10 +745,11 @@ const withBorders = () => {
 test("matches_for_one_phrase_are_not_taken_for_another", async () => {
   withBorders();
   await open();
-  await add();
-  await click("borders");
+  await addWith("borders");
   await name("a");
-  fireEvent.click(button("ruled by"));
+  how().focus();
+  fireEvent.change(how(), { target: { value: "ruled" } });
+  fireEvent.keyDown(how(), { key: "Enter" });
   fireEvent.keyDown(who(), { key: "Enter" });
   await wait();
   expect(calls("add_relationship")[0]).toMatchObject({ kind: "reign", other: "maud" });
@@ -594,7 +761,7 @@ test("add_another_of_a_kind_that_is_the_same_both_ways_has_its_phrase_pressed", 
   await open();
   await act(async () => void fireEvent.click(within(await menuOn("Vail")).getByRole("menuitem", { name: "Add another “borders”…" })));
   await wait();
-  expect(button("borders").getAttribute("aria-pressed")).toBe("true");
+  expect(how().value).toBe("borders");
 });
 
 test("after_removing_a_line_above_the_open_one_the_focus_goes_to_another_lines_button", async () => {
@@ -610,7 +777,7 @@ test("a_focus_that_found_no_place_is_forgotten", async () => {
   await act(async () => void fireEvent.click(within(await menuOn("Osric")).getByRole("menuitem", { name: "Remove this relationship" })));
   await wait();
   await click("Edit");
-  expect(document.activeElement).not.toBe(button("Add a relationship"));
+  expect(document.activeElement).not.toBe(how());
 });
 
 test("a_double_click_on_the_bin_removes_one_line", async () => {

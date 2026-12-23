@@ -454,6 +454,7 @@ export function useShownError(error: string | null, banner: { current: HTMLEleme
     const form = shown.parentElement!;
     // The boxes a kind or a field can't do without, in the order they stand.
     const empty = [...form.querySelectorAll<HTMLInputElement>("input[data-needed]")].find((i) => !i.value.trim());
+    empty?.closest("details")?.setAttribute("open", "");
     shown.scrollIntoView?.({ block: "nearest" });
     (empty ?? shown).focus({ preventScroll: true });
   }, [error]);
