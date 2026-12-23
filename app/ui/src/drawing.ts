@@ -183,7 +183,8 @@ export function fill(canvas: HTMLCanvasElement, { seed, zoom, theme, how, pictur
   let turn = 0;
   let drawn = "";
   let [w, h, ratio] = [0, 0, 1];
-  const paint = (over: Layer) => {
+  /** At the size it was made for: the canvas may have another by now, and back at this one nothing is drawn again. */
+  const paint = (over: Layer, w: number, h: number, ratio: number) => {
     [canvas.width, canvas.height] = [w, h];
     const pen = canvas.getContext("2d");
     if (!pen) return;
@@ -199,17 +200,18 @@ export function fill(canvas: HTMLCanvasElement, { seed, zoom, theme, how, pictur
     told?.(over ? "picture" : "map");
   };
   const draw = () => {
-    const now = `${w} ${h} ${ratio}`;
+    const size = [w, h, ratio] as const;
+    const now = size.join(" ");
     if (!near || !w || !h || drawn === now) return;
     drawn = now;
     const mine = ++turn;
     const wanted = () => mine === turn;
-    if (!picture) return paint(null);
+    if (!picture) return paint(null, ...size);
     layer(picture, how, w, h, wanted).then(
-      (over) => wanted() && over !== undefined && paint(over),
+      (over) => wanted() && over !== undefined && paint(over, ...size),
       () => {
         if (!wanted()) return;
-        if (how !== "tile") paint(null);
+        if (how !== "tile") paint(null, ...size);
         told?.("bad");
       },
     );
