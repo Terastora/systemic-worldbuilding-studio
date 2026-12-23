@@ -729,3 +729,12 @@ A release build of `3e25965` and a universe of schema version 12, dark mode, 140
 | 8 | Open the other entry | Pass: its page shows the relationship |
 
 Found and fixed after the run, not run again by hand: kinds without a verb read "Who married to it" in the type editor, and in the narrow panel the line for someone new opened under the last side instead of its own. The corrections from the review came after this run too.
+
+After the review, a release build of `ac56e0f`:
+
+| # | Step | Result |
+|---|---|---|
+| 9 | Add someone to a side by "who?" | Pass: the line opens under its side |
+| 10 | Look for someone who is on it | Pass: "already on this side" stands at Maud of Vail |
+| 11 | Type a new name | Pass: only "New Noble" is offered |
+| 12 | Switch to Facts while someone is being added | Pass: the person waits under "Not on a side yet" and shows under Relationships |
