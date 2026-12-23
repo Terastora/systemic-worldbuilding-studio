@@ -5014,12 +5014,12 @@ article .holder > .fact-box {
 .chron li:hover {
   background: var(--hover);
 }
-.chron .when {
+.chron-when {
   text-align: right;
   font: 13.5px/1.4 var(--display);
   color: var(--muted);
 }
-.chron .what {
+.chron .happened {
   line-height: 1.45;
   color: var(--strong);
 }
@@ -5027,10 +5027,10 @@ article .holder > .fact-box {
   font-weight: inherit;
 }
 .chron em {
-  font-style: normal;
+  font: inherit;
   color: var(--muted);
 }
-.chron .from {
+.chron-from {
   max-width: 11rem;
   text-align: right;
   color: var(--muted);
@@ -5061,7 +5061,8 @@ article .holder > .fact-box {
 .chron li:first-child::before {
   top: 1rem;
 }
-.chron li:last-child::before {
+.chron li:last-child::before,
+.chron li:has(+ .unread)::before {
   bottom: calc(100% - 1rem);
 }
 .chron li:only-child::before,
@@ -5094,7 +5095,7 @@ article .holder > .fact-box {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-left: 1.6rem;
   }
-  .chron .when {
+  .chron-when {
     grid-column: 1 / -1;
     text-align: left;
   }

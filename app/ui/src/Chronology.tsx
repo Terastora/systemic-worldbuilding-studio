@@ -61,8 +61,8 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
       : { "data-picture": `${MOMENT}${m.field ? `field-${m.field}` : "date"}-${m.end === "ends" ? "to" : "from"}`, "data-name": what, "data-bare": true };
     return (
       <li key={i} className={m.unread ? "unread" : m.unsure ? "unsure" : undefined} {...about}>
-        <span className="when">{m.when}</span>
-        <span className="what">
+        <span className="chron-when">{m.when}</span>
+        <span className="happened">
           {r && r.other.id !== entry.id ? (
             <>
               {what}{" "}
@@ -78,7 +78,7 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
           {marks.map((mark, n) => mark && <span key={n}> {mark}</span>)}
           {(m.unread || m.backwards) && <span className="field-problem">{m.unread ? T.chronology.unread : T.chronology.backwards}</span>}
         </span>
-        <small className="from">{r ? (kind?.name ?? "") : T.chronology.own}</small>
+        <small className="chron-from">{r ? (kind?.name ?? "") : T.chronology.own}</small>
       </li>
     );
   };

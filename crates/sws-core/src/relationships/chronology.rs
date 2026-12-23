@@ -51,7 +51,7 @@ struct Place {
     unsure: bool,
 }
 
-/// Reads one end. The only place that knows how dates are counted: `stored` is what was worked out when it was
+/// Reads one end. Only this and `dated` know how dates are counted: `stored` is what was worked out when it was
 /// saved, for words this app doesn't know, and older than the words where the dates are the wrong way round.
 fn place(typed: &str, stored: Option<(i64, i64)>, days: u32) -> Option<Place> {
     let (first, last) = span(typed, days).or(stored)?;
