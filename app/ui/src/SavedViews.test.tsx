@@ -54,7 +54,8 @@ const openCrown = async () => {
   await click(sidebar().getByRole("button", { name: /^House/ }));
   await click(sidebar().getByRole("button", { name: "The Crown" }));
 };
-const openTies = async () => (await openCrown(), await click(button("Chart of ties")));
+const fromSidebar = (name: string) => within(screen.getByRole("navigation", { name: "Encyclopedia" })).getByRole("button", { name });
+const openTies = async () => (await openCrown(), await click(fromSidebar("Chart of ties")));
 const items = () => screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
 const choose = (name: string | RegExp) => click(screen.getByRole("menuitem", { name }));
 const query = () => invoke.mock.calls.filter(([cmd]) => cmd === "neighbourhood").at(-1)![1].query;

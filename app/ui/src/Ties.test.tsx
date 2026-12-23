@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Graph, GraphEdge, GraphNode } from "./api";
 import { drawGraph } from "./drawGraph";
-import { fit, layout, routes, toScreen } from "./graphLayout";
+import { fit, layout, routes, sizeOf, toScreen } from "./graphLayout";
 import { openPages } from "./testing";
 import Workspace from "./Workspace";
 
@@ -61,7 +61,8 @@ const openCrown = async () => {
   await click(within(sidebar()).getByRole("button", { name: /^House/ }));
   await click(within(sidebar()).getByRole("button", { name: "The Crown" }));
 };
-const openTies = async () => (await openCrown(), await click(button("Chart of ties")));
+const inSidebar = (name: string) => within(sidebar()).getByRole("button", { name });
+const openTies = async () => (await openCrown(), await click(inSidebar("Chart of ties")));
 const asked = () => invoke.mock.calls.filter(([cmd]) => cmd === "neighbourhood").map(([, a]) => a);
 const at = () => document.querySelector<HTMLElement>(".ties-at")!;
 const key = async (k: string) => (fireEvent.keyDown(at(), { key: k }), await settle());
@@ -73,7 +74,7 @@ const current = () => within(openPages()).getAllByRole("button").find((b) => b.g
 test("the_line_under_tools_opens_the_ties_of_the_entry_that_is_open", async () => {
   render(<Workspace universe={vael} onClose={() => {}} />);
   await settle();
-  await click(button("Chart of ties"));
+  await click(inSidebar("Chart of ties"));
   expect(screen.getByText(/^Open an entry first/)).toBeTruthy();
   expect(asked()).toEqual([]);
   cleanup();
@@ -82,7 +83,13 @@ test("the_line_under_tools_opens_the_ties_of_the_entry_that_is_open", async () =
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ties of The Crown");
   expect(asked()).toEqual([{ timeline: "canon", query: { centre: "crown", depth: 2, kinds: null, archived: false, unsure: true } }]);
   expect(screen.getByText("House. 3 entries within 2 steps, in Canon.")).toBeTruthy();
-  expect(button("Chart of ties").getAttribute("aria-current")).toBe("page");
+  expect(inSidebar("Chart of ties").getAttribute("aria-current")).toBe("page");
+});
+
+test("the_page_of_an_entry_leads_to_its_chart", async () => {
+  await openCrown();
+  await click(within(screen.getByRole("main")).getByRole("button", { name: "Chart of ties" }));
+  expect(current()).toBe("Ties of The Crown");
 });
 
 test("steps_kinds_and_ticks_ask_again_and_stay_for_the_next_entry", async () => {
@@ -251,11 +258,66 @@ test("what_is_drawn_never_depends_on_colour_alone", () => {
   const size = { w: 800, h: 600 };
   const kinds = ["blood", "oath", "reign"];
   drawGraph(pen as unknown as CanvasRenderingContext2D, {
-    graph, layout: plan, routes: routes(graph, plan), view: fit(plan, size, { left: 0, right: 0, top: 0, bottom: 0 }), size, covered: [], hover: null,
+    graph, layout: plan, routes: routes(graph, plan), view: fit(plan, size, { left: 0, right: 0, top: 0, bottom: 0 }), size, covered: [], hover: null, pictures: new Map(),
     lineOf: (k) => kinds.indexOf(k), shapeOf: () => 0, directed: () => true, chosen: "aldric", way: new Set(["crown", "t1", "aldric"]),
   }, { fg: "", strong: "", muted: "", accent: "", panel: "", mark: "", font: "x" });
   expect(written).toEqual(expect.arrayContaining(["The Crown", "Aldric", "Maud", "House Vail", "rules", "?", "1 step", "2 steps"]));
   expect(new Set(dashes)).toEqual(new Set(["", "0.1,6", "9,7"])); // whole, dotted, and unsure
+});
+
+test("an_entry_with_a_picture_shows_it_with_its_types_mark_beside_it", () => {
+  const drawn: [object, number][] = [];
+  const pen = new Proxy({} as Record<string, unknown>, {
+    get: (own, what) => own[what as string] ?? ((...a: unknown[]) => {
+      if (what === "drawImage") drawn.push([a[0] as object, a[3] as number]);
+      return what === "measureText" ? { width: 40 } : undefined;
+    }),
+  });
+  const graph = crown();
+  const plan = layout(graph, 1);
+  const size = { w: 800, h: 600 };
+  const picture = {} as HTMLCanvasElement;
+  const draw = (k: number) => drawGraph(pen as unknown as CanvasRenderingContext2D, {
+    graph, layout: plan, routes: routes(graph, plan), view: { k, x: 400, y: 300 }, size, covered: [], hover: null, pictures: new Map([["aldric", picture]]),
+    lineOf: () => 0, shapeOf: () => 0, directed: () => true, chosen: null, way: new Set(),
+  }, { fg: "", strong: "", muted: "", accent: "", panel: "", mark: "", font: "x" });
+  draw(1);
+  expect(drawn).toEqual([[picture, 2 * sizeOf(plan, { k: 1, x: 0, y: 0 }, 1, true)]]);
+  // Too small to make out: the mark says more.
+  draw(0.3);
+  expect(drawn.length).toBe(1);
+});
+
+test("the_picture_of_an_entry_is_chosen_from_its_card", async () => {
+  await openTies();
+  await key("ArrowUp");
+  const before = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: Args) => (cmd === "list_pictures" ? { "entry:aldric": "a1" } : before(cmd, args)));
+  const press = vi.spyOn(HTMLInputElement.prototype, "click");
+  await click(within(card()).getByRole("button", { name: "Choose a picture…" }));
+  const file = press.mock.contexts[0] as HTMLInputElement;
+  fireEvent.change(file, { target: { files: [new File(["x"], "aldric.png")] } });
+  await settle();
+  const [, sent] = invoke.mock.calls.find(([cmd]) => cmd === "set_picture")!;
+  expect(new TextDecoder().decode(sent)).toMatch(/^\["entry:aldric","aldric.png"\]/);
+  expect(within(card()).getByRole("button", { name: "Change picture…" })).toBeTruthy();
+  fireEvent.contextMenu(at());
+  expect(items()).toEqual(expect.arrayContaining(["Change picture…", "Go back to the mark"]));
+});
+
+test("a_picture_that_is_refused_is_told_and_stays_told", async () => {
+  await openTies();
+  await key("ArrowUp");
+  const before = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: Args) => {
+    if (cmd === "set_picture") throw { message: "this isn't a picture" };
+    return before(cmd, args);
+  });
+  const file = card().querySelector<HTMLInputElement>("input[type=file]")!;
+  fireEvent.change(file, { target: { files: [new File(["x"], "aldric.png")] } });
+  await settle();
+  await settle();
+  expect(screen.getByRole("alert").textContent).toBe("this isn't a picture");
 });
 
 test("a_change_anywhere_reads_the_ties_again_and_what_was_typed_is_saved_first", async () => {
@@ -264,7 +326,7 @@ test("a_change_anywhere_reads_the_ties_again_and_what_was_typed_is_saved_first",
   await openCrown();
   await click(button("Edit"));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "The Old Crown" } });
-  await click(button("Chart of ties"));
+  await click(inSidebar("Chart of ties"));
   const order = invoke.mock.calls.map(([cmd]) => cmd).filter((c) => c === "update_entry" || c === "neighbourhood");
   expect(order.indexOf("update_entry")).toBeLessThan(order.lastIndexOf("neighbourhood"));
   expect(order[0]).toBe("update_entry");
@@ -281,7 +343,7 @@ test("a_save_that_fails_is_not_tried_for_ever", async () => {
   await openCrown();
   await click(button("Edit"));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "The Old Crown" } });
-  await click(button("Chart of ties"));
+  await click(inSidebar("Chart of ties"));
   await settle();
   expect(asked().length).toBeLessThan(6);
   expect(invoke.mock.calls.filter(([cmd]) => cmd === "update_entry").length).toBeLessThan(6);

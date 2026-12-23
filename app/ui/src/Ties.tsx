@@ -1,9 +1,10 @@
-import { Archive, BookOpen, ChevronDown, CircleHelp, Crosshair, EyeOff, Filter, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Archive, BookOpen, ChevronDown, CircleHelp, Crosshair, EyeOff, Filter, ImagePlus, List, Maximize, Minus, Network, Pencil, Plus, Waypoints, X, ZoomIn, ZoomOut } from "lucide-react";
 import { type MouseEvent as Press, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType } from "./api";
+import { type CanonStatus, type Category, changes, errorMessage, type Graph, type GraphEdge, type GraphNode, neighbourhood, type RelationshipType, setPicture } from "./api";
 import { drawGraph, HIGH_CONTRAST, type Ink, LINES, readInk, SHAPES } from "./drawGraph";
-import { chain, finders, fit, hit, layout, routes, toScreen, type View } from "./graphLayout";
-import type { MenuItem } from "./pictures";
+import { useChartPictures } from "./chartPictures";
+import { chain, finders, fit, hit, layout, picturesShow, routes, toScreen, type View } from "./graphLayout";
+import { loadPictures, type MenuItem, usePicture } from "./pictures";
 import { SAVED_VIEW } from "./SavedViews";
 import { named, when } from "./shown";
 import { useTheme } from "./theme";
@@ -37,6 +38,8 @@ type Props = {
   /** Each entry that is read, for the menus of the tabs. */
   onRead: (id: string, archived: boolean) => void;
   onEditTie: (tie: string, on: { id: string; name: string }) => void;
+  /** Told above the page, where it stays. */
+  onError: (text: string | null) => void;
 };
 type Chosen = { node: string } | { edge: string } | null;
 /** Within it, Windows takes a second press for a double click unless the author chose otherwise. */
@@ -46,7 +49,7 @@ const icon = { size: 15, "aria-hidden": true } as const;
 const MARGIN = { left: 70, right: 70, top: 34, bottom: 44 };
 
 /** Who and what is tied to an entry, and how (#22): a chart, or the same as a list. */
-export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, saved, save, actions, onOpen, onCentre, onRead, onEditTie }: Props) {
+export default function Ties({ timeline, timelineName, centre, kinds, types, statuses, view, onView, saved, save, actions, onOpen, onCentre, onRead, onEditTie, onError }: Props) {
   const [answer, setAnswer] = useState<{ at: string; steps: number; graph: Graph } | null>(null);
   const [problem, setProblem] = useState<{ at: string; text: string; gone: boolean } | null>(null);
   const [choice, setChoice] = useState<{ at: string; what: Chosen; held?: boolean }>({ at: "", what: null });
@@ -254,6 +257,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
           <div className="row">
             {node.step > 0 && <button type="button" className="primary" onClick={() => (chart.current?.focus(), onCentre(node))}>{T.ties.makeCentre}</button>}
             <button type="button" onClick={() => onOpen(node)}>{T.common.open}</button>
+            <PictureButton owner={`entry:${node.id}`} onError={onError} />
           </div>
         </>
       )}
@@ -455,6 +459,38 @@ function TiesList({ graph, centre, chosen, words, onOpen, onCentre }: { graph: G
   );
 }
 
+/** Chooses the entry's picture, which its page, its card and the chart show. */
+function PictureButton({ owner, onError }: { owner: string; onError: (text: string | null) => void }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const has = usePicture(owner);
+  return (
+    <>
+      <button type="button" aria-disabled={busy} onClick={() => busy || file.current!.click()}>
+        <ImagePlus {...icon} /> {has ? T.pictures.change : T.pictures.choose}
+      </button>
+      {busy && <span role="status" className="sr-only">{T.pictures.saving}</span>}
+      <input
+        ref={file}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          e.target.value = "";
+          if (!picked) return;
+          onError(null);
+          setBusy(true);
+          setPicture(owner, picked)
+            .then(loadPictures)
+            .catch((err) => onError(errorMessage(err)))
+            .finally(() => setBusy(false));
+        }}
+      />
+    </>
+  );
+}
+
 type ChartActions = { fit: () => void; redraw: () => void; zoom: (by: number) => void; focus: () => void };
 type Looks = { lineOf: (kind: string) => number; shapeOf: (type: string) => number; directed: (kind: string) => boolean };
 /** The canvas. What is chosen has a button of its own over it, which holds the focus and says what the keyboard is on. */
@@ -508,6 +544,10 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
     return { graph, layout: places, routes: routes(graph, places) };
   }, [graph, stretch]);
 
+  /** Whether pictures are large enough to be seen, since the chart was opened. */
+  const [large, setLarge] = useState(false);
+  const pictures = useChartPictures(graph, large);
+
   /** Where the chart was moved to, by the author or aside for what is chosen (`aside`); null shows all of it. */
   const moved = useRef<(View & { aside?: boolean }) | null>(null);
   const shownAt = useRef("");
@@ -536,6 +576,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
       return;
     }
     const view = seen();
+    if (picturesShow(plan.layout, view)) setLarge(true);
     const p = toScreen(view, plan.layout.places.get(focused.id)!);
     if (at.current) at.current.style.translate = `${Math.max(0, Math.min(size.w, p.x))}px ${Math.max(0, Math.min(size.h, p.y))}px`;
     const pen = ink && canvas.current?.getContext("2d");
@@ -548,7 +589,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
       return r ? [{ x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }] : [];
     });
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
-    drawGraph(pen, { ...plan, view, size, ...looks, chosen: nodeId ?? edgeId, way, hover: hover.current, covered }, ink);
+    drawGraph(pen, { ...plan, view, size, ...looks, chosen: nodeId ?? edgeId, way, hover: hover.current, covered, pictures }, ink);
   };
   const drawRef = useRef(draw);
   drawRef.current = draw;
@@ -620,7 +661,7 @@ function Chart({ graph, place, fitted, held, name, chosen, onChoose, onCentre, a
   const pointed = (e: { clientX: number; clientY: number }) => {
     if (!plan) return null;
     const from = canvas.current!.getBoundingClientRect();
-    return hit(plan.layout, plan.routes, seen(), e.clientX - from.left, e.clientY - from.top);
+    return hit(plan.layout, plan.routes, seen(), e.clientX - from.left, e.clientY - from.top, (id) => pictures.has(id));
   };
   const drag = useRef<{ x: number; y: number; view: View; moved: boolean } | null>(null);
   /** What the first of two presses hit: by the second, something else may be there. */
