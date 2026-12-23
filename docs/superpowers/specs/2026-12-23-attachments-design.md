@@ -1,6 +1,6 @@
 # Pictures and files on entries (#24, the rest)
 
-**Status:** approved with every recommendation; the core (step 1) is built, as schema version 8 and export format 4, not the numbers below. Written 2026-12-22. Screens: `mockup.html` in this folder. Written against `ac4051d`.
+**Status:** approved with every recommendation; built: the core (step 1, as schema version 8 and export format 4, not the numbers below) and the screens (steps 2 and 3). Written 2026-12-22. Screens: `mockup.html` in this folder. Written against `ac4051d`.
 
 **Goal:** an entry can hold as many pictures and files as the author likes: a town's street plan, the arms of its harbourmasters, the PDF of its ledger.
 

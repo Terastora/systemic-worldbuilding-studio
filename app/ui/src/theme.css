@@ -396,6 +396,7 @@ small,
 .workspace {
   position: relative;
   overflow: hidden;
+  overflow: clip; /* Hidden could still be scrolled by a jump to something in the page. */
   height: 100vh;
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr) 306px;
@@ -2136,7 +2137,7 @@ button.primary.danger {
 }
 .toast {
   position: fixed;
-  z-index: 9;
+  z-index: 11; /* above a dialog: what is done in the large view is said here too */
   bottom: 1.4rem;
   left: 50%;
   translate: -50% 0;
@@ -2735,6 +2736,325 @@ button.primary.danger {
   color: var(--link);
   font-weight: 400;
 }
+/* Pictures and files on entries (#24): under the article, and the unused ones on the overview. */
+.kept {
+  scroll-margin-top: 1rem;
+  margin-top: 2.6rem;
+}
+/* Clear of the bar over the text. */
+.page:has(.editor-bar) .kept {
+  scroll-margin-top: 6.5rem;
+}
+.kept:focus-visible {
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.kept h2 {
+  font-size: 22px;
+  margin: 0 0 0.9rem;
+}
+.gallery,
+.papers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2rem 1rem;
+}
+/* What is left of the last row, so that a single picture doesn't fill it. */
+.gallery::after {
+  content: "";
+  flex: 1.2 1 0;
+}
+.gallery li {
+  flex: var(--r) 1 calc(var(--r) * 150px);
+  min-width: 0;
+  max-width: calc(var(--r) * 260px); /* so 260px high at most, also alone in its row */
+}
+.plate {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: var(--r);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.plate:has(.look:hover) {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow);
+}
+.look {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+}
+.look:focus-visible {
+  outline-width: 3px;
+  outline-offset: -3px;
+}
+.print {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lost {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.gallery p {
+  margin: 0.55rem 0.1rem 0;
+  font: italic 14px/1.45 var(--serif);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.gallery textarea.edit {
+  margin: 0.3rem 0 0;
+  min-height: 2.2em;
+  font: italic 14px/1.45 var(--serif);
+  resize: none;
+  field-sizing: content;
+}
+.off {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 0.4rem;
+  border: 0;
+  background: var(--panel);
+  color: var(--strong);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.off:hover {
+  background: var(--raised);
+}
+.plate.coming {
+  display: grid;
+  place-items: center;
+  padding: 0.5rem;
+  text-align: center;
+  font: 14px/1.5 var(--display);
+  color: var(--strong);
+  overflow-wrap: anywhere;
+  background: repeating-linear-gradient(115deg, var(--raised) 0 14px, var(--bg) 14px 28px);
+}
+.coming small {
+  display: block;
+}
+.papers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  padding: 0.7rem 0.2rem;
+  border-top: 1px solid var(--border);
+}
+.papers li:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.papers li.on {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+  padding-left: 0.8rem;
+}
+.paper {
+  flex: none;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1px;
+  width: 46px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  color: var(--link);
+  background: var(--raised);
+  border-radius: 3px 14px 3px 3px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+  overflow: hidden;
+}
+.paper b {
+  font: 600 10px var(--display);
+  color: var(--fg);
+  letter-spacing: 0.04em;
+}
+.wide .paper {
+  width: 74px;
+}
+button.paper.seen {
+  position: relative;
+  display: block;
+  border-radius: 8px;
+}
+button.paper.seen:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.what {
+  flex: 1 1 9rem;
+  min-width: 0;
+  display: grid;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.what strong {
+  font: 600 16px/1.35 var(--display);
+  color: var(--strong);
+}
+.what em {
+  font: italic 14px/1.45 var(--serif);
+}
+.what .was {
+  font: 14px var(--sans);
+}
+.papers small {
+  white-space: nowrap;
+}
+input.line {
+  width: 100%;
+  padding: 0.1rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+  border-radius: 0;
+  background: none;
+  font: italic 14px/1.45 var(--serif);
+}
+input.line:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 1px var(--accent);
+}
+.landing {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.8rem;
+  margin-top: 2rem;
+  padding: 1.4rem 1.5rem;
+  border: 2px dashed var(--accent);
+  border-radius: 16px;
+}
+.landing strong {
+  flex: 1 0 100%;
+  font: 600 20px var(--display);
+  color: var(--strong);
+}
+.landing small {
+  flex: 1 0 100%;
+}
+.landing .chart {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.5;
+}
+.landing .chart::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--bg) 30%, transparent);
+}
+.landing kbd {
+  padding: 0 0.35rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font: 12px var(--sans);
+}
+/* A file is being held over the page. */
+.page.taking {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.page.taking .landing {
+  border-style: solid;
+}
+/* In sight wherever the page is, also after a drop far above; the toast has its place below. */
+.notes-stack {
+  position: sticky;
+  bottom: 1rem;
+  z-index: 2;
+}
+.banner.notes {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.banner.notes p {
+  margin: 0;
+}
+.banner.notes button {
+  flex: none;
+  color: inherit;
+}
+/* One picture over the whole window. */
+.viewer.dialog-backdrop {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  place-items: stretch;
+  background: var(--panel);
+}
+.viewer:focus-visible {
+  outline: none;
+}
+.viewer-picture {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-height: 0;
+  padding: 1rem 1rem 0;
+}
+.viewer-picture canvas {
+  object-fit: contain; /* until it is drawn anew for another window size */
+  max-width: 100%;
+  max-height: 100%;
+}
+.viewer footer {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 1rem;
+}
+.viewer footer p {
+  flex: 1;
+  min-width: 0;
+  max-height: 7em;
+  margin: 0;
+  overflow-y: auto;
+  font: italic 16px/1.45 var(--serif);
+  overflow-wrap: anywhere;
+}
+.viewer footer small {
+  font: 13px var(--sans);
+  white-space: nowrap;
+}
+.viewer footer button {
+  flex: none;
+}
+@media (max-width: 599px) {
+  .viewer footer .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 /* The window's size (#14). What stands in a column follows the column's width (container queries); what the
    window itself decides (the details, the sidebar, the top bar) follows the window's, and the workspace says so. */
 .rels {
@@ -3015,7 +3335,10 @@ button.primary.danger {
   .pole,
   .kind-cols > section,
   .way::after,
-  .track {
+  .track,
+  .plate,
+  .paper,
+  .viewer {
     border: 1px solid;
   }
   .track b {

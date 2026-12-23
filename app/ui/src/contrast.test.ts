@@ -33,6 +33,7 @@ const pairs: [string, string[], number][] = [
   ...["fg", "strong", "muted", "link"].map((c): [string, string[], number] => [c, ["selected", "raised"], 4.5]),
   ["muted", ["selected", "panel"], 4.5],
   ["strong", ["selected", "panel"], 4.5],
+  ...["fg", "strong", "muted"].map((c): [string, string[], number] => [c, ["selected", "bg"], 4.5]), // a picked unused file
   ["muted", ["hover", "panel"], 4.5],
   ["accent-fg", ["accent"], 4.5],
   ["tag-fg", ["tag-bg"], 4.5],

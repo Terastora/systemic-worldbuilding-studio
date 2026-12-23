@@ -2,6 +2,7 @@ import { Archive, Check, FileClock, Pencil, RotateCcw, Trash2, X } from "lucide-
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   calendarYearDays,
+  type Attachment,
   type CanonStatus,
   type DeleteOutcome,
   deleteEntry,
@@ -21,6 +22,7 @@ import {
   type TypeInfo,
   updateEntry,
 } from "./api";
+import { KEPT } from "./Attachments";
 import BodyEditor from "./BodyEditor";
 import { keepFocus, useDialogFocus } from "./dialog";
 import { entityHref, escapeLabel } from "./markdown";
@@ -50,12 +52,12 @@ export function plainTicks(text: string, yearDays: number): number | null {
 
 const SAVE_DELAY = 500;
 const RETRY_DELAY = 3000;
-type Status = "idle" | "saving" | "saved" | "error";
+export type Status = "idle" | "saving" | "saved" | "error";
 /** A waiting save: of an entry, or (`of`: the page's entry) of one of its relationships, `id` being that one's. */
 type Job = { timeline: string; id: string; patch: EntryPatch; of?: undefined } | { timeline: string; id: string; patch: RelationshipPatch; of: string };
 const sameTarget = (a: Job, b: Job) => a.timeline === b.timeline && a.id === b.id;
 /** Errors that may clear up by themselves (a busy disk); anything else is reported and not retried. */
-const transient = (err: unknown) => {
+export const transient = (err: unknown) => {
   const kind = err && typeof err === "object" && "kind" in err ? String((err as { kind: unknown }).kind) : "";
   return kind === "" || kind === "Db" || kind === "Io";
 };
@@ -663,7 +665,14 @@ function FieldValue({ f, value, ed, onOpen }: { f: FieldDef | undefined; value: 
   return <>{show(value)}</>;
 }
 
-export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e: EntrySummary) => void; onShared: () => void }) {
+/** Goes to a part of the page, with the focus. */
+const jumpTo = (id: string) => {
+  const part = document.getElementById(id);
+  part?.scrollIntoView?.({ block: "start" });
+  part?.focus({ preventScroll: true });
+};
+
+export function EntryDetails({ ed, kept, onOpen, onShared }: { ed: Editor; kept: Attachment[]; onOpen: (e: EntrySummary) => void; onShared: () => void }) {
   const e = ed.draft;
   if (!e) return null;
   const attrs = parse(e.attributes);
@@ -757,6 +766,23 @@ export function EntryDetails({ ed, onOpen, onShared }: { ed: Editor; onOpen: (e:
       {(ed.editing || e.tags.length > 0) && <h2 className="side-heading">{T.common.tags}</h2>}
       <Chips words={T.entry.tag} items={e.tags} editing={ed.editing} onChange={(v) => shared(setTags(e.id, v), { tags: v })} />
       {problem("") && <p className="field-problem">{problem("")}</p>}
+      {kept.length > 0 && (
+        <>
+          <h2 className="side-heading">{T.files.kept}</h2>
+          <ul className="tree">
+            {([[KEPT.pictures, T.files.pictureCount, kept.filter((a) => a.picture).length], [KEPT.files, T.files.fileCount, kept.filter((a) => !a.picture).length]] as const).map(
+              ([id, words, n]) =>
+                n > 0 && (
+                  <li key={id}>
+                    <button type="button" className="tree-item leaf link" onClick={() => jumpTo(id)}>
+                      {words(n)}
+                    </button>
+                  </li>
+                ),
+            )}
+          </ul>
+        </>
+      )}
       <h2 className="side-heading">{T.entry.linkedFrom}</h2>
       {e.linked_from.length === 0 ? (
         <p className="side-empty">{T.entry.noLinks}</p>

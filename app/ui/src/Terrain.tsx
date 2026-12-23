@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { pictureData } from "./api";
 import { drawTerrain, PALETTES } from "./drawTerrain";
 import { usePicture } from "./pictures";
+import { scaled } from "./Print";
 import { useTheme } from "./theme";
 
 /** Fills its parent with the owner's picture, or a drawn map if it has none. Decoration only, so assistive technology skips it. */
@@ -23,19 +24,23 @@ export default function Terrain({ owner, seed, zoom = 250 }: { owner: string; se
     const drawPicture = async (w: number, h: number) => {
       const image = await createImageBitmap(new Blob([await pictureData(owner)]));
       if (live && drawn === `${w}x${h}`) {
-        canvas.width = w;
-        canvas.height = h;
         const scale = Math.max(w / image.width, h / image.height);
-        const pen = canvas.getContext("2d")!;
-        pen.imageSmoothingQuality = "high";
-        // Cropped to fit, keeping more of the top: that is where faces and skylines are.
-        pen.drawImage(image, (w - image.width * scale) / 2, (h - image.height * scale) * 0.35, image.width * scale, image.height * scale);
+        const [iw, ih] = [Math.round(image.width * scale), Math.round(image.height * scale)];
+        await scaled(image, [iw, ih], (sharp) => {
+          if (!live || drawn !== `${w}x${h}`) return;
+          canvas.width = w;
+          canvas.height = h;
+          const pen = canvas.getContext("2d")!;
+          pen.imageSmoothingQuality = "high";
+          // Cropped to fit, keeping more of the top: that is where faces and skylines are.
+          pen.drawImage(sharp, Math.round((w - iw) / 2), Math.round((h - ih) * 0.35), iw, ih);
+        });
       }
       image.close();
     };
     const draw = () => {
-      // More pixels than this only cost time: the map is soft.
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+      // More pixels than this only cost time for a map, which is soft; a picture gets all the screen has.
+      const ratio = Math.min(window.devicePixelRatio || 1, picture ? Infinity : 1.5);
       const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
       if (!shown || !w || !h || drawn === `${w}x${h}`) return;
       drawn = `${w}x${h}`;

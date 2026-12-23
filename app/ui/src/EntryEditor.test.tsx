@@ -56,6 +56,7 @@ beforeEach(() => {
     own_version: true,
     aliases: [],
     tags: [],
+    attachments: [],
   };
   saved = [];
   personType.fields = [f("title"), f("age", { kind: "number", min: 0 }), f("house", { kind: "reference", target_type: "faction" })];
