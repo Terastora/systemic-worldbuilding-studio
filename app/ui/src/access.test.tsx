@@ -158,6 +158,7 @@ const screens: Record<string, () => Promise<unknown>> = {
   "a selection among the folders": async () => (await openFolder(), fireEvent.click(button("Saltmarch"), { ctrlKey: true }), expect(screen.getByText("1 entry selected")).toBeTruthy()),
   "the folders in a drawer": async () => (atWidth(480), (withFolders = true), await universe(), await use(button("Sidebar"))),
   "the right-click menu": async () => (await openIlse(), fireEvent.contextMenu(page())),
+  "a tab's menu": async () => (await openIlse(), fireEvent.contextMenu(within(openPages()).getByRole("button", { name: "Ilse Varn" }))),
 };
 for (const [name, show] of Object.entries(screens))
   test(`the checker finds nothing on ${name}`, async () => {

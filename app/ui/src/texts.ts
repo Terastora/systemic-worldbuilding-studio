@@ -217,6 +217,12 @@ export const T = {
     undone: (what: string) => `Undone: ${what}`,
     redone: (what: string) => `Done again: ${what}`,
   },
+  tabs: {
+    close: "Close",
+    others: "Close others",
+    right: "Close those to the right",
+    all: "Close all",
+  },
   workspace: {
     skip: "Skip to the page",
     overview: "Overview",
