@@ -162,6 +162,8 @@ test("dates_take_year_and_day_and_flag_what_they_cannot_read", async () => {
   await edit();
   fireEvent.change(await within(details()).findByLabelText("From"), { target: { value: "year 389" } });
   await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string)).toEqual({ from: { entered: "year 389" } }), { timeout: 2000 });
+  // The core's answer has to be there first.
+  await screen.findByText("Saved");
   fireEvent.change(within(details()).getByLabelText("To"), { target: { value: "sometime" } });
   // Kept as typed, never thrown away; the core says that it couldn't read it.
   await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string).to).toEqual({ entered: "sometime" }), { timeout: 2000 });
