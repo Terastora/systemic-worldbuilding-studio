@@ -8,6 +8,9 @@ mod entries;
 mod error;
 mod events;
 mod export;
+// Nothing calls it before calculated fields (#23, part 2); then this line warns and goes.
+#[cfg_attr(not(test), expect(dead_code))]
+mod expression;
 mod folders;
 mod history;
 mod links;

@@ -166,7 +166,22 @@ pub fn plain_count_ticks(text: &str, year_days: u32) -> Option<i64> {
     if day < 1 || day > i64::from(year_days) {
         return None;
     }
-    year.checked_mul(i64::from(year_days))?.checked_add(day - 1)
+    year_start(year, year_days)?.checked_add(day - 1)
+}
+
+/// The day a year begins on.
+pub(crate) fn year_start(year: i64, year_days: u32) -> Option<i64> {
+    year.checked_mul(i64::from(year_days))
+}
+
+/// The year a day lies in.
+pub(crate) fn year_of(day: i64, year_days: u32) -> i64 {
+    day.div_euclid(i64::from(year_days))
+}
+
+/// Whole years from one day to another: negative if `to` is the earlier one.
+pub(crate) fn whole_years(from: i64, to: i64, year_days: u32) -> i64 {
+    (to - from) / i64::from(year_days)
 }
 
 /// Creates an index for every key some type marks searchable and drops the rest.
