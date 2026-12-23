@@ -3880,8 +3880,8 @@ input.line:focus {
 }
 .entry-cols.with-contents {
   display: grid;
-  grid-template-columns: 14.5rem minmax(0, 1fr);
-  gap: 2.5rem;
+  grid-template-columns: clamp(11.5rem, 22%, 14.5rem) minmax(0, 1fr);
+  gap: clamp(1.5rem, 3%, 2.5rem);
 }
 .entry-text {
   min-width: 0;

@@ -18,6 +18,10 @@ test("skipped_levels_stand_under_the_nearest_higher_one_and_empty_headings_are_l
   expect(lines.map((l) => l.part)).toEqual([false, false, false, false, false, true]);
 });
 
+test("a_heading_in_a_quotation_is_not_one_of_the_article", () => {
+  expect(readLines(at('<div class="doc"><h2>A</h2><blockquote><h2>Quoted</h2></blockquote><h2>B</h2></div>')).lines.map((l) => l.text)).toEqual(["A", "B"]);
+});
+
 test("two_headings_of_the_same_name_are_told_apart", () => {
   const { lines } = readLines(at('<div class="doc"><h2>Early years</h2><h2>Exile</h2><h2>Early years</h2></div>'));
   expect(new Set(lines.map((l) => l.key)).size).toBe(3);

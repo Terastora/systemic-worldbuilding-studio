@@ -16,7 +16,7 @@ export type ContentsActions = {
 const TOP = "";
 const STORE = "sws.contents";
 /** The page's width from which the list has room beside the text. */
-const ROOMY = 900;
+const ROOMY = 780;
 /** Longer lists show the parts of the chapter being read only. */
 const MANY = 12;
 const icon = { size: 15, "aria-hidden": true } as const;

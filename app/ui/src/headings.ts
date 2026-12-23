@@ -9,7 +9,7 @@ export function readLines(root: HTMLElement): { lines: Line[]; worth: boolean } 
   for (const el of root.querySelectorAll<HTMLElement>(".doc :is(h1, h2, h3, h4, h5, h6), [data-part]")) {
     const part = "part" in el.dataset;
     const text = (part ? el.getAttribute("aria-label") : el.textContent)?.trim();
-    if (!text) continue;
+    if (!text || el.closest("blockquote")) continue; // A quoted heading is part of what is quoted.
     const level = part ? 0 : Number(el.tagName[1]);
     while (above.length && above.at(-1)!.level >= level) above.pop();
     // Headings of the same name differ by which of them it is.
