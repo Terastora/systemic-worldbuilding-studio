@@ -412,7 +412,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   );
 
   return (
-    <section ref={section} className={`rels${editing ? " editing" : ""}`} aria-label={T.relationships.heading}>
+    <section ref={section} className={`rels${editing ? " editing" : ""}`} aria-label={T.relationships.heading} data-part>
       {error && <p role="alert" className="banner">{error}</p>}
       {withPlain && (
         <div className="rel-plain">

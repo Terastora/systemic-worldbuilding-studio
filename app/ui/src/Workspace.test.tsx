@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Category } from "./bindings/Category";
 import type { Entry } from "./bindings/Entry";
@@ -49,8 +49,8 @@ let categories: Category[] = [];
 let entries: Record<string, EntrySummary[]> = {};
 beforeEach(() => {
   categories = [
-    { type_id: "person", key: "person", name: "Characters", count: 2 },
-    { type_id: "place", key: "place", name: "Places", count: 1 },
+    { type_id: "person", key: "person", name: "Characters", count: 2, parent_type_id: null },
+    { type_id: "place", key: "place", name: "Places", count: 1, parent_type_id: null },
   ];
   entries = {
     person: [
@@ -98,7 +98,7 @@ test("opening_an_entry_shows_its_article_and_infobox", async () => {
   await openEntry("Characters", "Ilse Varn");
   const article = await screen.findByRole("article");
   expect(within(article).getByRole("heading", { level: 1 }).textContent).toBe("Ilse Varn");
-  expect(within(article).getByText(/Characters/)).toBeTruthy();
+  expect(within(article).getByText(/^Characters ·/)).toBeTruthy();
   expect(within(article).getByText("Canon")).toBeTruthy();
   expect(within(article).getByText("Rose to power after the Drowned Year.")).toBeTruthy();
   const details = screen.getByRole("complementary", { name: "Details" });
@@ -300,7 +300,7 @@ test("new_type_creates_it_reloads_the_sidebar_and_opens_its_editor", async () =>
   const base = invoke.getMockImplementation()!;
   invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
     if (cmd === "create_type") {
-      categories = [...categories, { type_id: "faction", key: "factions", name: "Factions", count: 0 }];
+      categories = [...categories, { type_id: "faction", key: "factions", name: "Factions", count: 0, parent_type_id: null }];
       return Promise.resolve(typeInfo("faction", "Factions"));
     }
     if (cmd === "get_type") return Promise.resolve(typeInfo(args.id, "Factions"));
@@ -457,7 +457,7 @@ test("undo_outside_text_boxes_restores_the_save_before_and_says_what", async () 
   fireEvent.keyDown(filter, { key: "z", ctrlKey: true });
   fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
   await screen.findByText("Undone: Summary");
-  expect(document.querySelector(".lede")!.textContent).toBe("As before");
+  await waitFor(() => expect(document.querySelector(".lede")!.textContent).toBe("As before"));
   expect(invoke.mock.calls.filter((c) => c[0] === "restore_revision")).toEqual([["restore_revision", { timeline: "canon", id: "ilse", seq: 1, archiving: true }]]);
 });
 

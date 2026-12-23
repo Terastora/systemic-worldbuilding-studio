@@ -609,3 +609,14 @@ Not run: the same on Linux by hand; light; a screen reader.
 | 3 | The same for two more; two steps, then four | Pass: pictures get smaller with the chart, the type's mark stays at their edge |
 | 4 | Right-click an entry | Pass: all actions, with "Change picture…" and "Go back to the mark" at the end |
 | 5 | "Go back to the mark" | Pass: the square is back |
+
+## 2026-12-23 — Contents and facts, Windows 11, release build of the branch, dark, 1400×900 and 480×800
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open an article with eight headings, one of them quoted | Pass: the list stands beside the text, without the quoted one; the way up is over the name |
+| 2 | Click "The weir dispute", then "Relationships" | Pass: each is at the top of the page and marked |
+| 3 | Edit, click "Death and legacy", type | Pass: the letters are at that heading, the list follows, "Saved" |
+| 4 | Facts while editing, back to Article | Pass: the fields are in the middle; the typed text is there |
+| 5 | 480 pixels wide, **Contents**, "Reign" | Pass: the list opens under its button and closes after the jump |
+| 6 | An article of 97,000 words and 300 headings, scrolled through 60,000 pixels | Pass: median 7 ms a frame, longest 15 ms; only the chapter being read is open |

@@ -34,7 +34,7 @@ afterEach(() => {
 });
 const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(200)));
 const show = async () => {
-  render(<Search timeline="canon" types={[{ type_id: "p", key: "p", name: "People", count: 2 }]} save={save} onOpen={onOpen} onClose={onClose} />);
+  render(<Search timeline="canon" types={[{ type_id: "p", key: "p", name: "People", count: 2, parent_type_id: null }]} save={save} onOpen={onOpen} onClose={onClose} />);
   await settle();
   return screen.getByRole("combobox", { name: "Search everything" });
 };
