@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { changes, createFolder, deleteFolder, type EntrySummary, errorMessage, type Filing, filterFiled, type FiledMatches, type Folder, folderEntries, type Folders, listFolders, moveToFolder, renameFolder } from "./api";
 import { type Command, Palette, type PaletteWords } from "./Commands";
 import type { MenuItem, Target } from "./pictures";
+import { ENTRY_DROPPED } from "./Relationships";
 import { named } from "./shown";
 import { T } from "./texts";
 
@@ -260,6 +261,7 @@ export default function FolderTree(p: Props) {
       if (!dragging) return;
       eatClick();
       const to = targetAt(u.target as Element);
+      if (what.entries.length === 1 && (u.target as Element).closest(".rels")) window.dispatchEvent(new CustomEvent(ENTRY_DROPPED, { detail: { id: what.entries[0], name: what.name } }));
       if (live.current.goes(what, to)) live.current.drop(what, to!);
     };
     /** Gives the drag up while the button is still down: letting go is no click then. */

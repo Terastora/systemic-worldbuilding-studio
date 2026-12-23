@@ -9,5 +9,6 @@ export default defineConfig({
   server: { port: 1420, strictPort: true },
   build: { outDir: "dist", emptyOutDir: true, target: "es2022" },
   // `css`: the contrast test reads the real colours.
-  test: { environment: "jsdom", root: "ui", css: true },
+  // `testTimeout`: the first test of a file also loads the whole app; cut off on a busy machine it takes the rest of the file with it.
+  test: { environment: "jsdom", root: "ui", css: true, testTimeout: 30_000 },
 });

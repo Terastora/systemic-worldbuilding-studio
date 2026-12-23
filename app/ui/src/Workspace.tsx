@@ -503,6 +503,17 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (slim) setDrawer(true);
   };
   const openKind = (id: string, name: string) => open({ id: KIND + id, name: id ? T.workspace.editNamed(name) : T.kinds.newKind });
+  /** Counts the drafts put on the new kind's page from outside, which it must read anew. */
+  const [similar, setSimilar] = useState(0);
+  const makeSimilar = (like: RelationshipType) => {
+    // One new kind at a time: what is typed there is not thrown away.
+    if (unapplied(KIND)) say(T.kinds.finishFirst);
+    else {
+      keepOf(KIND).kind = { ...like, id: "", key: "", used: 0, name: T.kinds.similarName(like.name), fields: like.fields.map((f) => ({ ...f, id: crypto.randomUUID() })) };
+      setSimilar((n) => n + 1);
+    }
+    openKind("", "");
+  };
   /** A new kind's page becomes that kind's once it is saved. */
   const kindSaved = (saved: RelationshipType) => {
     const id = KIND + saved.id;
@@ -881,6 +892,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       if (active !== EDIT + id) own.push({ label: T.workspace.editType, icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
     } else if (at.owner.startsWith(KIND) && isCard) {
       if (active !== at.owner) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openKind(id, at.name) });
+      const like = kinds.find((k) => k.id === id && !k.damaged);
+      if (like) own.push({ label: T.kinds.similar, icon: <Copy size={15} aria-hidden="true" />, run: () => makeSimilar(like) });
       own.push({ label: T.kinds.newKind, icon: <Plus size={15} aria-hidden="true" />, run: () => openKind("", "") });
       own.push({ label: T.kinds.delete, icon: <Trash2 size={15} aria-hidden="true" />, run: () => void deleteRelationshipType(id).then(() => kindDeleted(id)).catch(fail) });
     } else if (at.owner.startsWith("entry:") && (isCard || entry?.id === id)) {
@@ -1186,7 +1199,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         <ul className="tree">
           {kinds.map((k) => (
             <li key={k.id}>
-              <button type="button" data-picture={KIND + k.id} data-name={k.name} data-bare aria-current={active === KIND + k.id ? "page" : undefined} className={`tree-item${active === KIND + k.id ? " selected" : ""}`} onClick={() => openKind(k.id, k.name)}>
+              <button type="button" data-picture={KIND + k.id} data-name={k.name} data-bare title={k.directed ? T.kinds.bothWays(k.forward_label, k.inverse_label) : k.forward_label} aria-current={active === KIND + k.id ? "page" : undefined} className={`tree-item${active === KIND + k.id ? " selected" : ""}`} onClick={() => openKind(k.id, k.name)}>
                 <span className="grow">{named(k.name)}</span> {k.damaged && <TriangleAlert size={13} role="img" aria-label={T.kinds.damaged} />} <span className="count">{k.used}</span>
               </button>
             </li>
@@ -1250,7 +1263,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             />
           ) : active.startsWith(KIND) ? (
             <KindEditor
-              key={active}
+              key={active === KIND ? `${KIND}${similar}` : active}
               keep={keepOf(active)}
               kindId={active.slice(KIND.length)}
               timeline={timeline}
@@ -1351,7 +1364,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   }}
                   // The answer can come when another page is open: its Undo would take back something else.
                   onRemoved={(text) => shownNow.current === `${timeline}|${entry.id}` && say(text, true)}
-                  onNewKind={() => openKind("", "")}
+                  onKind={openKind}
+                  onSay={say}
                   onTies={() => openTies(entry)}
                 />
               )}
