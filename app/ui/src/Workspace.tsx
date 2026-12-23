@@ -44,6 +44,7 @@ import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
 import Tabs from "./Tabs";
 import Terrain from "./Terrain";
+import UniverseName from "./UniverseName";
 import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import TypeEditor, { type Keep, newKeep } from "./TypeEditor";
@@ -258,6 +259,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     }
   }, [entry]);
   const [deleting, setDeleting] = useState(false);
+  /** The universe's name is being written on the overview. */
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [active]);
   const [showHistory, setShowHistory] = useState(false);
   /** What was typed last is saved first, so it is in the history too. */
   const openHistory = () => {
@@ -556,6 +560,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
           ] as Command[])
         : []),
+      ...(active === OVERVIEW ? [{ label: T.rename.universe, icon: <Pencil {...icon} />, run: () => setRenaming(true) }] : []),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
       ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
       { label: T.workspace.newType, icon: <Plus {...icon} />, run: askNewType },
@@ -609,6 +614,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (many) return many;
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
     const filing = at.filed === undefined ? [] : (folderActions.current?.entry(id, at.name, at.filed) ?? []);
+    if (at.owner === "universe" && !isCard && active === OVERVIEW) own.push({ label: T.rename.item, keys: "F2", icon: <Pencil size={15} aria-hidden="true" />, run: () => setRenaming(true) });
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
       if (isCard && active !== at.owner) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
@@ -923,7 +929,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           }}
         >
           {active === OVERVIEW ? (
-            <Overview universe={universe} categories={categories} onOpen={openCategory} />
+            <Overview universe={universe} categories={categories} onOpen={openCategory} renaming={renaming} onRenaming={setRenaming} />
           ) : active.startsWith(EDIT) ? (
             <TypeEditor
               key={active}
@@ -1041,11 +1047,27 @@ function Overview({
   universe,
   categories,
   onOpen,
+  renaming,
+  onRenaming,
 }: {
   universe: UniverseInfo;
   categories: Category[] | null;
   onOpen: (c: Category) => void;
+  renaming: boolean;
+  onRenaming: (on: boolean) => void;
 }) {
+  const pencil = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // In the sidebar F2 is for folders.
+      const at = document.activeElement;
+      if (e.key !== "F2" || e.defaultPrevented || (at !== document.body && !at?.closest(".page")) || document.querySelector("[aria-modal], [role=menu]")) return;
+      e.preventDefault();
+      onRenaming(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // A new picture can leave an old file behind; they are the author's, so they are only counted.
   const pictures = useAllPictures();
   const [unused, setUnused] = useState<UnusedFiles | null>(null);
@@ -1056,7 +1078,22 @@ function Overview({
   return (
     <article>
       <div className="title-row">
-        <h1 className="title">{universe.name}</h1>
+        <h1 className={renaming ? "sr-only" : "title"}>{universe.name}</h1>
+        {renaming ? (
+          <UniverseName
+            path={universe.path}
+            name={universe.name}
+            onDone={(left) => {
+              onRenaming(false);
+              // Once the button is back.
+              if (!left) setTimeout(() => pencil.current?.focus());
+            }}
+          />
+        ) : (
+          <button ref={pencil} type="button" className="ghost icon" aria-label={T.rename.universe} title={T.workspace.withKeys(T.rename.universe, "F2")} onClick={() => onRenaming(true)}>
+            <Pencil size={15} aria-hidden="true" />
+          </button>
+        )}
       </div>
       <p className="subtitle">{T.workspace.universeOverview}</p>
       {categories?.length === 0 ? (

@@ -808,6 +808,17 @@ button.search {
   flex: 1;
   min-width: 0;
 }
+.rename input {
+  width: 100%;
+  font: 600 1.4rem var(--display);
+}
+.rename small {
+  display: block;
+}
+.title-row .rename {
+  flex: 1;
+  min-width: 0;
+}
 .side-problem {
   margin: 0.25rem 0.45rem;
   font-size: 13px;

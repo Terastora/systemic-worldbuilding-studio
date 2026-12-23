@@ -217,6 +217,12 @@ export const T = {
     undone: (what: string) => `Undone: ${what}`,
     redone: (what: string) => `Done again: ${what}`,
   },
+  rename: {
+    item: "Rename…",
+    universe: "Rename universe",
+    name: "Universe name",
+    folderKept: "The folder on the disk keeps its name.",
+  },
   tabs: {
     close: "Close",
     others: "Close others",
