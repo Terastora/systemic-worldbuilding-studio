@@ -217,6 +217,20 @@ export const T = {
     undone: (what: string) => `Undone: ${what}`,
     redone: (what: string) => `Done again: ${what}`,
   },
+  rename: {
+    item: "Rename…",
+    universe: "Rename universe",
+    name: "Universe name",
+    folderKept: "The folder on the disk keeps its name.",
+  },
+  tabs: {
+    keep: "Keep editing",
+    unapplied: (names: string[]) => `${names.join(", ")} ${names.length === 1 ? "has" : "have"} changes that aren't applied.`,
+    close: "Close",
+    others: "Close others",
+    right: "Close those to the right",
+    all: "Close all",
+  },
   workspace: {
     skip: "Skip to the page",
     overview: "Overview",

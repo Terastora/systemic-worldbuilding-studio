@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Copy, DatabaseBackup, Eye, FileJson, FolderOpen, Plus, SunMoon, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, DatabaseBackup, Eye, FileJson, FolderOpen, Pencil, Plus, SunMoon, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   backUp,
@@ -21,6 +21,7 @@ import {
 import { type MenuItem, PageMenu, type Target } from "./pictures";
 import Terrain from "./Terrain";
 import { useTheme } from "./theme";
+import UniverseName from "./UniverseName";
 import ThemeButton from "./ThemeButton";
 import Workspace from "./Workspace";
 import { T } from "./texts";
@@ -37,6 +38,8 @@ export default function App() {
   const [archive, setArchive] = useState("");
   const [restoreTo, setRestoreTo] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** The path of the card whose name is being written. */
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [theme, toggleTheme] = useTheme();
@@ -100,6 +103,7 @@ export default function App() {
       return [
         [
           { label: T.common.open, icon: <FolderOpen size={15} aria-hidden="true" />, run: () => run(() => openUniverse(u.path)) },
+          { label: T.rename.item, icon: <Pencil size={15} aria-hidden="true" />, run: () => setRenaming(u.path) },
           {
             label: T.start.backUpNow,
             icon: <DatabaseBackup size={15} aria-hidden="true" />,
@@ -175,11 +179,24 @@ export default function App() {
                 data-name={u.info?.name ?? u.path}
                 data-bare={u.info ? undefined : ""}
                 className={`universe-card${u.info ? " openable" : " unavailable"}`}
-                onClick={u.info ? () => run(() => openUniverse(u.path)) : undefined}
+                // A drag that selects the name can end as a click on the card.
+                onClick={u.info && renaming !== u.path ? () => run(() => openUniverse(u.path)) : undefined}
               >
                 <Terrain owner={`dir:${u.path}`} seed={u.info?.id ?? u.path} zoom={160} />
                 <div className="universe-main">
-                  <span className="universe-name">{u.info?.name ?? u.path}</span>
+                  {u.info && renaming === u.path ? (
+                    <UniverseName
+                      path={u.path}
+                      name={u.info.name}
+                      onDone={(left, box) => {
+                        if (!left) box.closest("li")!.querySelector<HTMLElement>(".primary")!.focus();
+                        setRenaming(null);
+                        refresh();
+                      }}
+                    />
+                  ) : (
+                    <span className="universe-name">{u.info?.name ?? u.path}</span>
+                  )}
                   {u.info?.archived && <span className="tag">{T.start.archived}</span>}
                   <small>{u.problem ?? u.path}</small>
                   <small>{T.start.lastOpened(T.common.utc(u.last_opened))}</small>

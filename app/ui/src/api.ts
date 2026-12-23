@@ -79,6 +79,7 @@ export const createUniverse = (parent: string, name: string, template: string | 
 export const openUniverse = (path: string) => invoke<UniverseInfo>("open_universe", { path });
 export const closeUniverse = () => invoke<void>("close_universe");
 export const duplicateUniverse = (path: string) => invoke<UniverseInfo>("duplicate_universe", { path });
+export const renameUniverse = (path: string, name: string) => invoke<UniverseInfo>("rename_universe", { path, name });
 export const setArchived = (path: string, archived: boolean) => invoke<void>("set_archived", { path, archived });
 /** Removes the list entry only; the folder is untouched. */
 export const forgetUniverse = (path: string) => invoke<void>("forget_universe", { path });
