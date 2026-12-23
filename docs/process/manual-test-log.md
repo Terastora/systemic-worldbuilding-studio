@@ -507,3 +507,21 @@ A release build with its own identifier and profile, dark, on the scratch copy o
 | 4 | At 480 pixels | Pass: nothing runs out of the window |
 
 Not run: an alternate timeline by hand (tests only); a screen reader; Linux by hand.
+
+## 2026-12-23: closing tabs in one place, renaming a universe, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark, driven with real mouse and key events.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open seven entries, put the pointer on the × of the second and click seven times without moving it | Pass: every click closes one; an eighth click does nothing |
+| 2 | Close three, then move the pointer away | Pass: the tabs go back to their own widths |
+| 3 | At 620 pixels, with the row scrolled to its end: four clicks in one place | Pass |
+| 4 | Middle click on a tab; right-click on a tab | Pass: closed; the four ways to close, then what the entry can do |
+| 5 | Open a type to edit and close it unchanged | Pass: closes at once |
+| 6 | Add a field to it, then click its × five times quickly | Pass: asked once, the tab stays, "Keep editing" has the focus; Esc keeps it |
+| 7 | Two changed types: Close all; then Close universe | Pass: one question naming both each time; "Discard changes" leaves the universe |
+| 8 | F2 on the overview, a new name, Enter | Pass: title and top bar show it, the open tabs stay |
+| 9 | Rename… on the start page, type, Esc | Pass: the name stays |
+
+Not run: Linux by hand, where the tabs may snap back instead of sliding; a screen reader; reduced motion.
