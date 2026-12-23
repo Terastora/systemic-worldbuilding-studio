@@ -208,7 +208,7 @@ test("the_menu_can_go_on_to_an_entrys_page", async () => {
   expect(items()).toEqual(expect.arrayContaining(["Open The Crown", "Add a relationship…", "Show as a list"]));
   await choose("Add a relationship…");
   expect(current()).toBe("The Crown");
-  expect(screen.getByRole("group", { name: "How is it related?" })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "How is it related?" })).toBeTruthy();
 });
 
 test("pointing_chooses_an_entry_or_a_line_and_dragging_does_not", async () => {

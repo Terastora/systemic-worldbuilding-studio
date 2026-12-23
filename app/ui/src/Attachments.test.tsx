@@ -419,6 +419,7 @@ test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_window_open_the_f
 /** Begins a kind of relationship that is not applied. */
 const newKind = async () => {
   await press("New kind of relationship");
+  await press(/^Start from nothing/);
   fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
 };
 const discard = async () => {

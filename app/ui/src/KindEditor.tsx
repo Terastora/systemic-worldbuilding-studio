@@ -1,4 +1,4 @@
-import { Plus, Trash2, X } from "lucide-react";
+import { ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type Category,
@@ -16,16 +16,14 @@ import {
   saveRelationshipType,
   type TypeInfo,
 } from "./api";
+import { Suggested } from "./AddRelationship";
+import { nameOf as nameFrom, otherWay, pastOf } from "./kindWords";
+import KindCards from "./KindCards";
+import { blankKind } from "./readyKinds";
 import { named } from "./shown";
 import Terrain from "./Terrain";
 import { T } from "./texts";
 import { FieldRows, FieldSettings, type Keep, newField, newKeep, Review, useShownError } from "./TypeEditor";
-
-const blank: RelationshipType = {
-  id: "", key: "", name: "", forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null },
-  directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [],
-  max_sources: null, max_targets: null, fields: [], used: 0,
-};
 
 /**
  * One side of a relationship, for "How it reads". `choices`: the entry's values, by field key. `said`: the core's words
@@ -49,8 +47,11 @@ type Props = {
 /** A kind of relationship, drawn as the link it makes (#21). */
 export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted, keep: kept }: Props) {
   const [keep] = useState(() => kept ?? newKeep());
-  const [saved, setSaved] = useState<RelationshipType | null>(kindId ? null : blank);
-  const [draft, setDraft] = useState<RelationshipType | null>(kindId ? null : (keep.kind ?? blank));
+  const [saved, setSaved] = useState<RelationshipType | null>(kindId ? null : blankKind);
+  const [draft, setDraft] = useState<RelationshipType | null>(kindId ? null : (keep.kind ?? blankKind));
+  /** For a new kind: the ready-made ones are shown until one, or none, is chosen. */
+  const [started, setStarted] = useState(!!kindId || !!keep.kind);
+  const [kinds, setKinds] = useState<RelationshipType[] | null>(null);
   const [infos, setInfos] = useState<Record<string, TypeInfo>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [review, setReview] = useState<ChangeOp[] | null>(null);
@@ -75,9 +76,9 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
   };
 
   useEffect(() => {
-    if (!kindId) return;
     relationshipTypes()
       .then((all) => {
+        setKinds(all ?? []);
         const kind = all?.find((k) => k.id === kindId);
         if (kind) load(kind);
       })
@@ -158,6 +159,19 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
 
   if (!saved || !draft) return error ? <p role="alert" className="banner">{error}</p> : null;
 
+  if (!started) {
+    const choose = (kind: RelationshipType) => {
+      setDraft(kind);
+      setStarted(true);
+    };
+    return (
+      <div className="kind-editor">
+        {error && <p role="alert" className="banner">{error}</p>}
+        {(kinds || error) && <KindCards kinds={kinds ?? []} onChoose={choose} />}
+      </div>
+    );
+  }
+
   const remove = () => deleteRelationshipType(saved.id).then(onDeleted).catch(fail);
   const removeButton = (
     <button type="button" className="ghost" onClick={remove}>
@@ -220,6 +234,19 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
   const forward = draft.forward_label || T.common.none;
   const inverse = draft.inverse_label || T.common.none;
 
+  /** Who stands in the sentence: entries of the types, or made-up names. */
+  const [one, two] = (shown.length > 1 ? [shown[0].entry, shown[1].entry] : [null, null]).map((e, i) => (e ? { id: e.id, name: named(e.name) } : { id: "", name: T.kinds.exampleNames[i] }));
+  const person = (e: { id: string; name: string }) => (
+    <span className="who">
+      <span className="seal">
+        <Terrain owner={e.id ? `entry:${e.id}` : `kind:${draft.id}`} seed={e.id || e.name} zoom={60} />
+      </span>
+      {e.name}
+    </span>
+  );
+  const setForward = (forward_label: string) =>
+    set({ forward_label, ...(!draft.id && (!draft.name || draft.name === nameFrom(draft.forward_label)) && { name: nameFrom(forward_label) }) });
+
   const pole = (end: "source" | "target") => {
     const key = `allowed_${end}_types` as const;
     const allowed = draft[key];
@@ -232,7 +259,7 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
     return (
       <div className="pole">
         <Terrain owner={allowed[0] ? `type:${allowed[0]}` : `kind:${draft.id}`} seed={allowed[0] ?? `${draft.id}${end}`} zoom={110} />
-        <small>{end === "source" ? T.common.from : T.common.to}</small>
+        <small>{draft.directed ? T.kinds.whoever(end === "source" ? forward : inverse) : T.kinds.sameTypes}</small>
         <div className="chips">
           {!allowed.length && <span className="chip">{T.kinds.anyType}</span>}
           {allowed.map((id) => (
@@ -297,59 +324,104 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
       </span>
     </label>
   );
-  const way = (side: "forward" | "inverse", reading: string, past: string) => (
-    <div className={`way${!draft.directed || side === "forward" ? " there" : ""}${!draft.directed || side === "inverse" ? " back" : ""}`}>
-      <label>
-        {T.kinds.reads}
-        <input aria-label={reading} data-needed value={draft[`${side}_label`]} onChange={(e) => set({ [`${side}_label`]: e.target.value })} />
-      </label>
-      <label>
-        {T.kinds.ended}
-        <input aria-label={past} className="quiet" placeholder={draft[`${side}_label`]} value={wording[`${side}_past`]} onChange={(e) => setWording({ [`${side}_past`]: e.target.value })} />
-      </label>
-    </div>
+  const past = (side: "forward" | "inverse", label: string) => (
+    <label className="past">
+      <span>{draft[`${side}_label`] || T.common.none}</span>
+      <Suggested label={label} suggestion={pastOf(draft[`${side}_label`])} placeholder={draft[`${side}_label`]} value={wording[`${side}_past`]} onChange={(v) => setWording({ [`${side}_past`]: v })} />
+    </label>
   );
+  /** A part that is folded away unless it had something set, with what is set in a line. */
+  const part = (title: string, set: string[], none: string, open: boolean, body: React.ReactNode) => (
+    <details open={open}>
+      <summary>
+        <ChevronRight size={16} aria-hidden="true" />
+        <h2>{title}</h2>
+        <span className={set.length ? "set" : undefined}>{set.join(" · ") || none}</span>
+      </summary>
+      <div>{body}</div>
+    </details>
+  );
+  const pasts = (k: RelationshipType) => [k.wording.forward_past, ...(k.directed ? [k.wording.inverse_past] : [])].filter(Boolean);
+  const rules = (k: RelationshipType) => [
+    ...(k.acyclic ? [T.kinds.sumCircle] : []),
+    ...(k.directed && k.max_targets ? [T.kinds.sumLimit(k.forward_label, k.max_targets)] : []),
+    ...(k.max_sources ? [T.kinds.sumLimit(k.directed ? k.inverse_label : k.forward_label, k.max_sources)] : []),
+    ...(k.source_must_exist ? [T.kinds.sumExists(k.forward_label)] : []),
+    ...(k.directed && k.target_must_exist ? [T.kinds.sumExists(k.inverse_label)] : []),
+  ];
+  const save = () => {
+    // The question goes at once, and there is no other until this one is saved: a new kind would be made twice.
+    setReview(null);
+    setSaving(true);
+    saveRelationshipType(draft)
+      .then((kind) => {
+        keep.kind = undefined;
+        load(kind);
+        onSaved(kind);
+      })
+      .catch(fail)
+      .finally(() => setSaving(false));
+  };
+  const discard = () => {
+    keep.kind = undefined;
+    keep.words = {};
+    load(saved);
+    setSelected(null);
+    if (!draft.id) setStarted(false);
+  };
 
   return (
     <div className="kind-editor">
       <div className="type-head">
-        <input aria-label={T.kinds.name} data-needed className="type-name" placeholder={T.common.name} autoFocus={!kindId} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
+        <input aria-label={T.kinds.name} data-needed className="type-name" placeholder={T.common.name} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
         {draft.id && <span className="muted">{T.kinds.used(saved.used)}</span>}
         <span className="spacer" />
         {draft.id && removeButton}
       </div>
       {error && <p ref={banner} role="alert" tabIndex={-1} className="banner">{error}</p>}
 
-      <div className="link-map">
-        {pole("source")}
-        <div className="ways">
-          {way("forward", T.kinds.readsFirst, T.kinds.past)}
-          {draft.directed && way("inverse", T.kinds.readsOther, T.kinds.pastOther)}
+      <section className="kind-sentence" aria-label={T.kinds.sentence}>
+        <div className="line">
+          {person(one)}
+          <input aria-label={T.kinds.readsFirst} data-needed autoFocus={!kindId} autoComplete="off" placeholder={T.relationships.how} value={draft.forward_label} onChange={(e) => setForward(e.target.value)} />
+          {person(two)}
         </div>
-        {draft.directed ? (
-          pole("target")
-        ) : (
-          <div className="pole">
-            <Terrain owner={`kind:${draft.id}`} seed={`${draft.id}target`} zoom={110} />
-            <small>{T.kinds.sameTypes}</small>
+        {draft.directed && (
+          <div className="line">
+            {person(two)}
+            <Suggested data-needed label={T.kinds.readsOther} suggestion={otherWay(draft.forward_label)} value={draft.inverse_label} onChange={(inverse_label) => set({ inverse_label })} />
+            {person(one)}
           </div>
         )}
+        {check(!draft.directed, (same) => set({ directed: !same, ...(same ? { acyclic: false } : draft.inverse_label === draft.forward_label && { inverse_label: "" }) }), T.kinds.same, T.kinds.sameHow)}
+      </section>
+
+      <h2>{T.kinds.between}</h2>
+      <div className={`link-map${draft.directed ? "" : " one"}`}>
+        {pole("source")}
+        {draft.directed && pole("target")}
       </div>
 
-      <div className="kind-cols">
-        <section>
-          <h2>{T.kinds.rules}</h2>
-          {check(!draft.directed, (same) => set({ directed: !same, ...(same && { acyclic: false }) }), T.kinds.same, T.kinds.sameHow)}
-          {check(draft.acyclic, (acyclic) => set({ acyclic }), T.kinds.noCircle, T.kinds.noCircleHow, !draft.directed)}
+      <div className="kind-more">
+        {part(T.kinds.ended, pasts(draft), T.kinds.endedSame, !!pasts(saved).length, (
+          <>
+            {past("forward", T.kinds.past)}
+            {draft.directed && past("inverse", T.kinds.pastOther)}
+            <small>{T.kinds.endedHow}</small>
+          </>
+        ))}
+        {part(T.kinds.rules, rules(draft), T.kinds.noRules, !!rules(saved).length, (
+          <>
+          {check(draft.acyclic, (acyclic) => set({ acyclic }), T.kinds.noCircle, T.kinds.noCircleHow(forward), !draft.directed)}
           {draft.directed && limit("max_targets", forward, T.kinds.howMany)}
           {limit("max_sources", draft.directed ? inverse : forward, draft.directed ? T.kinds.howManyOther : T.kinds.howMany)}
           {check(draft.source_must_exist, (v) => set({ source_must_exist: v }), T.kinds.mustExist(forward))}
           {draft.directed && check(draft.target_must_exist, (v) => set({ target_must_exist: v }), T.kinds.mustExist(inverse))}
           <small>{T.kinds.onlyRefused}</small>
-        </section>
-
-        <section>
-          <h2>{T.kinds.words}</h2>
+          </>
+        ))}
+        {part(T.kinds.words, by ? [T.kinds.wordsBy(byField?.label ?? T.common.none)] : [], T.kinds.wordsSame, !!saved.wording.by_field, (
+          <>
           {byField && (
             <table className="wording">
               <thead>
@@ -399,8 +471,10 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
           ) : (
             <p className="side-empty">{T.kinds.noChoiceField}</p>
           )}
-
-          <h2>{T.kinds.records}</h2>
+          </>
+        ))}
+        {part(T.kinds.records, draft.fields.length ? [T.kinds.recordsMore(draft.fields.map((f) => f.label).join(", "))] : [], T.kinds.recordsPlain, !!saved.fields.length, (
+          <>
           <p className="side-empty">{T.kinds.always}</p>
           <ul className="tree" aria-label={T.type.fields}>
             <FieldRows fields={draft.fields} selected={selected} onSelect={setSelected} onChange={(fields) => set({ fields })} />
@@ -434,24 +508,25 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
               />
             </div>
           )}
-        </section>
-
-        <section>
-          <h2>{T.kinds.howItReads}</h2>
-          {!samples.length && <p className="side-empty">{others.length < 2 ? T.kinds.noExample : T.kinds.example}</p>}
-          <ul className="reads" aria-label={T.kinds.howItReads}>
-            {[...reads].map(([key, line]) => (
-              <li key={key}>
-                {named(line.name)}: {line.words || T.common.none} <b>{line.with.join(` ${T.kinds.and} `)}</b>
-              </li>
-            ))}
-          </ul>
-        </section>
+          </>
+        ))}
+        {(samples.length > 0 || by) && reads.size > 0 && (
+          <section>
+            <h2>{T.kinds.howItReads}</h2>
+            <ul className="reads" aria-label={T.kinds.howItReads}>
+              {[...reads].map(([key, line]) => (
+                <li key={key}>
+                  {named(line.name)} {line.words || T.common.none} <b>{line.with.join(` ${T.kinds.and} `)}</b>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
 
       <div className="type-actions">
-        <button type="button" className="ghost" aria-disabled={JSON.stringify(draft) === JSON.stringify(saved)} onClick={() => ((keep.kind = undefined), (keep.words = {}), load(saved), setSelected(null))}>
-          {T.kinds.discard}
+        <button type="button" className="ghost" aria-disabled={!!draft.id && !dirty} onClick={discard}>
+          {draft.id ? T.kinds.discard : T.kinds.chooseAgain}
         </button>
         <button
           type="button"
@@ -460,35 +535,24 @@ export default function KindEditor({ kindId, timeline, types, onSaved, onDeleted
           onClick={() => {
             if (!dirty || saving) return;
             setError(null);
+            // Nothing can depend on a new kind yet: there is nothing to review.
+            if (!draft.id) return save();
             previewRelationshipType(draft)
               .then((ops) => latest.current === draft && setReview(ops))
               .catch(fail);
           }}
         >
-          {T.type.reviewApply}
+          {draft.id ? T.type.reviewApply : T.kinds.make}
         </button>
       </div>
 
       {review && (
         <Review
-          // What is new is said; the core only lists what would be pointed out.
-          ops={draft.id ? review : [{ description: T.kinds.isNew(draft.directed ? T.kinds.bothWays(forward, inverse) : forward), entries_affected: 0 }, ...review]}
+          ops={review}
           affected={T.kinds.affected}
           none={T.kinds.nothing}
           onBack={() => setReview(null)}
-          onApply={() => {
-            // The question goes at once, and there is no other until this one is saved: a new kind would be made twice.
-            setReview(null);
-            setSaving(true);
-            saveRelationshipType(draft)
-              .then((kind) => {
-                keep.kind = undefined;
-                load(kind);
-                onSaved(kind);
-              })
-              .catch(fail)
-              .finally(() => setSaving(false));
-          }}
+          onApply={save}
         />
       )}
     </div>

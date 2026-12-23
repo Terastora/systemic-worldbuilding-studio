@@ -56,10 +56,14 @@ test("five_hundred_entries_are_laid_out_at_once", () => {
   const g = tree(3, (n) => (n === 0 ? 46 : 11));
   expect(g.nodes).toHaveLength(500);
   layout(g, 1.5);
-  const start = performance.now();
-  layout(g, 1.5);
-  routes(g, layout(g, 1.5));
-  expect(performance.now() - start).toBeLessThan(50);
+  // Alone about 12 ms. The best of five and room to spare: other work on the machine makes it slower, a layout gone wrong takes seconds.
+  const times = Array.from({ length: 5 }, () => {
+    const start = performance.now();
+    layout(g, 1.5);
+    routes(g, layout(g, 1.5));
+    return performance.now() - start;
+  });
+  expect(Math.min(...times)).toBeLessThan(200);
 });
 
 test("a_chart_fits_into_the_free_part_of_the_window", () => {
