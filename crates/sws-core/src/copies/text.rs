@@ -1,0 +1,328 @@
+//! What stands in the file of one entry: a head in YAML, the article, and its relationships as sentences.
+
+use std::collections::{HashMap, HashSet};
+
+use pulldown_cmark::{CodeBlockKind, Event, Tag};
+use rusqlite::named_params;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::links::{escape, parser, readdress};
+use crate::relationships::{EveryRelationship, Related, entered, named, object};
+use crate::resolve::{Fact, resolved};
+use crate::{CoreError, FieldDef, FieldKind, Universe};
+
+/// An entry as the timeline shows it.
+pub(super) struct Page {
+    pub id: String,
+    pub name: String,
+    pub folder: Option<String>,
+    summary: String,
+    body: String,
+    values: Map<String, Value>,
+    dates: Map<String, Value>,
+    status: String,
+    type_id: String,
+    type_name: String,
+    aliases: Vec<String>,
+    tags: Vec<String>,
+}
+
+/// Every live entry of the timeline, the oldest first, and the name of every entry, archived ones too.
+pub(super) fn pages(
+    u: &Universe,
+    timeline: &str,
+) -> Result<(Vec<Page>, HashMap<String, String>), CoreError> {
+    let mut stmt = u.conn.prepare(&format!(
+        "SELECT x.entity_id, x.name, x.summary, x.body_md, x.attributes, x.dates_meta, x.canon_status, e.type_id,
+                t.name, (SELECT folder_id FROM entity_folder WHERE entity_id = x.entity_id),
+                (SELECT json_group_array(alias ORDER BY alias COLLATE NOCASE, alias) FROM entity_alias
+                 WHERE entity_id = x.entity_id),
+                (SELECT json_group_array(g.name ORDER BY g.name COLLATE NOCASE, g.name)
+                 FROM entity_tag et JOIN tag g ON g.id = et.tag_id WHERE et.entity_id = x.entity_id),
+                e.archived_at IS NOT NULL
+         FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
+         ORDER BY x.entity_id",
+        resolved(Fact::Entity, "1")
+    ))?;
+    let mut rows = stmt.query(named_params! {":tl": timeline})?;
+    let (mut pages, mut names) = (vec![], HashMap::new());
+    while let Some(r) = rows.next()? {
+        let text = |column: usize| r.get::<_, String>(column);
+        let list = |column| -> rusqlite::Result<Vec<String>> {
+            Ok(serde_json::from_str(&text(column)?).unwrap_or_default())
+        };
+        names.insert(text(0)?, text(1)?);
+        if r.get(12)? {
+            continue;
+        }
+        pages.push(Page {
+            id: text(0)?,
+            name: text(1)?,
+            summary: text(2)?,
+            body: text(3)?,
+            values: object(&text(4)?),
+            dates: object(&text(5)?),
+            status: text(6)?,
+            type_id: text(7)?,
+            type_name: text(8)?,
+            folder: r.get(9)?,
+            aliases: list(10)?,
+            tags: list(11)?,
+        });
+    }
+    Ok((pages, names))
+}
+
+pub(super) struct Writer<'a> {
+    names: HashMap<String, String>,
+    /// Where the file of each entry goes.
+    places: HashMap<String, String>,
+    fields: HashMap<String, Vec<FieldDef>>,
+    statuses: HashMap<String, String>,
+    relationships: EveryRelationship<'a>,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(
+        u: &'a Universe,
+        timeline: &'a str,
+        pages: &[Page],
+        names: HashMap<String, String>,
+        places: HashMap<String, String>,
+    ) -> Result<Self, CoreError> {
+        let types: HashSet<&String> = pages.iter().map(|p| &p.type_id).collect();
+        // A damaged type (`sws validate` names it) takes only its own fields out of the files.
+        let fields = types
+            .into_iter()
+            .map(|t| (t.clone(), u.effective_fields(t).unwrap_or_default()));
+        let mut stmt = u.conn.prepare("SELECT key, label FROM canon_status")?;
+        let statuses = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(Writer {
+            fields: fields.collect(),
+            statuses: statuses.collect::<Result<_, _>>()?,
+            relationships: u.every_relationship(timeline)?,
+            names,
+            places,
+        })
+    }
+
+    /// The text of the file at `place`.
+    pub fn text(&self, page: &Page, place: &str) -> Result<String, CoreError> {
+        let fields = &self.fields[&page.type_id];
+        let mut out = format!(
+            "---\ntitle: {}\ntype: {}\n",
+            yaml(&page.name),
+            yaml(&page.type_name)
+        );
+        for (key, list) in [("aliases", &page.aliases), ("tags", &page.tags)] {
+            if !list.is_empty() {
+                out += &format!("{key}: {}\n", yaml(list));
+            }
+        }
+        out += &format!("status: {}\n", yaml(self.status(&page.status)));
+        for end in ["from", "to"] {
+            let date = entered(&page.dates, end);
+            if !date.is_empty() {
+                out += &format!("{end}: {}\n", yaml(date));
+            }
+        }
+        out += &self.head_fields(fields, &page.values);
+        out += &format!("---\n\n# {}\n", self.name(&page.name));
+        if !page.summary.trim().is_empty() {
+            out += &format!("\n{}\n", escape(page.summary.trim()));
+        }
+        if !page.body.trim().is_empty() {
+            let to = |id: &str| Some((self.name(self.names.get(id)?), self.address(place, id)?));
+            let body = readdress(&page.body, to);
+            let body = body.as_ref().unwrap_or(&page.body).trim_end();
+            out += &format!("\n{body}\n{}", missing_fence(body));
+        }
+        let related = self.relationships.of(&page.id, fields, &page.values)?;
+        if !related.is_empty() {
+            out += "\n## Relationships\n\n";
+            for r in &related {
+                out += &self.sentence(page, place, r);
+            }
+        }
+        Ok(out)
+    }
+
+    fn head_fields(&self, fields: &[FieldDef], values: &Map<String, Value>) -> String {
+        let mut out = String::new();
+        let mut used = HashSet::new();
+        for f in fields {
+            let value = values.get(&f.key).map(|v| self.value(f, v));
+            let Some(value) = value.filter(|v| !is_empty(v)) else {
+                continue;
+            };
+            // The same key twice, or one of more than 1024 characters, would make the head unreadable.
+            let label: String = f.label.chars().take(150).collect();
+            let label = (1..)
+                .map(|n| match n {
+                    1 => label.clone(),
+                    n => format!("{label} ({n})"),
+                })
+                .find(|label| used.insert(label.clone()))
+                .expect("an unused label exists");
+            out += &format!("  {}: {}\n", yaml(&label), yaml(&value));
+        }
+        match out.is_empty() {
+            true => out,
+            false => format!("fields:\n{out}"),
+        }
+    }
+
+    /// A field's value as the author knows it: names and labels, not ids and keys.
+    fn value(&self, f: &FieldDef, value: &Value) -> Value {
+        match (f.kind, value) {
+            (FieldKind::Enum, Value::String(key)) => {
+                let option = f.options.iter().find(|o| o.key == *key);
+                json!(option.map_or(key, |o| &o.label))
+            }
+            (FieldKind::Reference, Value::String(id)) => json!(self.names.get(id).unwrap_or(id)),
+            (FieldKind::ReferenceList, Value::Array(ids)) => {
+                let name = |id: &Value| match id.as_str().and_then(|id| self.names.get(id)) {
+                    Some(name) => json!(name),
+                    None => id.clone(),
+                };
+                ids.iter().map(name).collect()
+            }
+            (FieldKind::Date, Value::Object(date)) => {
+                let ends = ["from", "to"].map(|end| (end.to_string(), json!(entered(date, end))));
+                Value::Object(ends.into_iter().filter(|(_, d)| !is_empty(d)).collect())
+            }
+            _ => value.clone(),
+        }
+    }
+
+    fn status<'b>(&'b self, key: &'b str) -> &'b str {
+        self.statuses.get(key).map_or(key, |label| label)
+    }
+
+    /// A name on one line, as Markdown.
+    fn name(&self, name: &str) -> String {
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        escape(named(&name))
+    }
+
+    /// The way from the file at `place` to that of an entry, if it has one.
+    fn address(&self, place: &str, id: &str) -> Option<String> {
+        let from: Vec<&str> = place.split('/').collect();
+        let to: Vec<&str> = self.places.get(id)?.split('/').collect();
+        let up = &from[..from.len() - 1];
+        let same = up.iter().zip(&to).take_while(|(a, b)| a == b).count();
+        let way = "../".repeat(up.len() - same) + &to[same..].join("/");
+        // What an address or Markdown would read as something else. Names have no `<`, `>` or `\`.
+        let mut out = String::new();
+        for c in way.chars() {
+            match c {
+                '%' | '#' | '&' | '`' => out += &format!("%{:02X}", c as u32),
+                c => out.push(c),
+            }
+        }
+        Some(out)
+    }
+
+    fn sentence(&self, page: &Page, place: &str, r: &Related) -> String {
+        let link = |id: &str, name: &str| match self.address(place, id) {
+            Some(address) => format!("[{}](<{address}>)", self.name(name)),
+            None => self.name(name),
+        };
+        let one_line = |text: &str| escape(&text.split_whitespace().collect::<Vec<_>>().join(" "));
+        let mut out = format!(
+            "- {} {} {}",
+            self.name(&page.name),
+            one_line(&r.phrase),
+            link(&r.other.id, &r.other.name)
+        );
+        match (r.from.trim(), r.to.trim()) {
+            ("", "") => {}
+            (from, "") => out += &format!(", from {}", one_line(from)),
+            ("", to) => out += &format!(", until {}", one_line(to)),
+            (from, to) => out += &format!(", from {} to {}", one_line(from), one_line(to)),
+        }
+        let mut more = vec![];
+        if !r.status.trim().is_empty() {
+            more.push(one_line(&r.status));
+        }
+        if r.canon_status != page.status {
+            more.push(one_line(self.status(&r.canon_status)));
+        }
+        if let Some(who) = &r.claimed_by {
+            more.push(format!("according to {}", link(&who.id, &who.name)));
+        }
+        if !more.is_empty() {
+            out += &format!(" ({})", more.join("; "));
+        }
+        out + "\n"
+    }
+}
+
+/// The line that ends a code block the article leaves open, which would swallow what follows.
+fn missing_fence(body: &str) -> String {
+    if !body.contains("```") && !body.contains("~~~") {
+        return String::new();
+    }
+    let more = format!("{body}\n\n# x");
+    let open = parser(&more)
+        .into_offset_iter()
+        .find(|(event, range)| {
+            matches!(
+                event,
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_)))
+            ) && range.end == more.len()
+        })
+        .map(|(_, range)| more[range].trim_start());
+    let Some(open) = open else {
+        return String::new();
+    };
+    let sign = open.chars().next().unwrap_or('`');
+    let fence: String = open.chars().take_while(|c| *c == sign).collect();
+    fence + "\n"
+}
+
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+        _ => false,
+    }
+}
+
+/// Any value on one line. JSON is YAML, but for a few characters that YAML wants escaped as well; they can only
+/// stand in quoted text.
+fn yaml(value: &(impl Serialize + ?Sized)) -> String {
+    let json = serde_json::to_string(value).expect("plain values");
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        match c {
+            '\u{7f}'..='\u{9f}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{feff}'
+            | '\u{fffe}'
+            | '\u{ffff}' => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn any_text_stays_one_quoted_line_that_reads_back_as_itself() {
+        let nasty = "a\"b\\c\n---\r\n\t\0\u{1b}\u{7f}\u{85}\u{2028}\u{2029}\u{feff}\u{ffff} - #: {x} 'é' حكاية 🜁";
+        let quoted = yaml(nasty);
+        assert!(quoted.starts_with('"') && quoted.ends_with('"'));
+        // The characters YAML allows in a file, without its line breaks.
+        assert!(quoted.chars().all(|c| matches!(c,
+            ' '..='~' | '\u{a0}'..='\u{2027}' | '\u{202a}'..='\u{fefe}' | '\u{ff00}'..='\u{fffd}' | '\u{10000}'..)));
+        assert_eq!(serde_json::from_str::<String>(&quoted).unwrap(), nasty);
+    }
+}

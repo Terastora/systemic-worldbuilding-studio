@@ -32,6 +32,7 @@ import {
 } from "./api";
 import Backups from "./Backups";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
+import EntryFiles from "./EntryFiles";
 import Export from "./Export";
 import FolderTree, { type FolderActions } from "./Folders";
 import KindEditor from "./KindEditor";
@@ -1082,6 +1083,7 @@ function Overview({
       )}
       <Backups path={universe.path} />
       <HistorySetting />
+      <EntryFiles />
       <Export path={universe.path} />
       <p className="facts">
         {T.workspace.created(universe.created_at.slice(0, 10), universe.schema_version)}{" "}

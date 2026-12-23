@@ -6,10 +6,11 @@ use rusqlite::Connection;
 use sws_core::{EntryPatch, FieldFilter, SearchQuery, Universe};
 
 struct World {
-    _tmp: tempfile::TempDir,
     u: Universe,
     people: String,
     nobles: String,
+    /// Last, because Windows deletes no folder with an open database in it.
+    _tmp: tempfile::TempDir,
 }
 
 fn db(dir: &Path) -> Connection {

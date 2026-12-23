@@ -16,6 +16,7 @@ import type { FieldDef } from "./bindings/FieldDef";
 import type { FieldKind } from "./bindings/FieldKind";
 import type { TypeInfo } from "./bindings/TypeInfo";
 import type { Entry } from "./bindings/Entry";
+import type { EntryFiles } from "./bindings/EntryFiles";
 import type { EntrySummary } from "./bindings/EntrySummary";
 import type { FiledMatches } from "./bindings/FiledMatches";
 import type { Filing } from "./bindings/Filing";
@@ -39,7 +40,7 @@ import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { FiledMatches, Filing, Folder, Folders };
 
 /**
@@ -190,6 +191,9 @@ export const exportUniverse = async (path: string, folder: string | null = null,
   return invoke<ExportInfo>("export_universe", { path, folder, history });
 };
 export const exportedText = (e: ExportInfo) => T.export.exported(e.entries, e.pictures, e.path, e.missing);
+/** The copy of the entries as text files, and whether the open universe has one. */
+export const entryFiles = () => invoke<EntryFiles>("entry_files");
+export const setEntryFiles = (on: boolean) => invoke<EntryFiles>("set_entry_files", { on });
 export const backupsKept = () => invoke<number>("backups_kept");
 export const setBackupsKept = (keep: number) => invoke<void>("set_backups_kept", { keep });
 

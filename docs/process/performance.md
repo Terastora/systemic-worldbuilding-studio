@@ -1,6 +1,6 @@
 # Speed limits
 
-`cargo bench -p sws-core --bench scale` builds a made-up universe (the same every time: 10,000 entries in 500 folders, 100,000 relationships, 50,000 assertions), measures the core with it and fails when a median passes its limit. It takes about a minute. CI runs it on Windows and Linux; the table is on the run's page and in its `speed-…` files.
+`cargo bench -p sws-core --bench scale` builds a made-up universe (the same every time: 10,000 entries in 500 folders, 100,000 relationships, 50,000 assertions), measures the core with it and fails when a median passes its limit. It takes about three minutes, one of them for the first copy to files. CI runs it on Windows and Linux; the table is on the run's page and in its `speed-…` files.
 
 After `--`: `--entries <N>` for another size (500 or more, without limits), `--keep <DIR>` to keep the universe in a new or empty folder, `--out <FILE>` for the results as JSON. Use full paths.
 
@@ -30,8 +30,12 @@ After `--`: `--entries <N>` for another size (500 or more, without limits), `--k
 | Neighbourhood, one step from an entry with a thousand | 50 ms | 30 ms | 3 to 6 ms |
 | Export | none | 10 s | 1 s |
 | Export with the history | none | 20 s | 1.8 s |
+| Copy the entries to files, the first time (10,001 files) | none | 180 s | 27 to 49 s (2026-12-23) |
+| Copy the entries again, nothing changed | none | 15 s | 2.8 to 3.2 s (2026-12-23) |
 
 The limits themselves are in `crates/sws-core/benches/scale.rs`. A **target** is what the author should get on their own computer. A **limit** only finds regressions: it is well above what was measured, because CI machines differ and the same code varies by half from run to run. That is why the limit for search is above its target. The slowest search is at its target already (KI-032).
+
+Copying to files runs in the background and holds nothing up. Most of the first time is waiting until each file is really on the disk: without that, a power cut leaves files that look as if the author had changed them. The time with nothing changed is a third reading the files, a quarter reading the relationships, and a third writing the texts in memory.
 
 **When the check fails:** run it again. If it fails again, compare with the last run on `main` and find what got slower. Raise a limit only for a reason that is written here.
 

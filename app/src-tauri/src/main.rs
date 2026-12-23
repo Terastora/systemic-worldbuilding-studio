@@ -6,19 +6,19 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, RwLock};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use sws_core::{
-    BackupInfo, CanonStatus, Category, ChangeOp, CoreError, CoreEvent, DeleteOutcome, Entry,
-    EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, FiledMatches, Filing, Folders,
-    HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair, RelationshipPatch,
-    RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session, TimelineInfo,
-    TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
+    BackupInfo, CanonStatus, Category, ChangeOp, Copier, CoreError, CoreEvent, DeleteOutcome,
+    Entry, EntryFiles, EntryPatch, EntrySummary, EventSink, ExportInfo, FieldDef, FiledMatches,
+    Filing, Folders, HistoryInfo, LinkTarget, PastEntry, Picture, Related, RelatedPair,
+    RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery, SearchResults, Session,
+    TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Read-held while a backup, restore or export runs: the app waits for it before it ends.
+/// Read-held while a backup, restore, export or the copy of the entries runs: the app waits for it before it ends.
 static WORKING: RwLock<()> = RwLock::new(());
 
 fn working() -> std::sync::RwLockReadGuard<'static, ()> {
@@ -27,6 +27,9 @@ fn working() -> std::sync::RwLockReadGuard<'static, ()> {
 
 /// The session (open universe + recent list) lives in sws-core, where it is tested.
 struct AppState(Mutex<Session>);
+
+/// Writes the entries as files, from a thread of its own.
+static COPIER: LazyLock<Copier> = LazyLock::new(Copier::default);
 
 /// Forwards core change events to the UI as the `core-event` event.
 struct TauriSink(AppHandle);
@@ -98,8 +101,13 @@ fn open_universe(
 fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), CoreError> {
     let _working = working(); // before the page hears that the universe is closed
     let open = open_folder(&state);
-    session(&state).close(&TauriSink(app));
-    match open {
+    let unwritten = {
+        let mut s = session(&state);
+        let unwritten = COPIER.leave(&s, sws_core::QUICK);
+        s.close(&TauriSink(app));
+        unwritten
+    };
+    let backed_up = match open {
         Some((dir, keep)) => sws_core::auto_backup(&dir, keep, false)
             .map(|_| ())
             .map_err(|e| {
@@ -108,7 +116,11 @@ fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), Core
                 ))
             }),
         None => Ok(()),
+    };
+    if let Some(dir) = unwritten {
+        sws_core::write_last(&dir, sws_core::QUICK);
     }
+    backed_up
 }
 
 /// The open universe's folder and how many automatic backups to keep. Backups then run without the lock,
@@ -474,6 +486,18 @@ fn set_history_days(
     session(&state).with_current(|u| u.set_history_days(days))
 }
 
+// The entries as files.
+
+#[tauri::command(async)]
+fn entry_files(state: State<'_, AppState>) -> Result<EntryFiles, CoreError> {
+    session(&state).with_current(|u| COPIER.entry_files(u))
+}
+
+#[tauri::command(async)]
+fn set_entry_files(state: State<'_, AppState>, on: bool) -> Result<EntryFiles, CoreError> {
+    session(&state).with_current(|u| COPIER.switch(u, on))
+}
+
 // Pictures (#24).
 
 #[tauri::command(async)]
@@ -640,7 +664,11 @@ fn finish_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(),
     {
         eprintln!("automatic backup failed: {e}");
     }
-    // Any other backup or restore still running.
+    let unwritten = COPIER.leave(&session(&state), sws_core::QUICK);
+    if let Some(dir) = unwritten {
+        sws_core::write_last(&dir, sws_core::QUICK);
+    }
+    // Any other backup or restore still running, and a run of the copy, which ends early.
     let _done = WORKING.write().unwrap_or_else(|e| e.into_inner());
     CLOSING.store(true, Ordering::SeqCst);
     window.close().map_err(|e| e.to_string())
@@ -682,6 +710,18 @@ fn main() {
                     {
                         eprintln!("daily backup failed: {e}");
                     }
+                }
+            });
+            // The entries as files; core decides when. Not in the backup's thread, which can take minutes.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let sink = TauriSink(handle.clone());
+                let ending = || ANSWERED.load(Ordering::SeqCst);
+                loop {
+                    std::thread::sleep(Duration::from_secs(10));
+                    let _working = working();
+                    let state: State<AppState> = handle.state();
+                    COPIER.look(&state.0, Instant::now(), &ending, &sink);
                 }
             });
             Ok(())
@@ -741,6 +781,8 @@ fn main() {
             history_info,
             history_older_than,
             set_history_days,
+            entry_files,
+            set_entry_files,
             calendar_year_days,
             list_canon_statuses,
             list_pictures,

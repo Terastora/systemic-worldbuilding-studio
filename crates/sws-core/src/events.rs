@@ -9,7 +9,11 @@ use crate::UniverseInfo;
 #[ts(export)]
 pub enum CoreEvent {
     UniverseOpened(UniverseInfo),
-    UniverseClosed { id: String },
+    UniverseClosed {
+        id: String,
+    },
+    /// The copy of the entries as files began or ended a run; `EntryFiles` tells more.
+    EntryFilesChanged,
 }
 
 pub trait EventSink: Send + Sync {

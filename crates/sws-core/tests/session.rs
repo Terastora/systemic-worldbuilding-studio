@@ -14,6 +14,7 @@ impl EventSink for Recorder {
         let line = match e {
             CoreEvent::UniverseOpened(i) => format!("opened {}", i.name),
             CoreEvent::UniverseClosed { id } => format!("closed {id}"),
+            CoreEvent::EntryFilesChanged => return,
         };
         self.0.lock().unwrap().push(line);
     }

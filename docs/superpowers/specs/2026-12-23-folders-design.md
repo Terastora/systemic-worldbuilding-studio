@@ -1,6 +1,6 @@
 # Folders: the author's own order in the sidebar, and on disk
 
-**Status:** built from the recommendations; the owner asked for the feature on 2026-12-23 and said to go on without asking. Part 1 of "Order of work" (the core) is done, the rest is not. Screens: [2026-12-23-folders-screens.html](2026-12-23-folders-screens.html) (open it in a browser). Line numbers are those of commit `4704deb` with part 1 added.
+**Status:** built from the recommendations; the owner asked for the feature on 2026-12-23 and said to go on without asking. Of "Order of work", 1 to 5 are built, except search by folder (in 3). Screens: [2026-12-23-folders-screens.html](2026-12-23-folders-screens.html) (open it in a browser). Line numbers are those of commit `4704deb` with part 1 added.
 
 **Goal:** the author sorts entries of any type into folders inside folders, and finds the same folders with readable files in the universe's folder on disk.
 
@@ -93,12 +93,22 @@ The planned Markdown import, with a preview (roadmap, M6), is the safe way back 
 
 **Names:** `folder_name` gets a sibling that never fails. It drops characters Windows forbids, and dots and spaces at the ends. Nothing left becomes "Untitled"; `CON`, `COM¹`, `NUL.x` get a "_". Other scripts stay as they are. A name is cut at 80 characters and 200 bytes. If the whole path would pass 240 characters, the file goes into the nearest folder above that fits, and "About these files" lists it. Two names that are the same on disk, or differ only in big and small letters: the older entry keeps the name, the other becomes "Edda (2)". A change from "edda" to "Edda" renames the file.
 
+### What building it settled
+- **The last line holds the file's place as well**, so that a file in `entries.partial/` can be checked too.
+- **Relationships** show the words, the other entry, the dates, the status and who claims it, but no notes, sources, strength or own fields: those are closer to private notes.
+- **A file that is only in the cloud, locked or marked as read-only** keeps its name and is left as it is; the overview names it if it is out of date. For one in the cloud the same length counts as the same text.
+- **A folder** goes only if this run took its last file out of it, so an empty one of the author's stays. One that holds something of the author's keeps its big and small letters. After a crash in the middle of such a change ("edda" to "Edda"), the folder can keep the old letters until the run after the next.
+- **Folders without entries** aren't made on the disk.
+- **A name that is taken by the author's file** gets the next number, in every letter case and on Linux too.
+- **An entry has no file** if even directly in `Entries` its path would pass 240 characters; the overview names it.
+
 ### When, and how fast
-- **Never as part of saving.** A thread like the one for daily backups (`main.rs:676`) looks every ten seconds at the number of the last change. When nothing new came for 30 seconds, it writes. It also writes on closing, and a run cut short goes on at the next start.
-- It reads through its own read-only connection in one moment of the database, works out every file in memory and writes only those that differ. That is simple and can't miss a renamed link. *Estimate:* 1 to 2 seconds per run at 10,000 entries, since the whole export takes 1 second (`docs/process/performance.md`). The first run writes 10,000 files and may take a minute or more in the background. Both get a limit in the benchmark; if a run is too slow, the change log can say which entries to look at.
+- **Never as part of saving.** A thread like the one for daily backups (`main.rs:676`) looks every ten seconds at the number of the last change. When nothing new came for 30 seconds, it writes. It also writes when a universe is opened, and on closing if the last run took under two seconds; otherwise, and after a run cut short, the next opening does it. Closing ends a run that goes on, at a point where no file is on its way.
+- **What could not be written** (a locked file, a full disk) is tried again after one minute, then two, four and so on up to about an hour, or after the next change.
+- It reads through its own read-only connection in one moment of the database, works out every file in memory and writes only those that differ. That is simple and can't miss a renamed link. *Measured* with 10,000 entries and 100,000 relationships: 3 seconds per run, and 27 to 49 seconds for the first (`docs/process/performance.md`). Both get a limit in the benchmark; if a run is too slow, the change log can say which entries to look at.
 - **Disk use:** about 40 to 80 MB for 10,000 entries of 500 words, next to nothing for a normal world.
 - **Backups don't grow:** they take only the database and `assets/`. A duplicated or restored universe gets its files anew when it is opened. An export doesn't contain them.
-- **On by default**, because it was asked for, also for existing universes when they are next opened. A checkbox in the overview, kept in the universe, stops it. The files then stay where they are.
+- **On by default**, because it was asked for, also for existing universes when they are next opened. A checkbox in the overview, kept in the universe (`universe_meta`, `entry_files`), stops it. The files then stay where they are. The choice goes along into duplicates, backups and exports.
 - No new permission and no new library: `std::fs`, `sha2` and `pulldown-cmark` are enough. Later, on a phone, the copy is off; synchronising must use the database, never these files.
 
 ## Order of work
