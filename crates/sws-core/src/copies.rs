@@ -24,6 +24,8 @@ use text::{Page, Writer, pages};
 pub(crate) const ENTRIES: &str = "Entries";
 /// Files stand here before they get their name, and the app's old ones before they are deleted.
 const PARTIAL: &str = "entries.partial";
+/// Starts the names there of the app's new files, which nobody else has ever had in hand.
+const NEW: &str = "new-";
 const ABOUT: &str = "About these files";
 const TIMELINE: &str = "canon";
 /// The longest whole path, in the units Windows counts.
@@ -491,17 +493,19 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// A new path in `entries.partial` that ends in the file's own name, for `recover`.
-    fn aside(&self, place: &str) -> io::Result<PathBuf> {
+    /// A new path in `entries.partial` that ends in the file's own name, for `recover`. `start` is `NEW` or nothing.
+    fn aside(&self, start: &str, place: &str) -> io::Result<PathBuf> {
         self.make_folder(&self.partial)?;
         let name = place.rsplit('/').next().unwrap_or(place);
         let unique = &uuid::Uuid::now_v7().simple().to_string()[20..];
-        Ok(self.partial.join(format!("{}{unique} {name}", self.id)))
+        Ok(self
+            .partial
+            .join(format!("{start}{}{unique} {name}", self.id)))
     }
 
     /// Finishes a new file in `entries.partial`.
     fn stage(&mut self, place: &str, text: &str) -> io::Result<PathBuf> {
-        let path = self.aside(place)?;
+        let path = self.aside(NEW, place)?;
         self.staged.push(path.clone());
         self.change("write", &path, || {
             let mut file = File::create_new(&path)?;
@@ -556,10 +560,13 @@ impl Run<'_> {
     /// no longer the app's; then it is back in `Entries`.
     fn take_out(&mut self, place: &str) -> io::Result<Option<PathBuf>> {
         self.real_way_to(place)?;
-        let (from, aside) = (self.at(place), self.aside(place)?);
-        if !fs::symlink_metadata(&from)?.is_file() {
-            return Err(io::Error::other("something else has taken its place"));
+        let from = self.at(place);
+        // Before it moves as well: one that is open elsewhere could not always be put back.
+        if self.ours(&from, Some(place))?.is_none() {
+            self.skip(place, "it was changed at this very moment".into());
+            return Ok(None);
         }
+        let aside = self.aside("", place)?;
         self.change("move aside", &from, || fs::rename(&from, &aside))?;
         if matches!(self.ours(&aside, Some(place)), Ok(Some(_))) {
             return Ok(Some(aside));
@@ -592,7 +599,13 @@ impl Run<'_> {
             }
             (Err(e), old) => {
                 if let Some(old) = old {
-                    self.put_back(&old, place);
+                    let back = self
+                        .make_way_to(place)
+                        .and_then(|()| self.move_new(&old, &to));
+                    // It is the app's, so it needs no other place. After any other error the next run clears it away.
+                    if back.is_err_and(|e| e.kind() == ErrorKind::AlreadyExists) {
+                        self.settle(&old, place);
+                    }
                 }
                 self.skip_or_stop(place, e).map(|()| 0)
             }
@@ -679,12 +692,24 @@ impl Run<'_> {
         for item in left {
             let name = item.file_name().to_string_lossy().into_owned();
             // Without what `aside` put in front.
-            let own = name.split_once(' ').filter(|(unique, own)| {
-                unique.len() == 24
+            let own = |name: &str| {
+                let (unique, own) = name.split_once(' ')?;
+                let right = unique.len() == 24
                     && unique.bytes().all(|b| b.is_ascii_hexdigit())
-                    && !own.is_empty()
-            });
-            self.settle(&item.path(), own.map_or(&name, |(_, own)| own));
+                    && !own.is_empty();
+                right.then(|| own.to_string())
+            };
+            let path = item.path();
+            // Perhaps only half written, so it can't be checked; but it never held anything of the author's.
+            if name.strip_prefix(NEW).and_then(own).is_some()
+                && fs::symlink_metadata(&path)?.is_file()
+            {
+                if let Err(e) = self.change("remove", &path, || fs::remove_file(&path)) {
+                    self.skip(&in_partial(&path), why(&e));
+                }
+                continue;
+            }
+            self.settle(&path, &own(&name).unwrap_or(name));
         }
         Ok(())
     }

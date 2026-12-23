@@ -108,8 +108,10 @@ fn print_plans() {
 fn violations(lines: &[String], whole_table: bool) -> Vec<String> {
     // Small tables, and subquery results (already narrowed by their own indexed lookups).
     let small = |alias: &str| {
-        matches!(alias, "chain_c" | "chain_c2" | "chain_t" | "timeline")
-            || alias.starts_with("(subquery")
+        matches!(
+            alias,
+            "chain_c" | "chain_c2" | "chain_t" | "chain_f" | "timeline"
+        ) || alias.starts_with("(subquery")
     };
     lines
         .iter()
@@ -172,6 +174,7 @@ fn core_queries_use_indexes_at_scale() {
             "relationships of a kind",
             "some relationships of a kind",
             "entries in no folder",
+            "search in no folder",
             "entries with their folders",
         ];
         let bad = violations(&lines, whole_table.contains(&name));
@@ -244,6 +247,8 @@ fn queries() -> Vec<(&'static str, String)> {
         ),
         ("search by type", crate::search::candidates_sql(&[":types"])),
         ("search by tag", crate::search::candidates_sql(&[":tag"])),
+        ("search by folder", crate::search::candidates_sql(&[":folder"])),
+        ("search in no folder", crate::search::candidates_sql(&[crate::search::UNFILED])),
         ("texts linking to an entry", crate::entries::linking_texts_sql()),
         ("referrers of an entry", crate::entries::referrers_sql()),
     ]

@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import {
   archiveEntry,
   beforeClose,
+  cancelClose,
   type Category,
   changes,
   createEntry,
@@ -14,9 +15,12 @@ import {
   errorMessage,
   type Filing,
   filingNow,
+  finishClose,
   getEntry,
+  holdClose,
   listFolders,
   moveToFolder,
+  nothingOpen,
   listCategories,
   listArchived,
   listEntries,
@@ -42,7 +46,9 @@ import { DeleteDialog, EntryArticle, EntryDetails, useEntryEditor } from "./Entr
 import { type MenuItem, PageMenu, type Target } from "./pictures";
 import SearchDialog from "./Search";
 import { type CommandId, keysOf, useShortcuts } from "./shortcuts";
+import Tabs, { UnappliedDialog } from "./Tabs";
 import Terrain from "./Terrain";
+import UniverseName from "./UniverseName";
 import { useTheme } from "./theme";
 import ThemeButton from "./ThemeButton";
 import TypeEditor, { type Keep, newKeep } from "./TypeEditor";
@@ -269,20 +275,22 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       if (!left()) return;
     }
   };
-  beforeClose.storing = files.busy;
   beforeClose.save = saveAll;
   useEffect(() => () => {
-    Object.assign(beforeClose, { save: async () => {}, storing: () => false });
+    Object.assign(beforeClose, nothingOpen);
   }, []);
   // A newly created entry opens in edit mode once it has loaded.
   const editOnLoad = useRef<string | null>(null);
   useEffect(() => {
     if (entry && entry.id === editOnLoad.current) {
       editOnLoad.current = null;
-      ed.setEditing(true);
+      if (!entry.archived) ed.setEditing(true);
     }
   }, [entry]);
   const [deleting, setDeleting] = useState(false);
+  /** The universe's name is being written on the overview. */
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [active]);
   const [showHistory, setShowHistory] = useState(false);
   /** What was typed last is saved first, so it is in the history too. */
   const openHistory = () => {
@@ -375,11 +383,37 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setExpanded((x) => (x.includes(c.type_id) ? x : [...x, c.type_id]));
     open({ id: TYPE + c.type_id, name: c.name });
   };
-  const closeTab = (id: string) => {
-    keeps.current.delete(id);
-    setTabs((t) => t.filter((x) => x.id !== id));
-    if (active === id) open({ id: OVERVIEW, name: T.workspace.overview });
+  const overview = { id: OVERVIEW, name: T.workspace.overview };
+  /** Tabs with changes not applied, asked about before they are dropped; `leaving`: with the universe. */
+  const [asking, setAsking] = useState<{ ids: string[]; leaving?: boolean } | null>(null);
+  const unapplied = (id: string) => {
+    const keep = keeps.current.get(id);
+    return !!(keep?.fields || keep?.kind);
   };
+  /** Closes what has nothing to lose; the rest stay, the first of them opened, and are asked about. */
+  const closeTabs = (ids: string[]) => {
+    const held = ids.filter(unapplied);
+    const first = tabs.find((t) => t.id === held[0]);
+    drop(ids.filter((id) => !held.includes(id)), first);
+    if (first) setAsking({ ids: held });
+    return !first;
+  };
+  /** `then`: the page to open, whether or not the open one goes. */
+  const drop = (ids: string[], then?: Tab) => {
+    const stays = (t: Tab) => !ids.includes(t.id);
+    for (const id of ids) keeps.current.delete(id);
+    setTabs((t) => t.filter(stays));
+    if (then) return open(then);
+    if (!ids.includes(active)) return;
+    // As browsers do: the nearest one to the right that stays, else to the left.
+    const row = [overview, ...tabs];
+    const at = row.findIndex((t) => t.id === active);
+    open(row.slice(at + 1).find(stays) ?? row.slice(0, at).reverse().find(stays)!);
+  };
+  const closeTab = (id: string) => closeTabs([id]);
+  /** What each entry last shown said about being archived, for its tab's menu. */
+  const wasArchived = useRef(new Map<string, boolean>());
+  if (entry) wasArchived.current.set(entry.id, entry.archived);
   const editType = (typeId: string, name: string) => open({ id: EDIT + typeId, name: T.workspace.editNamed(name) });
   const typeChanged = (typeId: string, name: string) => {
     setEntries({});
@@ -541,13 +575,6 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (page.current) page.current.scrollTop = 0;
     if (backdrop.current) backdrop.current.style.translate = "";
   }, [active]);
-  // The open page's tab stays in sight, however many there are and however narrow the window gets.
-  useEffect(() => {
-    const show = () => document.querySelector(".tab.active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-    show();
-    window.addEventListener("resize", show);
-    return () => window.removeEventListener("resize", show);
-  }, [active, tabs.length]);
   const holding = useTaking(page, ed.editing && entry?.id === active ? (list) => files.add(active, list) : null);
   const toPage = () => page.current?.focus({ preventScroll: true });
   // When what had the focus is gone (a card, a closed page, a button, the last entry), the page gets it.
@@ -565,23 +592,73 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const activeTabName = tabs.find((t) => t.id === active)?.name;
   const owner = active === OVERVIEW ? "universe" : active.includes(":") ? active.replace(EDIT, TYPE) : `entry:${active}`;
   const [theme, toggleTheme] = useTheme();
-  const leaving = useRef(false);
-  const leave = async () => {
-    if (leaving.current) return;
-    leaving.current = true;
+  /** What is being left, from the first click until it is done or called off; a close of the window goes before one of the universe. */
+  const goal = useRef<"universe" | "window" | null>(null);
+  const stay = () => {
+    if (goal.current === "window") void cancelClose();
+    goal.current = null;
+  };
+  /** Asks about type and kind changes that would go with the universe. False if there are none. */
+  const ask = useRef<() => boolean>(() => false);
+  ask.current = () => {
+    const held = tabs.filter((t) => unapplied(t.id));
+    if (!held.length) return false;
+    if (goal.current === "window") void holdClose();
+    open(held[0]);
+    setAsking({ ids: held.map((t) => t.id), leaving: true });
+    return true;
+  };
+  /** Saves, then closes, unless something was refused or not applied meanwhile. */
+  const goOn = async () => {
     try {
-      await saveAll();
+      const saved = saveAll();
+      // A plain save that hangs must not keep the window open; the core knows of files, which take longer.
+      if (goal.current !== "window" || files.busy()) await saved;
+      else if (await Promise.race([saved.then(() => false), new Promise((r) => setTimeout(() => r(true), 4000))])) return await finishClose();
       const why = left();
       // The page says what was refused; closing again goes ahead without it.
       if (why && why !== told.current) {
         told.current = why;
-        return say(T.workspace.notAllSaved);
+        say(T.workspace.notAllSaved);
+        return stay();
       }
-      await onClose();
-    } finally {
-      leaving.current = false;
+      if (ask.current()) return;
+      if (goal.current === "universe") await onClose();
+      // Also if the window was to be closed while the universe was.
+      if ((goal.current as string) === "window") return await finishClose();
+      goal.current = null;
+    } catch {
+      stay();
     }
   };
+  const leave = (to: "universe" | "window") => {
+    const under = goal.current;
+    if (under === to || under === "window") return;
+    goal.current = to;
+    if (to === "window" && (under || files.busy())) void holdClose();
+    if (!under && !ask.current()) void goOn();
+  };
+  beforeClose.close = () => leave("window");
+  // While the question is open the author may be away for long: only a page that hangs is closed by the core.
+  useEffect(() => {
+    if (!asking?.leaving) return;
+    const alive = setInterval(() => goal.current === "window" && void holdClose(), 60_000);
+    return () => clearInterval(alive);
+  }, [asking]);
+  const keepOn = () => {
+    setAsking(null);
+    if (asking!.leaving) stay();
+  };
+  const discard = () => {
+    const { ids, leaving } = asking!;
+    setAsking(null);
+    if (!leaving) return drop(ids);
+    ids.forEach((id) => keeps.current.delete(id));
+    void goOn();
+  };
+  /** A page's thing, as the question names it. */
+  const thingName = (id: string) =>
+    categories?.find((c) => EDIT + c.type_id === id)?.name ?? kinds.find((k) => KIND + k.id === id)?.name ?? (id === KIND ? T.kinds.newKind : (tabs.find((t) => t.id === id)?.name ?? ""));
 
   const typeHere = active.startsWith(TYPE) ? active.slice(TYPE.length) : active.startsWith(EDIT) ? active.slice(EDIT.length) : entry?.type_id;
   const icon = { size: 15, "aria-hidden": true } as const;
@@ -607,6 +684,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
           ] as Command[])
         : []),
+      ...(active === OVERVIEW ? [{ label: T.rename.universe, icon: <Pencil {...icon} />, run: () => setRenaming(true) }] : []),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
       ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
       { label: T.workspace.newType, icon: <Plus {...icon} />, run: askNewType },
@@ -625,13 +703,33 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       ...(pos < history.length - 1 ? ([{ id: "forward", label: T.workspace.forward, icon: <ArrowRight {...icon} />, run: () => go(1) }] as Command[]) : []),
       { id: "theme", label: theme === "dark" ? T.common.lightMode : T.common.darkMode, icon: <SunMoon {...icon} />, run: toggleTheme },
       { label: T.workspace.shortcuts, icon: <Keyboard {...icon} />, run: () => setDialog("shortcuts") },
-      { label: T.workspace.closeUniverse, icon: <LogOut {...icon} />, run: leave },
+      { label: T.workspace.closeUniverse, icon: <LogOut {...icon} />, run: () => leave("universe") },
     ];
   };
   press.current = (id) => (id === "palette" ? setDialog("palette") : commands().find((c) => c.id === id)?.run());
 
+  /** A tab's menu: the ways of closing, then what its entry, type or kind can do. */
+  const tabMenu = (at: Target): MenuItem[][] => {
+    const id = at.tab!;
+    const i = tabs.findIndex((t) => t.id === id);
+    const close = (label: string, gone: Tab[], keys = ""): MenuItem => ({ label, keys, disabled: !gone.length, icon: <X size={15} aria-hidden="true" />, run: () => closeTabs(gone.map((t) => t.id)) });
+    const thing = at.owner.replace(/^(type|kind):/, "");
+    const name = categories?.find((c) => TYPE + c.type_id === at.owner)?.name ?? kinds.find((k) => KIND + k.id === at.owner)?.name ?? at.name;
+    return [
+      [
+        close(T.tabs.close, i < 0 ? [] : [tabs[i]], id === active ? shortcuts.closePage : ""),
+        close(T.tabs.others, i < 0 ? [] : tabs.filter((t) => t.id !== id)),
+        close(T.tabs.right, i < 0 ? [] : tabs.slice(i + 1)),
+        close(T.tabs.all, tabs),
+      ],
+      // The Overview, and a kind not yet saved, have nothing of their own.
+      i < 0 || !thing ? [] : menu({ ...at, tab: undefined, name }, true)[0],
+    ];
+  };
+
   /** The right-click menu: what can be done with a card or sidebar line, or with the page itself. */
   const menu = (at: Target, isCard: boolean): MenuItem[][] => {
+    if (at.tab !== undefined) return tabMenu(at);
     const id = at.owner.replace(/^(type|entry|kind):/, "");
     const shared = (change: Promise<unknown>) =>
       void change.then(() => (id === active ? reloadEntry() : (setEntries({}), setRevision((r) => r + 1)))).catch(fail);
@@ -641,9 +739,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (many) return many;
     if (at.owner.startsWith("folder:")) return folderActions.current?.folder(at.owner.slice("folder:".length)) ?? [];
     const filing = at.filed === undefined ? [] : (folderActions.current?.entry(id, at.name, at.filed) ?? []);
+    if (at.owner === "universe" && !isCard && active === OVERVIEW) own.push({ label: T.rename.item, keys: "F2", icon: <Pencil size={15} aria-hidden="true" />, run: () => setRenaming(true) });
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
-      if (isCard) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
+      if (isCard && active !== at.owner) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
       own.push({ label: T.workspace.newEntry, keys: id === typeHere ? shortcuts.newEntry : "", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
       if (active !== EDIT + id) own.push({ label: T.workspace.editType, icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
     } else if (at.owner.startsWith(KIND) && isCard) {
@@ -670,8 +769,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         });
       if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => fileActions.current?.choose?.() });
       if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
-      if (archived) own.push({ label: T.common.restore, icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id)) });
-      else if (!(here && ed.editing)) own.push({ label: who ? T.relationships.archiveNamed(who) : T.workspace.archiveCan, icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id)) });
+      if (archived) own.push({ label: T.common.restore, icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id).then(() => wasArchived.current.set(id, false))) });
+      else if (!(here && ed.editing)) own.push({ label: who ? T.relationships.archiveNamed(who) : T.workspace.archiveCan, icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id).then(() => wasArchived.current.set(id, true))) });
     }
     const kind = at.kind;
     const line = at.line;
@@ -704,7 +803,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       ],
       [
         { label: theme === "dark" ? T.common.lightMode : T.common.darkMode, keys: shortcuts.theme, icon: <SunMoon size={15} aria-hidden="true" />, run: toggleTheme },
-        { label: T.workspace.closeUniverse, icon: <LogOut size={15} aria-hidden="true" />, run: leave },
+        { label: T.workspace.closeUniverse, icon: <LogOut size={15} aria-hidden="true" />, run: () => leave("universe") },
       ],
     ];
   };
@@ -795,7 +894,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         )}
         <PageMenu items={menu} page={{ owner, bare: active.startsWith(KIND), name: categories?.find((c) => TYPE + c.type_id === owner)?.name ?? activeTabName ?? universe.name }} onError={setError} />
         <ThemeButton />
-        <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={leave}>
+        <button type="button" className="ghost" title={T.workspace.closeUniverse} onClick={() => leave("universe")}>
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>
         </button>
       </header>
@@ -943,22 +1042,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       </nav>
 
       <main className="centre">
-        <nav aria-label={T.workspace.openPages}>
-        <ul className="tabs">
-          {[{ id: OVERVIEW, name: T.workspace.overview }, ...tabs].map((t) => (
-            <li key={t.id} className={`tab${active === t.id ? " active" : ""}`}>
-              <button type="button" aria-current={active === t.id ? "page" : undefined} onClick={() => open(t)}>
-                {named(t.name)}
-              </button>
-              {t.id !== OVERVIEW && (
-                <button type="button" className="tab-close" aria-label={T.workspace.closeNamed(named(t.name))} onClick={() => closeTab(t.id)}>
-                  <X size={13} aria-hidden="true" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-        </nav>
+        <Tabs tabs={[overview, ...tabs]} active={active} archived={(id) => !!wasArchived.current.get(id)} onOpen={open} onClose={closeTab} />
         {error && <p role="alert" className="banner">{error}</p>}
         <div
           ref={page}
@@ -971,7 +1055,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           }}
         >
           {active === OVERVIEW ? (
-            <Overview universe={universe} categories={categories} actions={fileActions} onOpen={openCategory} />
+            <Overview universe={universe} categories={categories} actions={fileActions} onOpen={openCategory} renaming={renaming} onRenaming={setRenaming} />
           ) : active.startsWith(EDIT) ? (
             <TypeEditor
               key={active}
@@ -1091,6 +1175,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           }}
         />
       )}
+      {asking && <UnappliedDialog names={asking.ids.map((id) => named(thingName(id)))} onKeep={keepOn} onDiscard={discard} />}
       {deleting && entry && (
         <DeleteDialog
           entry={entry}
@@ -1110,17 +1195,54 @@ function Overview({
   categories,
   actions,
   onOpen,
+  renaming,
+  onRenaming,
 }: {
   universe: UniverseInfo;
   categories: Category[] | null;
   actions: RefObject<FileActions | null>;
   onOpen: (c: Category) => void;
+  renaming: boolean;
+  onRenaming: (on: boolean) => void;
 }) {
+  const pencil = useRef<HTMLButtonElement>(null);
+  /** The focus goes back to the pencil once it is there again. */
+  const back = useRef(false);
+  useEffect(() => {
+    if (renaming || !back.current) return;
+    back.current = false;
+    pencil.current?.focus();
+  }, [renaming]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // In the sidebar F2 is for folders.
+      const at = document.activeElement;
+      if (e.key !== "F2" || e.defaultPrevented || (at !== document.body && !at?.closest(".page")) || document.querySelector("[aria-modal], [role=menu]")) return;
+      e.preventDefault();
+      onRenaming(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const total = categories?.reduce((n, c) => n + c.count, 0) ?? 0;
   return (
     <article>
       <div className="title-row">
-        <h1 className="title">{universe.name}</h1>
+        <h1 className={renaming ? "sr-only" : "title"}>{universe.name}</h1>
+        {renaming ? (
+          <UniverseName
+            path={universe.path}
+            name={universe.name}
+            onDone={(left) => {
+              back.current = !left;
+              onRenaming(false);
+            }}
+          />
+        ) : (
+          <button ref={pencil} type="button" className="ghost icon" aria-label={T.rename.universe} title={T.workspace.withKeys(T.rename.universe, "F2")} onClick={() => onRenaming(true)}>
+            <Pencil size={15} aria-hidden="true" />
+          </button>
+        )}
       </div>
       <p className="subtitle">{T.workspace.universeOverview}</p>
       {categories?.length === 0 ? (

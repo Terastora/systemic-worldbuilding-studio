@@ -163,3 +163,59 @@ fn list_actions_refuse_an_older_universe_instead_of_upgrading_it() {
     assert!(!old.join("backups").exists(), "nothing was migrated");
     assert!(!tmp.path().join("Old (copy)").exists());
 }
+
+#[test]
+fn renaming_keeps_the_folder_and_reaches_the_list_copies_and_history() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = Universe::create_in(tmp.path(), "Ash").unwrap().info();
+    s.remember(&a.path);
+    let renamed = s.rename(&path(&a), "  Cinder: the north ", &sink).unwrap();
+    assert_eq!(renamed.name, "Cinder: the north");
+    assert_eq!(renamed.path, a.path, "the folder keeps its name");
+    assert!(s.current().is_none(), "one that wasn't open stays closed");
+    assert!(sink.0.lock().unwrap().is_empty());
+    assert_eq!(s.list(false)[0].info.as_ref().unwrap().name, renamed.name);
+    let copy = s.duplicate(&path(&a)).unwrap();
+    assert_eq!(copy.name, "Cinder: the north (copy)");
+    let db = Connection::open(path(&a).join("universe.sqlite")).unwrap();
+    let logged: u32 = db
+        .query_row(
+            "SELECT count(*) FROM revision WHERE record_kind = 'universe_meta' AND record_key = 'name' AND op = 'update'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(logged, 1);
+}
+
+#[test]
+fn renaming_the_open_universe_tells_the_app() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = Universe::create_in(tmp.path(), "Ash").unwrap().info();
+    s.open(&path(&a), &sink).unwrap();
+    s.rename(&path(&a), "Cinder", &sink).unwrap();
+    assert_eq!(s.current().unwrap().name, "Cinder");
+    assert_eq!(*sink.0.lock().unwrap(), ["opened Ash", "opened Cinder"]);
+}
+
+#[test]
+fn renaming_refuses_what_creating_refuses_and_never_upgrades() {
+    let (tmp, mut s) = setup();
+    let sink = Recorder::default();
+    let a = Universe::create_in(tmp.path(), "Ash").unwrap().info();
+    for bad in ["", "  ", "...", "CON", "<>"] {
+        let err = s.rename(&path(&a), bad, &sink).unwrap_err();
+        assert!(matches!(err, CoreError::InvalidName(_)), "{bad:?}: {err}");
+    }
+    let db = Connection::open(path(&a).join("universe.sqlite")).unwrap();
+    db.execute(
+        "UPDATE universe_meta SET value = '1' WHERE key = 'schema_version'",
+        [],
+    )
+    .unwrap();
+    let err = s.rename(&path(&a), "Cinder", &sink).unwrap_err();
+    assert!(matches!(err, CoreError::NeedsUpgrade { .. }), "{err}");
+    assert_eq!(Universe::peek(&path(&a)).unwrap().name, "Ash");
+}

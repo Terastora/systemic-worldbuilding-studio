@@ -367,14 +367,129 @@ test("closing_the_window_or_the_universe_waits_for_files_that_are_being_stored",
   expect(calls("hold_close").length).toBe(1);
   expect(screen.getByText("Going on once the files are stored…")).toBeTruthy();
   expect(calls("finish_close").length).toBe(0);
+  // The universe goes with the window.
   await press(/^Close universe/);
-  expect(calls("close_universe").length).toBe(0);
   await act(async () => go());
   await settle(50);
   expect(world.carrow.attachments.length).toBe(5);
   expect(calls("finish_close").length).toBe(1);
-  expect(calls("close_universe").length).toBe(1);
+  expect(calls("close_universe").length).toBe(0);
 }, 10000);
+
+test("closing_the_window_while_the_universe_waits_to_close_closes_both", async () => {
+  await start();
+  await press("Edit");
+  let go = () => {};
+  hold = new Promise((r) => (go = r));
+  await bring(png("ferry.png"));
+  await press(/^Close universe/);
+  await act(async () => askClose());
+  expect(calls("hold_close").length).toBe(1);
+  expect(calls("finish_close").length).toBe(0);
+  await act(async () => go());
+  await settle(50);
+  expect(world.carrow.attachments.length).toBe(4);
+  expect(calls("finish_close").length).toBe(1);
+});
+
+test("with_no_universe_open_the_window_closes_at_once", async () => {
+  render(<App />);
+  await settle();
+  act(() => askClose());
+  expect(calls("finish_close").length).toBe(1);
+});
+
+test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_window_open_the_first_time", async (what) => {
+  await start();
+  await press("Edit");
+  refusal = { kind: "Refused", message: "Not that" };
+  if (what === "caption") fireEvent.change(screen.getByLabelText("Caption of arms.png"), { target: { value: "Arms" } });
+  else act(() => void bodyEditor().commands.insertContentAt(1, "Late. "));
+  await act(async () => askClose());
+  await settle(50);
+  expect(calls("cancel_close").length).toBe(1);
+  expect(calls("finish_close").length).toBe(0);
+  expect(screen.getByText("Not everything could be saved. Close again to go ahead without it.")).toBeTruthy();
+  await act(async () => askClose());
+  await settle(50);
+  expect(calls("cancel_close").length).toBe(1);
+  expect(calls("finish_close").length).toBe(1);
+});
+
+/** Begins a kind of relationship that is not applied. */
+const newKind = async () => {
+  await press("New kind of relationship");
+  fireEvent.change(screen.getByLabelText("Name of this kind"), { target: { value: "Oath" } });
+};
+const discard = async () => {
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Discard/ }));
+  await settle();
+};
+
+test("closing_the_window_asks_about_what_is_not_applied_and_can_be_called_off", async () => {
+  await universe();
+  await newKind();
+  await act(async () => askClose());
+  expect(calls("hold_close").length).toBe(1);
+  // Once more on the window's own button: the question stays.
+  await act(async () => askClose());
+  await settle(50);
+  expect(screen.getAllByRole("dialog").length).toBe(1);
+  expect(calls("finish_close").length + calls("cancel_close").length).toBe(0);
+  await press("Keep editing");
+  expect(calls("cancel_close").length).toBe(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("Name of this kind").value).toBe("Oath");
+  await act(async () => askClose());
+  await discard();
+  await settle(50);
+  expect(calls("finish_close").length).toBe(1);
+  expect(calls("cancel_close").length).toBe(1);
+});
+
+test("the_universe_can_still_be_closed_after_its_question_was_answered_with_keep", async () => {
+  await universe();
+  await newKind();
+  await press("Close universe");
+  await press("Keep editing");
+  expect(calls("cancel_close").length).toBe(0);
+  await press("Close universe");
+  await discard();
+  expect(calls("close_universe").length).toBe(1);
+});
+
+test("the_core_hears_that_the_page_lives_while_the_question_is_open", async () => {
+  await universe();
+  await newKind();
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    await act(async () => askClose());
+    act(() => void vi.advanceTimersByTime(180_000));
+    expect(calls("hold_close").length).toBe(4);
+    await press("Keep editing");
+    act(() => void vi.advanceTimersByTime(180_000));
+    expect(calls("hold_close").length).toBe(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a_kind_begun_while_a_file_is_stored_is_asked_about_too", async () => {
+  await start();
+  await press("Edit");
+  let go = () => {};
+  hold = new Promise((r) => (go = r));
+  await bring(png("ferry.png"));
+  await act(async () => askClose());
+  await newKind();
+  await act(async () => go());
+  await settle(50);
+  expect(calls("finish_close").length).toBe(0);
+  await discard();
+  await settle(50);
+  expect(calls("finish_close").length).toBe(1);
+  expect(world.carrow.attachments.length).toBe(4);
+});
 
 // Both ways of closing: what is written while the app waits for a file must not be lost.
 test.each(["the window", "the universe"])("what_is_typed_while_closing_%s_waits_for_a_file_is_saved", async (what) => {
@@ -489,7 +604,7 @@ test("a_file_added_after_a_move_is_said", async () => {
   expect(screen.getByText("1 file was added")).toBeTruthy();
 });
 
-test("a_picture_is_pasted_wherever_the_focus_is_but_not_in_a_box_beside_the_page_or_a_dialog", async () => {
+test("a_picture_is_pasted_wherever_the_focus_is_but_not_in_a_box_or_a_dialog", async () => {
   await start();
   const paste = async (on: Element, name: string) => {
     fireEvent.paste(on, { clipboardData: { files: [png(name)], types: [], items: [], getData: () => "" } });
@@ -501,6 +616,7 @@ test("a_picture_is_pasted_wherever_the_focus_is_but_not_in_a_box_beside_the_page
   const details = screen.getByRole("complementary", { name: "Details" });
   await paste(within(details).getByRole("button", { name: /pictures$/ }), "details.png");
   await paste(within(details).getAllByRole("textbox")[0], "box.png");
+  await paste(screen.getByLabelText("Name"), "name.png");
   await press("View large: arms.png");
   await paste(screen.getByRole("dialog"), "dialog.png");
   expect(world.carrow.attachments.slice(3).map((a) => a.name)).toEqual(["body.png", "details.png"]);

@@ -88,6 +88,7 @@ export const createUniverse = (parent: string, name: string, template: string | 
 export const openUniverse = (path: string) => invoke<UniverseInfo>("open_universe", { path });
 export const closeUniverse = () => invoke<void>("close_universe");
 export const duplicateUniverse = (path: string) => invoke<UniverseInfo>("duplicate_universe", { path });
+export const renameUniverse = (path: string, name: string) => invoke<UniverseInfo>("rename_universe", { path, name });
 export const setArchived = (path: string, archived: boolean) => invoke<void>("set_archived", { path, archived });
 /** Removes the list entry only; the folder is untouched. */
 export const forgetUniverse = (path: string) => invoke<void>("forget_universe", { path });
@@ -220,18 +221,18 @@ export const setEntryFiles = (on: boolean) => invoke<EntryFiles>("set_entry_file
 export const backupsKept = () => invoke<number>("backups_kept");
 export const setBackupsKept = (keep: number) => invoke<void>("set_backups_kept", { keep });
 
-/** What the open page must save before the window closes, a backup or an export; the workspace sets it. */
-export const beforeClose: { save: () => Promise<void>; storing: () => boolean } = { save: async () => {}, storing: () => false };
-/** On a close request, save what is waiting, then let the window close. The core closes it after five seconds in
- *  any case, and without its backup if it had no answer; it waits longer only when told that files are being stored. */
-export const onCloseRequest = (): Promise<() => void> =>
-  listen("save-before-close", () => {
-    const late = new Promise((r) => setTimeout(r, 4000));
-    const held = beforeClose.storing() ? invoke("hold_close").then(() => new Promise(() => {}), () => late) : late;
-    Promise.race([beforeClose.save(), held])
-      .catch(() => {})
-      .finally(() => void invoke("finish_close"));
-  });
+// Closing the window: the core asks the page, which answers with one of these.
+/** Everything is saved: close it now. */
+export const finishClose = () => invoke<void>("finish_close");
+/** It takes longer than the five seconds the core gives; ten minutes from now at most. */
+export const holdClose = () => invoke<void>("hold_close").catch(() => {});
+/** The window stays open. */
+export const cancelClose = () => invoke<void>("cancel_close").catch(() => {});
+
+export const nothingOpen = { save: async () => {}, close: () => void finishClose() };
+/** `save`: what the open page must save before a backup or an export; `close`: what it does when the window is to be closed. The workspace sets both. */
+export const beforeClose: { save: () => Promise<void>; close: () => void } = { ...nothingOpen };
+export const onCloseRequest = (): Promise<() => void> => listen("save-before-close", () => beforeClose.close());
 
 export const onCoreEvent = (cb: (event: CoreEvent) => void): Promise<() => void> =>
   listen<CoreEvent>("core-event", (e) => cb(e.payload));

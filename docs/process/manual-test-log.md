@@ -474,3 +474,36 @@ A release build with its own identifier and profile, on a scratch copy of The Cr
 | 14 | "New folder" twice | **Failed**: the cursor wasn't in the second box. Fixed, covered by a test only |
 
 Not run: Linux by hand; touch; a screen reader; a real drag from Explorer or a browser window; Alt+Tab while a name is typed (tests only); scrolling at the edge of a long list.
+
+## 2026-12-23: entries as files, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on a scratch copy of The Crown of Orrenmark (17 entries), driven with real mouse and key events, reading the files on the disk after each step.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open a universe that has no `Entries` folder yet | Pass: "The files are written in a moment.", then 18 files in the sidebar's folders and "Up to date since …" |
+| 2 | Read a file: fields, table, links to entries in other folders, relationships | Pass |
+| 3 | Write in Vailford.md outside the app, put a file of one's own beside it, then edit Vailford in the app | Pass after 37 s: "Vailford (2).md" has the new text, both other files are untouched, and the overview names Vailford.md |
+| 4 | Switch it off and delete a file; switch it on | Pass: nothing is written while off; the file is back after 9 s |
+| 5 | Edit, then close the universe at once | Pass: the start page comes at once, and the file is current |
+| 6 | Edit, then close the window at once | Pass: the program ends, and the file is current |
+| 7 | The overview's section at 480 pixels, with a long path | Pass |
+| 8 | The speed check's universe of 10,000 entries: close it about a second after its first run began | Pass: the start page after half a second, and nothing is left behind |
+| 9 | The same universe: close the window while the files are being put in place | Pass: the program ends 12 s later, with all 10,000 files in place |
+| 10 | The page while the files are written (the longest of 120 frames, twice) | Pass: 8 and 9 ms |
+| 11 | On the build with the review's fixes: hold a file open in another program, edit its entry; then steps 5 and 6 again | Pass: the overview says "another program is using it", the file stays where it is; 5 and 6 as before |
+
+Drives without hard links (USB, some network drives) are covered by tests that make hard links fail. Not run: Linux by hand; a screen reader; OneDrive; a full disk; duplicating or restoring during a run.
+
+## 2026-12-23: search by folder, Windows 11 Pro 10.0.26300
+
+A release build with its own identifier and profile, dark, on the scratch copy of The Crown of Orrenmark.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Search everything: the choices under Folder | Pass: folders in the sidebar's order, an inner one as "The Crown / Kings and queens", then "In no folder" |
+| 2 | Choose The Crown without a word | Pass: finds Aldric I, who is in a folder inside it |
+| 3 | Add "osric"; then choose "In no folder" | Pass: only entries that match both |
+| 4 | At 480 pixels | Pass: nothing runs out of the window |
+
+Not run: an alternate timeline by hand (tests only); a screen reader; Linux by hand.

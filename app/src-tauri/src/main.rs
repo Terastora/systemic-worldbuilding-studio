@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -18,6 +17,9 @@ use sws_core::{
     Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+
+mod closing;
+use closing::{Closing, Request, Watch};
 
 /// Read-held while a backup, restore, export or the copy of the entries runs, or a file is stored: the app waits for it before it ends.
 static WORKING: RwLock<()> = RwLock::new(());
@@ -104,7 +106,7 @@ fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), Core
     let open = open_folder(&state);
     let unwritten = {
         let mut s = session(&state);
-        let unwritten = COPIER.leave(&s);
+        let unwritten = COPIER.leave(&s, sws_core::QUICK);
         s.close(&TauriSink(app));
         unwritten
     };
@@ -119,7 +121,7 @@ fn close_universe(app: AppHandle, state: State<'_, AppState>) -> Result<(), Core
         None => Ok(()),
     };
     if let Some(dir) = unwritten {
-        sws_core::write_last(&dir);
+        sws_core::write_last(&dir, sws_core::QUICK);
     }
     backed_up
 }
@@ -134,6 +136,16 @@ fn open_folder(state: &State<AppState>) -> Option<(PathBuf, u32)> {
 #[tauri::command(async)]
 fn duplicate_universe(state: State<'_, AppState>, path: String) -> Result<UniverseInfo, CoreError> {
     session(&state).duplicate(absolute(&path)?)
+}
+
+#[tauri::command(async)]
+fn rename_universe(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+) -> Result<UniverseInfo, CoreError> {
+    session(&state).rename(absolute(&path)?, &name, &TauriSink(app))
 }
 
 #[tauri::command(async)]
@@ -725,62 +737,85 @@ fn apply_type_change(
     session(&state).with_current_mut(|u| u.apply_type_change(&id, &fields, base_version))
 }
 
-/// Set once the page has saved what was waiting; the next close request then goes through.
-static CLOSING: AtomicBool = AtomicBool::new(false);
-/// Set as soon as the page answers a close request: the automatic backup may then take its time.
-static ANSWERED: AtomicBool = AtomicBool::new(false);
+static CLOSING: Mutex<Closing> = Mutex::new(Closing::new());
 
-/// Set if the page needs longer to answer: a file is still being stored.
-static HELD: AtomicBool = AtomicBool::new(false);
+fn closing() -> std::sync::MutexGuard<'static, Closing> {
+    CLOSING.lock().unwrap_or_else(|e| e.into_inner())
+}
 
-/// After a close request, before `finish_close`: wait for it as long as for a backup.
+/// After a close request, before `finish_close`: the page needs longer, for a file or an answer of the author's.
 #[tauri::command(async)]
-fn hold_close() {
-    HELD.store(true, Ordering::SeqCst);
+fn hold_close(window: tauri::Window) {
+    if closing().hold(Instant::now()) {
+        show(&window);
+    }
+}
+
+/// After a close request: the window stays open.
+#[tauri::command(async)]
+fn cancel_close(window: tauri::Window) {
+    if closing().cancel() {
+        show(&window);
+    }
+}
+
+/// A window closed from the taskbar can be minimized; what the page has to say must be seen.
+fn show(window: &tauri::Window) {
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    let _ = window.set_focus();
 }
 
 /// The page has saved its waiting edits after a close request: close the window now.
 /// The window goes at once; the app itself ends when the backup is written.
 #[tauri::command(async)]
 fn finish_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(), String> {
-    ANSWERED.store(true, Ordering::SeqCst);
+    closing().answer(Instant::now());
     let _ = window.hide();
     if let Some((dir, keep)) = open_folder(&state)
         && let Err(e) = sws_core::auto_backup(&dir, keep, false)
     {
         eprintln!("automatic backup failed: {e}");
     }
-    let unwritten = COPIER.leave(&session(&state));
+    let unwritten = COPIER.leave(&session(&state), sws_core::QUICK);
     if let Some(dir) = unwritten {
-        sws_core::write_last(&dir);
+        sws_core::write_last(&dir, sws_core::QUICK);
     }
     // Any other backup or restore still running, and a run of the copy, which ends early.
     let _done = WORKING.write().unwrap_or_else(|e| e.into_inner());
-    CLOSING.store(true, Ordering::SeqCst);
+    closing().finish();
     window.close().map_err(|e| e.to_string())
 }
 
 fn main() {
     tauri::Builder::default()
-        // Closing the window first asks the page to save waiting edits (it answers with finish_close);
-        // if the page never answers, the window closes anyway after five seconds, and a backup or a file being
-        // stored that hangs (a drive that is gone) holds the app for ten minutes at most.
+        // Closing the window first asks the page to save waiting edits. It answers with finish_close, or calls it off
+        // with cancel_close. If it never answers, the window closes anyway after five seconds; after hold_close or
+        // finish_close (a file being stored, a backup on a drive that is gone) after ten minutes.
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event
-                && !CLOSING.load(Ordering::SeqCst)
-            {
-                api.prevent_close();
-                let _ = window.emit("save-before-close", ());
-                let w = window.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(5));
-                    if ANSWERED.load(Ordering::SeqCst) || HELD.load(Ordering::SeqCst) {
-                        std::thread::sleep(Duration::from_secs(600));
-                    }
-                    CLOSING.store(true, Ordering::SeqCst);
-                    let _ = w.close();
-                });
+            let tauri::WindowEvent::CloseRequested { api, .. } = event else {
+                return;
+            };
+            let request = closing().request(Instant::now());
+            if request == Request::Through {
+                return;
             }
+            api.prevent_close();
+            let _ = window.emit("save-before-close", ());
+            let Request::Ask(turn) = request else { return };
+            let w = window.clone();
+            std::thread::spawn(move || {
+                loop {
+                    // Not in the `match`: the lock would be kept while it sleeps.
+                    let next = closing().watch(turn, Instant::now());
+                    match next {
+                        Watch::Wait(time) => std::thread::sleep(time),
+                        Watch::Close => return drop(w.close()),
+                        Watch::Gone => return,
+                    }
+                }
+            });
         })
         .setup(|app| {
             let recent_file = app.path().app_config_dir()?.join("recent.json");
@@ -802,7 +837,7 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let sink = TauriSink(handle.clone());
-                let ending = || ANSWERED.load(Ordering::SeqCst);
+                let ending = || closing().ending();
                 loop {
                     std::thread::sleep(Duration::from_secs(10));
                     let _working = working();
@@ -819,6 +854,7 @@ fn main() {
             close_universe,
             duplicate_universe,
             set_archived,
+            rename_universe,
             forget_universe,
             list_timelines,
             list_categories,
@@ -889,6 +925,7 @@ fn main() {
             backups_kept,
             set_backups_kept,
             hold_close,
+            cancel_close,
             finish_close
         ])
         .run(tauri::generate_context!())

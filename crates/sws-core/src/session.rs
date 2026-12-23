@@ -112,6 +112,26 @@ impl Session {
         self.with_universe(dir, |u| u.set_archived(archived))
     }
 
+    /// Like the other actions from the list, never upgrades. The open universe says its new name.
+    pub fn rename(
+        &mut self,
+        dir: &Path,
+        name: &str,
+        sink: &dyn EventSink,
+    ) -> Result<UniverseInfo, CoreError> {
+        let info = self.with_universe(dir, |u| {
+            u.rename(name)?;
+            Ok(u.info())
+        })?;
+        if self
+            .current()
+            .is_some_and(|open| open.id == info.id && open.path == info.path)
+        {
+            sink.emit(crate::CoreEvent::UniverseOpened(info.clone()));
+        }
+        Ok(info)
+    }
+
     /// Removes the list entry only; the folder is untouched.
     pub fn forget(&mut self, dir: &Path) -> Result<(), CoreError> {
         let mut list = RecentList::load_or_recover(&self.recent_file);

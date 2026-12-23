@@ -29,7 +29,7 @@ pub use attachments::{
     read_picture,
 };
 pub use browse::{Category, Entry, EntrySummary, LinkTarget, TimelineInfo};
-pub use copier::{Copier, EntryFiles, write_last};
+pub use copier::{Copier, EntryFiles, QUICK, write_last};
 /// For tests/copies.rs, which stops a run at every step.
 #[doc(hidden)]
 pub use copies::copy_entries_watched;

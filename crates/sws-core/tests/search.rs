@@ -328,3 +328,70 @@ fn a_long_list_is_cut_and_says_so() {
     let found = w.u.search("canon", &text("guard 07")).unwrap();
     assert!(!found.more && found.hits.len() == 1);
 }
+
+#[test]
+fn a_folder_narrows_to_it_and_the_folders_inside() {
+    let w = world();
+    let folder = |name: &str, parent: Option<&str>| {
+        let made = w.u.create_folder(name, parent).unwrap();
+        made.folders[0].id.clone()
+    };
+    let realm = folder("Realm", None);
+    let north = folder("North", Some(&realm));
+    let keep = folder("Keep", Some(&north));
+    let ada = w.add(&w.people, "Ada", "grey", "");
+    let bea = w.add(&w.nobles, "Bea", "grey", "");
+    w.add(&w.people, "Cy", "", "");
+    let dee = w.add(&w.people, "Dee", "grey", "");
+    let file = |id: &str, to: &str| {
+        w.u.move_to_folder(&[id.into()], &[], Some(to)).unwrap();
+    };
+    file(&ada, &realm);
+    file(&bea, &keep);
+    file(&dee, &north);
+    let within = |folder: &str, words: &str| SearchQuery {
+        folder: Some(folder.into()),
+        ..text(words)
+    };
+    assert_eq!(w.names("canon", &within(&realm, "")), ["Ada", "Bea", "Dee"]);
+    assert_eq!(w.names("canon", &within(&north, "")), ["Bea", "Dee"]);
+    assert_eq!(w.names("canon", &within("", "")), ["Cy"]);
+    assert_eq!(w.names("canon", &within(&north, "grey")), ["Bea", "Dee"]);
+    assert!(w.names("canon", &within("", "grey")).is_empty());
+    assert!(w.names("canon", &within(&realm, "!!")).is_empty());
+    let nobles = SearchQuery {
+        type_id: Some(w.nobles.clone()),
+        ..within(&realm, "")
+    };
+    assert_eq!(w.names("canon", &nobles), ["Bea"]);
+    assert!(w.names("canon", &within("no such folder", "")).is_empty());
+
+    // The same folders in every timeline, with that timeline's entries.
+    w.edit("alt", &bea, "amber", "");
+    assert_eq!(w.names("alt", &within(&north, "amber")), ["Bea"]);
+    assert!(w.names("canon", &within(&north, "amber")).is_empty());
+    w.u.archive_entry(&dee).unwrap();
+    assert_eq!(w.names("canon", &within(&north, "")), ["Bea"]);
+
+    // A damaged universe with a folder inside itself, and an entry in a folder that is gone.
+    let conn = db(w._tmp.path());
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    conn.execute(
+        "UPDATE folder SET parent_id = ?1 WHERE id = ?2",
+        [&keep, &realm],
+    )
+    .unwrap();
+    assert_eq!(w.names("canon", &within(&keep, "")), ["Ada", "Bea"]);
+    conn.execute(
+        "UPDATE entity_folder SET folder_id = 'gone' WHERE entity_id = ?1",
+        [&ada],
+    )
+    .unwrap();
+    assert_eq!(w.names("canon", &within("", "")), ["Ada", "Cy"]);
+
+    let old: SearchQuery = serde_json::from_str(
+        r#"{"text":"grey","type_id":null,"tag":null,"canon_status":null,"field":null}"#,
+    )
+    .unwrap();
+    assert_eq!(old.folder, None);
+}

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { deleteFolder, renameFolder } from "./api";
 import Search from "./Search";
 
 const invoke = vi.fn();
@@ -9,13 +10,17 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 const hit = (id: string, name: string, more = {}) => ({ id, name, type_name: "People", canon_label: "Canon", alias: null, excerpt: "", ...more });
 const field = (key: string, kind: string, more = {}) => ({ id: key, key, label: key, kind, required: false, indexed: true, min: null, max: null, pattern: null, options: [], target_type: null, ...more });
 let answer: { hits: unknown[]; more: boolean };
+let folders: { id: string; name: string; parent_id: string | null; count: number }[];
+const folder = (id: string, name: string, parent_id: string | null = null) => ({ id, name, parent_id, count: 0 });
 const onOpen = vi.fn(), onClose = vi.fn(), save = vi.fn(async () => {});
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   answer = { hits: [hit("a", "Ilse \uFDD0Vörn\uFDD1", { alias: "Owl", excerpt: "keeps \uFDD0lamps\uFDD1" }), hit("b", "Bram")], more: false };
+  folders = [];
   invoke.mockImplementation(async (c: string) => {
+    if (c === "folders") return { folders, unfiled: 0 };
     if (c === "search") return answer;
     if (c === "list_tags") return ["coast"];
     if (c === "list_canon_statuses") return [{ key: "canon", label: "Canon" }];
@@ -47,7 +52,7 @@ test("typing_searches_once_after_saving_and_marks_the_words", async () => {
   fireEvent.change(input, { target: { value: "vorn" } });
   await settle();
   expect(save).toHaveBeenCalledTimes(1);
-  expect(searches()).toEqual([{ timeline: "canon", query: { text: "vorn", type_id: null, tag: null, canon_status: null, field: null } }]);
+  expect(searches()).toEqual([{ timeline: "canon", query: { text: "vorn", type_id: null, tag: null, canon_status: null, field: null, folder: null } }]);
   expect([...document.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["Vörn", "lamps"]);
   expect(screen.getByText("also Owl")).toBeTruthy();
   expect(screen.getByRole("status").textContent).toContain("2 results");
@@ -161,4 +166,41 @@ test("an_error_takes_the_old_results_away_and_goes_when_nothing_is_asked", async
   fireEvent.change(input, { target: { value: "" } });
   await settle();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a_folder_is_enough_to_search_and_same_names_are_told_apart", async () => {
+  folders = [folder("k", "Keep", "n"), folder("n", "North"), folder("k2", "Keep", "s"), folder("s", "South")];
+  const input = await show();
+  const select = screen.getByLabelText<HTMLSelectElement>("Folder");
+  expect([...select.options].map((o) => o.text)).toEqual(["Any folder", "North", "North / Keep", "South", "South / Keep", "In no folder"]);
+  await choose("Folder", "k2");
+  expect(searches().at(-1).query).toMatchObject({ text: "", folder: "k2" });
+  expect(screen.getByRole("status").textContent).toContain("2 results");
+  await choose("Folder", "none");
+  expect(searches().at(-1).query.folder).toBe("");
+  fireEvent.change(input, { target: { value: "owl" } });
+  await choose("Folder", "n");
+  expect(searches().at(-1).query).toMatchObject({ text: "owl", folder: "n" });
+});
+
+test("a_folder_renamed_or_deleted_meanwhile_leaves_no_broken_choice", async () => {
+  folders = [folder("n", "North")];
+  await show();
+  await choose("Folder", "n");
+  folders = [folder("n", "Far North")];
+  await act(() => renameFolder("n", "Far North"));
+  await settle();
+  expect(screen.getByLabelText<HTMLSelectElement>("Folder").selectedOptions[0].text).toBe("Far North");
+  folders = [folder("s", "South")];
+  const asked = searches().length;
+  await act(() => deleteFolder("n"));
+  await settle();
+  expect(screen.getByLabelText<HTMLSelectElement>("Folder").value).toBe("");
+  expect(searches()).toHaveLength(asked);
+  expect(screen.getByRole("status").textContent).not.toContain("results");
+});
+
+test("a_universe_without_folders_has_no_folder_filter", async () => {
+  await show();
+  expect(screen.queryByLabelText("Folder")).toBeNull();
 });

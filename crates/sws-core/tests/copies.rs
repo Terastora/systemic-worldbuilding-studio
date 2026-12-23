@@ -510,6 +510,117 @@ fn a_file_changed_in_the_very_moment_goes_back_where_it_was() {
 }
 
 #[test]
+fn another_file_of_the_app_that_takes_the_place_in_the_very_moment_is_kept() {
+    let w = world();
+    let id = w.add("Edda", None);
+    w.add("Robin", None);
+    w.copy();
+    w.write(&id, "Two");
+    let (edda, robin) = (w.at("Edda.md"), w.read("Robin.md"));
+    let watch = |what: &str, path: &Path| {
+        if what == "move aside" && path == edda {
+            fs::rename(w.at("Robin.md"), path)?;
+        }
+        Ok(())
+    };
+    let report = copy_entries_watched(&w.dir, &watch).unwrap();
+    assert_eq!(report.left_alone, ["Edda.md"]);
+    assert_eq!(w.read("Edda.md"), robin);
+}
+
+#[test]
+fn an_old_file_that_cannot_be_replaced_is_not_called_the_authors() {
+    for taken in [false, true] {
+        let w = world();
+        let id = w.add("Edda", None);
+        w.copy();
+        w.write(&id, "Two");
+        let (edda, old, first) = (w.at("Edda.md"), w.read("Edda.md"), Cell::new(true));
+        let watch = |what: &str, path: &Path| {
+            if what == "link" && path == edda && first.replace(false) {
+                match taken {
+                    true => put(path, "mine"),
+                    false => return Err(ErrorKind::InvalidInput.into()),
+                }
+            }
+            if what == "copy" && path == edda && !taken {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            Ok(())
+        };
+        let report = copy_entries_watched(&w.dir, &watch).unwrap();
+        assert_eq!(report.left_alone, Vec::<String>::new());
+        assert_eq!(report.skipped[0].file, "Edda.md");
+        assert_eq!(w.read("Edda.md"), if taken { "mine" } else { &old });
+        assert_eq!(w.places(), ["Edda.md"]);
+        w.copy();
+        let new = if taken { "Edda (2).md" } else { "Edda.md" };
+        assert!(w.read(new).contains("Two"));
+    }
+}
+
+/// Only Windows can keep others from writing.
+#[cfg(windows)]
+#[test]
+fn a_file_that_a_program_has_open_for_writing_stays_in_its_folder() {
+    use std::io::{Seek, Write};
+    for hard_links in [true, false] {
+        for obsolete in [false, true] {
+            let w = world();
+            let kings = w.folder("Kings", None);
+            let id = w.add("Edda", Some(&kings));
+            w.add("Robin", None);
+            w.copy();
+            match obsolete {
+                true => w.rename(&id, "Ida"),
+                false => w.write(&id, "Two"),
+            }
+            let before = w.read("Kings/Edda.md");
+            let mut open = fs::File::options()
+                .write(true)
+                .open(w.at("Kings/Edda.md"))
+                .unwrap();
+            let watch = |what: &str, _: &Path| match what {
+                "link" if !hard_links => Err(ErrorKind::Unsupported.into()),
+                _ => Ok(()),
+            };
+            for _ in 0..2 {
+                let report = copy_entries_watched(&w.dir, &watch).unwrap();
+                assert_eq!(report.skipped.len(), 1);
+                assert_eq!(report.skipped[0].file, "Kings/Edda.md");
+                assert_eq!(report.skipped[0].why, "another program is using it");
+                assert_eq!(w.read("Kings/Edda.md"), before);
+                assert!(!w.at("Edda.md").exists());
+            }
+            open.rewind().unwrap();
+            open.set_len(0).unwrap();
+            open.write_all(b"mine").unwrap();
+            drop(open);
+            copy_entries_watched(&w.dir, &watch).unwrap();
+            assert_eq!(w.read("Kings/Edda.md"), "mine");
+        }
+    }
+}
+
+#[test]
+fn an_unclosed_code_block_does_not_swallow_the_relationships() {
+    for (body, end) in [
+        ("One\n\n```rust\nlet x", "\nlet x\n```\n"),
+        ("~~~~\n~~~\nx", "\nx\n~~~~\n"),
+        ("```\nx\n```", "\nx\n```\n"),
+        ("- a\n\n  ```\n  x", "\n  x\n"),
+        ("`` ``` ``", "`` ``` ``\n"),
+    ] {
+        let w = world();
+        let id = w.add("Edda", None);
+        w.write(&id, body);
+        w.copy();
+        let text = w.read("Edda.md");
+        assert!(text.contains(&format!("{end}\n<!-- ")), "{text}");
+    }
+}
+
+#[test]
 fn a_file_that_appears_in_the_very_moment_is_not_replaced() {
     for hard_links in [true, false] {
         let w = world();
@@ -565,6 +676,15 @@ fn what_a_crash_left_is_cleared_away_and_what_is_not_the_apps_comes_back() {
     put(&name(2, "Osric.md"), "changed by the author");
     put(&name(3, "Osric.md"), "");
     put(&name(4, "New.md"), "half a fi");
+    // New files of the app begin with "new-". Nothing but a file with exactly such a name is one.
+    let new = |unique: &str| partial.join(format!("new-{unique} Edda.md"));
+    put(&new(&"a1".repeat(12)), "unfinished");
+    put(&new(&"a1".repeat(11)), "too short");
+    put(&new(&"xy".repeat(12)), "no number");
+    put(&new(&"b2".repeat(12)).join("y.txt"), "y");
+    let elsewhere = w.dir.join("elsewhere");
+    put(&elsewhere.join("z.txt"), "z");
+    link(&elsewhere, &new(&"c3".repeat(12)));
     put(&partial.join("my own.txt"), "own");
     put(&name(5, "Folder/x.txt"), "x");
     w.write(&osric, "Two");
@@ -572,14 +692,86 @@ fn what_a_crash_left_is_cleared_away_and_what_is_not_the_apps_comes_back() {
     assert_eq!(report.skipped, vec![]);
     assert!(!partial.exists());
     let texts: BTreeSet<Vec<u8>> = w.files().into_values().collect();
-    for text in ["changed by the author", "", "half a fi", "own", "x"] {
+    for text in [
+        "changed by the author",
+        "",
+        "half a fi",
+        "own",
+        "x",
+        "too short",
+        "no number",
+        "y",
+        "link",
+    ] {
         assert!(texts.contains(text.as_bytes()), "{text:?}");
     }
+    assert!(!texts.contains(&b"unfinished"[..]));
+    assert_eq!(files_in(&elsewhere), ["z.txt"]);
     assert!(
         w.at("my own.txt").exists() && w.at("New.md").exists() && w.at("Folder/x.txt").exists()
     );
     let again = copy_entries(&w.dir).unwrap();
     assert_eq!((again.written, again.removed), (0, 0));
+}
+
+#[test]
+fn a_new_file_that_a_crash_left_unfinished_does_not_become_the_authors() {
+    let w = world();
+    w.add("Edda", None);
+    let crash = |what: &str, path: &Path| {
+        if what == "write" {
+            fs::write(path, "---\ntitle: \"Ed")?;
+            resume_unwind(Box::new("stopped"));
+        }
+        Ok(())
+    };
+    let run = || copy_entries_watched(&w.dir, &crash);
+    assert!(catch_unwind(AssertUnwindSafe(run)).is_err());
+    w.copy();
+    assert_eq!(w.places(), ["Edda.md"]);
+}
+
+#[test]
+fn a_file_moved_aside_is_never_taken_for_an_unfinished_one() {
+    let w = world();
+    let id = w.add("Edda", None);
+    w.copy();
+    w.write(&id, "Two");
+    // Its author writes to it when it is aside, and the app ends.
+    let partial = w.dir.join("entries.partial");
+    let crash = |what: &str, _: &Path| {
+        if what == "link" {
+            for name in files_in(&partial) {
+                let path = partial.join(name);
+                if !fs::read_to_string(&path)?.contains("Two") {
+                    fs::write(path, "mine")?;
+                }
+            }
+            resume_unwind(Box::new("stopped"));
+        }
+        Ok(())
+    };
+    let run = || copy_entries_watched(&w.dir, &crash);
+    assert!(catch_unwind(AssertUnwindSafe(run)).is_err());
+    copy_entries(&w.dir).unwrap();
+    assert!(w.files().values().any(|text| text == b"mine"));
+}
+
+#[test]
+fn a_folder_or_link_that_comes_back_takes_nobodys_place() {
+    let w = world();
+    let partial = w.dir.join("entries.partial");
+    put(&partial.join("Kings/mine.txt"), "mine");
+    let elsewhere = w.dir.join("elsewhere");
+    put(&elsewhere.join("z.txt"), "z");
+    link(&elsewhere, &partial.join("Road"));
+    for taken in ["Kings", "Road"] {
+        fs::create_dir_all(w.at(taken)).unwrap();
+    }
+    copy_entries(&w.dir).unwrap();
+    assert_eq!(w.places(), ["Kings (2)/mine.txt", "Road (2)"]);
+    assert!(w.at("Kings").is_dir() && w.at("Road").is_dir());
+    assert!(!partial.exists());
 }
 
 /// A junction on Windows, where making other links needs special rights.
@@ -734,7 +926,11 @@ fn a_locked_file_is_skipped_and_done_the_next_time() {
             .open(w.at(place))
             .unwrap();
         #[cfg(unix)]
-        fs::set_permissions(w.at(place), std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+        fs::set_permissions(
+            w.at(place),
+            std::os::unix::fs::PermissionsExt::from_mode(0o0),
+        )
+        .unwrap();
     };
     let locks = locked.map(lock);
     if cfg!(unix) && fs::read(w.at("Edda.md")).is_ok() {

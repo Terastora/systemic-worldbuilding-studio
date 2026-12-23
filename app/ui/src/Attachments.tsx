@@ -20,7 +20,7 @@ const captionId = (sha: string) => `caption-${sha}`;
 export const KEPT = { pictures: "kept-pictures", files: "kept-files" };
 
 /**
- * While `add` is given, takes files dropped on `page`, or pasted with the focus anywhere but in a box beside it. Listened for before
+ * While `add` is given, takes files dropped on `page`, or pasted with the focus anywhere but in a box. Listened for before
  * the text editors, which would put a file's contents or name into the text; App.tsx lets only this through.
  * Answers whether a file is being held over it.
  */
@@ -46,8 +46,8 @@ export function useTaking(page: RefObject<HTMLElement | null>, add: ((files: Fil
     const leave = (e: DragEvent) => !el.contains(e.relatedTarget as Node | null) && setOver(false);
     const paste = (e: ClipboardEvent) => {
       const on = e.target instanceof Element ? e.target : document.body;
-      // A box beside the page (the details, the filter) and a dialog have nothing to do with it.
-      if (document.querySelector("[aria-modal]") || (!el.contains(on) && on.closest("input, textarea, [contenteditable=true]"))) return;
+      // Only the article takes pictures; a name or another box doesn't, nor does a dialog.
+      if (document.querySelector("[aria-modal]") || on.closest("input, textarea") || (!el.contains(on) && on.closest("[contenteditable=true]"))) return;
       const files = [...(e.clipboardData?.files ?? [])];
       // Copied from a text, a picture is only its look: the text is what is wanted.
       if (!files.length || e.clipboardData!.getData("text/plain").trim()) return;

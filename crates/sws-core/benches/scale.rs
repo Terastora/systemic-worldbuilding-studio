@@ -225,6 +225,10 @@ fn searching(bench: &mut Bench, dir: &Path, size: Size) {
         }),
         ..text("harbour")
     };
+    let in_folder = |words: &str| SearchQuery {
+        folder: Some(folder_id(1)),
+        ..text(words)
+    };
     for (what, limit, timeline, query) in [
         (
             "one entry",
@@ -246,6 +250,13 @@ fn searching(bench: &mut Bench, dir: &Path, size: Size) {
         ),
         ("a type only", 30.0, "canon", by_type),
         ("all filters, alternate timeline", 250.0, "alt", filtered),
+        ("a folder with folders inside", 80.0, "canon", in_folder("")),
+        (
+            "a folder with folders inside and a common word",
+            250.0,
+            "canon",
+            in_folder("harbour"),
+        ),
     ] {
         bench.time(&format!("search: {what}"), limit, RUNS, || {
             u.search(timeline, &query).unwrap().hits.len()
