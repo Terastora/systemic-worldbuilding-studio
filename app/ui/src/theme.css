@@ -3541,6 +3541,7 @@ html:has(.start[data-adjusting]) {
 .adjust-top.dialog-backdrop {
   display: flex;
   flex-direction: column;
+  place-items: normal; /* Centred, the surface would have no width. */
   background: none;
 }
 .adjust-top:focus,
