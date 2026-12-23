@@ -751,6 +751,7 @@ export const T = {
     topOf: (name: string) => `The picture at the top: ${name}.`,
     cardsOf: (name: string) => `Adjust the picture of ${name}`,
     how: "Drag it, or use the arrow keys. For the size turn the wheel, pinch, or press + and −.",
+    dimmed: "Behind the title it will be darker, so that the text stays readable.",
     surface: "The picture's position",
     behindBar: "Behind the bar",
     size: "Size of the picture",

@@ -3501,7 +3501,8 @@ input.line:focus {
   }
 }
 /* Placing a picture (#24). At the top of a page the page itself steps back, so that the picture is seen where it stands. */
-.adjusting > :not(.backdrop) {
+.adjusting > :not(.backdrop),
+.adjusting .details:not(.below) {
   opacity: 0.22;
 }
 .adjusting > .backdrop {
@@ -3601,6 +3602,7 @@ input.line:focus {
 .adjust-large {
   flex: 1 1 18rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-width: 0;
 }

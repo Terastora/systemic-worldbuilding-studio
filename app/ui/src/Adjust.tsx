@@ -259,7 +259,7 @@ export function AdjustTop({ owner, framing, map, name, saving, problem, onCancel
             {top.bar > 0 && <span className="adjust-bar-mark" style={{ height: top.bar }}><small>{T.adjust.behindBar}</small></span>}
           </div>
           <div className="adjust-panel">
-            <p id="adjust-how"><b>{T.adjust.topOf(name)}</b> {T.adjust.how}</p>
+            <p id="adjust-how"><b>{T.adjust.topOf(name)}</b> {T.adjust.how} {T.adjust.dimmed}</p>
             <Controls how="header" {...{ image, framed, px, move, saving, problem, onCancel }} onReset={() => setFramed(undefined)} onSave={() => onSave({ ...framing, header: framed && exact(framed) })} />
           </div>
         </div>,
