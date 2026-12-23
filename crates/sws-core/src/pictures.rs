@@ -57,7 +57,7 @@ impl Framing {
         })
     }
 
-    fn text(&self) -> Result<String, CoreError> {
+    pub(crate) fn text(&self) -> Result<String, CoreError> {
         if !self.possible() {
             return Err(refused("This position or size isn't possible"));
         }
@@ -65,7 +65,7 @@ impl Framing {
     }
 
     /// A damaged one counts as none: the page still opens.
-    fn read(text: &str) -> Self {
+    pub(crate) fn read(text: &str) -> Self {
         let read = serde_json::from_str(text).ok();
         read.filter(Self::possible).unwrap_or_default()
     }

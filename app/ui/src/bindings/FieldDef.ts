@@ -14,6 +14,10 @@ export type FieldDef = { id: string, key: string, label: string, kind: FieldKind
  */
 target_type: string | null, 
 /**
+ * The heading of the fact box it stands under; empty for none. Fields with the same one stand together.
+ */
+group?: string, 
+/**
  * Of a calculated field only.
  */
 calculation?: Calculation, };

@@ -12,7 +12,7 @@ use ts_rs::TS;
 
 use crate::archive::{copy_hashed, is_asset, list, not_during_backup};
 use crate::entries::refused;
-use crate::pictures::{KEPT_SIDE, MAX_FILE, Picture, page_of, picture_ext};
+use crate::pictures::{Framing, KEPT_SIDE, MAX_FILE, Picture, page_of, picture_ext};
 use crate::universe::folder_name;
 use crate::{CoreError, Universe};
 
@@ -44,7 +44,13 @@ pub struct Attachment {
     /// 0 for anything but a picture.
     pub width: u32,
     pub height: u32,
+    /// Whether it is one of the pictures of the entry's fact box, and how it is placed there.
+    pub in_box: bool,
+    pub framing: Framing,
 }
+
+/// The fact box has places for no more.
+const IN_BOX: usize = 6;
 
 /// An attachment as `set_attachments` takes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -52,6 +58,8 @@ pub struct Attachment {
 pub struct AttachmentEdit {
     pub sha256: String,
     pub caption: String,
+    pub in_box: bool,
+    pub framing: Framing,
 }
 
 /// What came of adding a file: the entry's list, and which of them the file is; it may have been there already.
@@ -63,14 +71,29 @@ pub struct Attached {
 }
 
 /// An attachment as the history knows it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PastAttachment {
     pub sha256: String,
     pub name: String,
     pub caption: String,
+    pub in_box: bool,
+    pub framing: Framing,
     /// The file was deleted since, so it can't come back.
     pub gone: bool,
+}
+
+impl From<Attachment> for PastAttachment {
+    fn from(a: Attachment) -> Self {
+        PastAttachment {
+            sha256: a.sha256,
+            name: a.name,
+            caption: a.caption,
+            in_box: a.in_box,
+            framing: a.framing,
+            gone: false,
+        }
+    }
 }
 
 /// Files in `assets/` that nothing shows any more. They are never deleted automatically.
@@ -271,7 +294,7 @@ pub fn read_picture(path: &Path) -> Result<Vec<u8>, CoreError> {
 
 /// The attachments of entry `:id`, in the author's order.
 pub(crate) const LIST_SQL: &str = "
-    SELECT t.sha256, t.name, t.caption, a.ext, a.bytes, a.width, a.height
+    SELECT t.sha256, t.name, t.caption, a.ext, a.bytes, a.width, a.height, t.in_box, t.framing
     FROM attachment t JOIN asset a ON a.sha256 = t.sha256
     WHERE t.entity_id = :id ORDER BY t.position, t.sha256";
 
@@ -360,6 +383,8 @@ impl Universe {
                 bytes: r.get::<_, i64>(4)? as f64,
                 width: side(5)?,
                 height: side(6)?,
+                in_box: r.get(7)?,
+                framing: Framing::read(&r.get::<_, String>(8)?),
                 name,
             })
         })?;
@@ -374,11 +399,12 @@ impl Universe {
         let sha = self.store(&upload.0)?;
         let now = self.attachments(id)?;
         if !now.iter().any(|a| a.sha256 == sha) {
-            let mut wanted: Vec<_> = now
-                .into_iter()
-                .map(|a| (a.sha256, a.name, a.caption))
-                .collect();
-            wanted.push((sha, upload.0.filename.clone(), String::new()));
+            let mut wanted: Vec<PastAttachment> = now.into_iter().map(Into::into).collect();
+            wanted.push(PastAttachment {
+                sha256: sha,
+                name: upload.0.filename.clone(),
+                ..Default::default()
+            });
             self.write_attachments(id, &wanted)?;
         }
         let list = self.attachments(id)?;
@@ -395,6 +421,9 @@ impl Universe {
         known: &[String],
         list: &[AttachmentEdit],
     ) -> Result<Vec<Attachment>, CoreError> {
+        if list.iter().filter(|e| e.in_box).count() > IN_BOX {
+            return Err(refused("At most six pictures fit in the fact box"));
+        }
         let tx = self.writing()?;
         self.require_entity(id)?;
         let now = self.attachments(id)?;
@@ -407,35 +436,44 @@ impl Universe {
                     refused("One of these files is no longer stored in this universe. Nothing was changed")
                 })?,
             };
-            wanted.push((edit.sha256.clone(), name, edit.caption.clone()));
+            wanted.push(PastAttachment {
+                sha256: edit.sha256.clone(),
+                name,
+                caption: edit.caption.clone(),
+                in_box: edit.in_box,
+                framing: edit.framing.clone(),
+                gone: false,
+            });
         }
         let new = (now.iter()).filter(|a| !seen.contains(&a.sha256) && !known.contains(&a.sha256));
-        wanted.extend(new.map(|a| (a.sha256.clone(), a.name.clone(), a.caption.clone())));
+        wanted.extend(new.cloned().map(PastAttachment::from));
         self.write_attachments(id, &wanted)?;
         let list = self.attachments(id)?;
         tx.commit()?;
         Ok(list)
     }
 
-    /// Makes `wanted` (SHA-256, name, caption) the entry's list, inside the caller's transaction. The log gets
+    /// Makes `wanted` the entry's list, inside the caller's transaction. The log gets
     /// only the rows that differ.
     pub(crate) fn write_attachments(
         &self,
         id: &str,
-        wanted: &[(String, String, String)],
+        wanted: &[PastAttachment],
     ) -> Result<(), CoreError> {
-        let shas: Vec<&String> = wanted.iter().map(|w| &w.0).collect();
+        let shas: Vec<&String> = wanted.iter().map(|w| &w.sha256).collect();
         self.conn.execute(
             "DELETE FROM attachment WHERE entity_id = ?1 AND sha256 NOT IN (SELECT value FROM json_each(?2))",
             [id, &serde_json::json!(shas).to_string()],
         )?;
         let mut write = self.conn.prepare(
-            "INSERT INTO attachment(entity_id, sha256, name, caption, position) VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO attachment(entity_id, sha256, name, caption, position, in_box, framing)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(entity_id, sha256) DO UPDATE SET name = excluded.name, caption = excluded.caption,
-               position = excluded.position",
+               position = excluded.position, in_box = excluded.in_box, framing = excluded.framing",
         )?;
-        for (position, (sha, name, caption)) in wanted.iter().enumerate() {
-            write.execute((id, sha, name, caption, position as i64))?;
+        for (position, a) in wanted.iter().enumerate() {
+            let (at, framing) = (position as i64, a.framing.text()?);
+            write.execute((id, &a.sha256, &a.name, &a.caption, at, a.in_box, framing))?;
         }
         Ok(())
     }

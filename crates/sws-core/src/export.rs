@@ -22,7 +22,7 @@ use crate::{CoreError, Universe, UniverseInfo, now_utc};
 const SCHEMA: &str = include_str!("../../../docs/formats/universe-export.schema.json");
 const FILE: &str = "universe.json";
 const FORMAT: &str = "sws-universe";
-const FORMAT_VERSION: u32 = 7;
+const FORMAT_VERSION: u32 = 8;
 
 /// Name in the file, table, and the key its records are ordered by. A table comes after those it refers to.
 const LISTS: &[(&str, &str, &str)] = &[
@@ -431,6 +431,7 @@ fn came_later(table: &str, column: &str) -> Option<(u32, Value)> {
         ("relationship_type", "max_sources" | "max_targets") => (2, Value::Null),
         ("picture" | "attachment", "framing") => (7, Value::Text("{}".into())),
         ("attachment", "in_box") => (7, Value::Integer(0)),
+        ("entity_version", "box_caption" | "author_notes") => (8, Value::Text(String::new())),
         _ => return None,
     })
 }

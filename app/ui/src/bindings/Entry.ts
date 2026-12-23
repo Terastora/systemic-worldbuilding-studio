@@ -7,11 +7,19 @@ import type { LinkTarget } from "./LinkTarget";
 /**
  * One entry as it stands in a timeline. `attributes` and `dates_meta` are JSON text.
  */
-export type Entry = { id: string, type_id: string, type_name: string, name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, linked_from: Array<EntrySummary>, 
+export type Entry = { id: string, type_id: string, type_name: string, name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, 
 /**
- * The entries its text links to that are live in this timeline; any other link leads nowhere here.
+ * The text under the pictures of the fact box, in Markdown.
  */
-links: Array<LinkTarget>, archived: boolean, 
+box_caption: string, linked_from: Array<EntrySummary>, 
+/**
+ * The entries its texts and fields link to that are live in this timeline.
+ */
+links: Array<LinkTarget>, 
+/**
+ * Those that are archived. Any other link leads nowhere here.
+ */
+archived_links: Array<LinkTarget>, archived: boolean, 
 /**
  * Whether the timeline holds its own version (false: it shows one inherited from a parent timeline).
  */

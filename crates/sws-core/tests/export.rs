@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::Value;
 use sws_core::{
-    AttachmentEdit, CoreError, Picture, Related, Universe, Upload, backup, export, import, restore,
+    AttachmentEdit, CoreError, Framing, Picture, Related, Universe, Upload, backup, export, import,
+    restore,
 };
 
 fn picture() -> Picture {
@@ -47,6 +48,8 @@ fn universe() -> (tempfile::TempDir, PathBuf) {
     let edit = AttachmentEdit {
         sha256: sha.clone(),
         caption,
+        in_box: true,
+        framing: Framing::default(),
     };
     u.set_attachments(&salt, &[sha], &[edit]).unwrap();
     u.set_calendar_year_days(360).unwrap();
@@ -71,6 +74,7 @@ note'),
         INSERT INTO entity_folder(entity_id, folder_id) VALUES ('{ash}', 'f1');
         UPDATE picture SET framing = '{{"all": [0.50, 1, 2]}}' WHERE owner = 'universe';
         UPDATE attachment SET framing = '{{"all": [0.1, 0.2, 1.5]}}', in_box = 1;
+        UPDATE entity_version SET box_caption = 'With *[x](swu://entity/{ash})*' WHERE entity_id = '{salt}';
         INSERT INTO saved_query(id, kind, name, body)
           VALUES ('q1', 'graph', 'The "Crown"', '{{"depth": 2,  "kinds": ["rt", "gone"], "archived": false, "unsure": true}}');
         INSERT INTO validation_issue VALUES ('f1', 'r', 'canon', 'info', '["{salt}"]', 'open', '');
@@ -233,7 +237,7 @@ fn an_export_from_before_format_2_still_loads_with_defaults() {
     // Written again it is in the present format with everything it had, the old history as it was.
     let again: Value = serde_json::from_str(&json(export(dir, None, true).unwrap().path)).unwrap();
     let before: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(again["format_version"], 7);
+    assert_eq!(again["format_version"], 8);
     for (list, rows) in before.as_object().unwrap() {
         let Some(rows) = rows.as_array() else {
             continue;
@@ -300,7 +304,7 @@ fn an_export_from_before_format_3_has_no_folders() {
     for list in ["folders", "entity_folders", "attachments", "saved_queries"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
-    without_framing(again_lists);
+    without_later(again_lists);
     again_lists["format_version"] = 2.into();
     assert_eq!(again, before);
 }
@@ -334,7 +338,7 @@ fn an_export_from_before_format_4_has_nothing_attached() {
     for list in ["attachments", "saved_queries"] {
         assert_eq!(again_lists.remove(list), Some(serde_json::json!([])));
     }
-    without_framing(again_lists);
+    without_later(again_lists);
     again_lists["format_version"] = 3.into();
     assert_eq!(again, before);
 }
@@ -363,11 +367,11 @@ fn an_export_from_before_format_5_has_no_saved_views() {
         Some(serde_json::json!([]))
     );
     again_lists["format_version"] = 4.into();
-    without_framing(again_lists);
+    without_later(again_lists);
     assert_eq!(again, before);
 }
 
-/// Formats 5 and 6 only allow more, and 7 has the positions of pictures too; a file in format 4 has everything it needs.
+/// Formats 5 and 6 only allow more, 7 has the positions of pictures and 8 the caption of the fact box; a file in format 4 has everything it needs.
 #[test]
 fn an_export_in_format_4_is_read() {
     let (tmp, dir) = universe();
@@ -375,11 +379,13 @@ fn an_export_in_format_4_is_read() {
     let mut lists: Value = serde_json::from_str(&json(&made.path)).unwrap();
     let lists = lists.as_object_mut().unwrap();
     lists["format_version"] = 4.into();
-    for list in ["pictures", "attachments"] {
+    for list in ["pictures", "attachments", "entity_versions"] {
         for row in lists[list].as_array_mut().unwrap() {
             let row = row.as_object_mut().unwrap();
             row.remove("framing");
             row.remove("in_box");
+            row.remove("box_caption");
+            row.remove("author_notes");
         }
     }
     let text = serde_json::to_string(lists).unwrap();
@@ -387,8 +393,8 @@ fn an_export_in_format_4_is_read() {
     import(Path::new(&made.path), &tmp.path().join("new")).unwrap();
 }
 
-/// Takes out what came with format 7, which holds nothing yet.
-fn without_framing(lists: &mut serde_json::Map<String, Value>) {
+/// Takes out what came with formats 7 and 8, which holds nothing yet.
+fn without_later(lists: &mut serde_json::Map<String, Value>) {
     for list in ["pictures", "attachments"] {
         let rows = lists.get_mut(list).and_then(Value::as_array_mut);
         for row in rows.into_iter().flatten() {
@@ -397,6 +403,12 @@ fn without_framing(lists: &mut serde_json::Map<String, Value>) {
             if list == "attachments" {
                 assert_eq!(row.remove("in_box"), Some(false.into()));
             }
+        }
+    }
+    for row in lists["entity_versions"].as_array_mut().unwrap() {
+        for column in ["box_caption", "author_notes"] {
+            let row = row.as_object_mut().unwrap();
+            assert_eq!(row.remove(column), Some("".into()));
         }
     }
 }
@@ -426,7 +438,7 @@ fn an_export_from_before_format_7_has_nothing_moved_or_marked() {
     let mut again: Value = serde_json::from_str(&json(made.path)).unwrap();
     let again_lists = again.as_object_mut().unwrap();
     again_lists["format_version"] = 4.into();
-    without_framing(again_lists);
+    without_later(again_lists);
     assert_eq!(
         again_lists.remove("saved_queries"),
         Some(serde_json::json!([]))
@@ -496,7 +508,7 @@ fn an_export_that_was_changed_by_hand_is_refused_with_the_reason() {
         "can't be read",
     );
     refuse(
-        &good.replace("\"format_version\": 7", "\"format_version\": 8"),
+        &good.replace("\"format_version\": 8", "\"format_version\": 9"),
         "newer version",
     );
     refuse(
@@ -610,6 +622,8 @@ fn what_the_author_took_away_only_leaves_with_the_history() {
     let keep = keep.into_iter().map(|a| AttachmentEdit {
         sha256: a.sha256,
         caption: a.caption,
+        in_box: a.in_box,
+        framing: a.framing,
     });
     u.set_attachments(&id, &known, &keep.collect::<Vec<_>>())
         .unwrap();
