@@ -312,6 +312,9 @@ pub(crate) fn convert(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Its number, its dates in days, `dates_meta` and its values; what is damaged is missing.
+type OldRow = (i64, Option<[i64; 4]>, Option<String>, Option<String>);
+
 /// Text that can be read. What can't stays as it is, and `damaged` names it.
 fn text(row: &Row, i: usize) -> Option<String> {
     match row.get_ref(i) {
@@ -378,7 +381,7 @@ fn rows(
     ))?;
     let mut last = i64::MIN;
     loop {
-        let some: Vec<(i64, Option<[i64; 4]>, Option<String>, Option<String>)> = read
+        let some: Vec<OldRow> = read
             .query_map([last], |r| {
                 Ok((r.get(0)?, columns(r), text(r, 5), text(r, 6)))
             })?
