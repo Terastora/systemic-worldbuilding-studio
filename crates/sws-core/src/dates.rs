@@ -92,7 +92,8 @@ impl Calendars {
     }
 
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
-    /// `old` an end stays as it was, any other is read. A change to one end never touches the other.
+    /// `old` an end stays as it was, any other is read, and so is one whose words couldn't be read until now. A change
+    /// to one end never touches the other.
     pub fn settle(&self, new: &Map<String, Value>, old: &Map<String, Value>) -> Map<String, Value> {
         let calendar = |dates: &Map<String, Value>, end: &str| {
             let id = dates.get(end)?.get("calendar")?.as_str();
@@ -103,9 +104,17 @@ impl Calendars {
             entered(new, end).trim() == entered(old, end).trim()
                 && (id.is_none() || id == calendar(old, end))
         };
+        // Words that couldn't be read when they were saved, and can be now.
+        let readable = |end: &str| {
+            let id = calendar(old, end).unwrap_or_else(|| self.main_id.clone());
+            bounds(old, end).is_none() && self.read(&id, entered(old, end)).is_some()
+        };
         let mut out = new.clone();
         for (end, other) in [("from", "to"), ("to", "from")] {
-            let (words, kept) = (entered(new, end), old.get(end).filter(|_| same(end)));
+            let (words, kept) = (
+                entered(new, end),
+                old.get(end).filter(|_| same(end) && !readable(end)),
+            );
             if words.trim().is_empty() || kept.is_some() {
                 match kept {
                     Some(kept) => {

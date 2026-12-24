@@ -166,7 +166,6 @@ fn a_start_within_an_old_year_is_accepted_and_the_year_stays_as_it_was() {
 }
 
 #[test]
-#[ignore = "not fixed yet"]
 fn words_that_could_not_be_read_are_read_when_they_are_saved_again() {
     let w = Old::new(("circa 400", 0), ("year 412", 412 * 365));
     w.db()
