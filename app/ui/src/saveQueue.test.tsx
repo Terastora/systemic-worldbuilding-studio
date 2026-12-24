@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Entry } from "./api";
+import type { Entry, FieldDef } from "./api";
 import { useEntryEditor } from "./EntryEditor";
 
 const invoke = vi.fn();
@@ -40,7 +40,11 @@ const start = () => {
   const ed = () => hook.result.current;
   return { ed, said, open: (id: string) => hook.rerender({ entry: stored[id] }), type: (part: Part, text: string) => act(() => ed().change({ [part]: text }, { [part]: text })) };
 };
-const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+/** In short slices, so that the page is drawn between what the core says and what is sent next. */
+const pass = async (ms: number) => {
+  for (let left = ms; left > 0; left -= SLICE) await act(async () => void (await vi.advanceTimersByTimeAsync(Math.min(left, SLICE))));
+};
+const SLICE = 5;
 /** The same numbers every time (mulberry32). */
 const dice = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -68,12 +72,25 @@ test("whatever_the_core_answers_what_was_typed_last_is_stored_and_shown", async 
     for (let i = 0; i < 25; i++) {
       const what = roll();
       if (what < 0.55) {
-        const part = one(PARTS);
-        typed[here][part] = `${part} ${i}`;
-        type(part, `${part} ${i}`);
-        steps.push(`${part} ${i}`);
+        const part = one([...PARTS, "name", "title", "house", "dates"] as const);
+        const text = `${part} ${i}`;
+        if (part === "name") {
+          typed[here].name = text;
+          act(() => ed().setName(text));
+        } else if (part === "title" || part === "house") {
+          typed[here].attributes = JSON.stringify({ ...JSON.parse(typed[here].attributes ?? "{}"), [part]: text });
+          act(() => ed().setField(part, text));
+        } else if (part === "dates") {
+          const dates = { from: { entered: text, ticks: i } };
+          typed[here].dates_meta = JSON.stringify(dates);
+          act(() => ed().setDates(dates));
+        } else {
+          typed[here][part] = text;
+          type(part, text);
+        }
+        steps.push(text);
       } else if (what < 0.65) {
-        const part = one(PARTS);
+        const part = one([...PARTS, "name", "attributes", "dates_meta"]);
         if (!bad.delete(part)) bad.add(part);
         steps.push(`turn ${part}`);
       } else if (what < 0.72) {
@@ -92,15 +109,18 @@ test("whatever_the_core_answers_what_was_typed_last_is_stored_and_shown", async 
     }
     // The core is well again; the next change brings along what was refused.
     answer = () => ["ok", 5];
+    const rest = async () => {
+      for (let i = 0; i < 1000 && ed().waiting(); i++) await pass(10);
+    };
     for (const id of ["a", "b", "a"]) {
-      await pass(10000);
+      await rest();
       open((here = id));
       typed[id].summary = `end ${id}`;
       type("summary", `end ${id}`);
     }
-    await pass(10000);
+    await rest();
     matches("end");
-    expect([ed().unsaved(), ed().unsavedAnywhere(), ed().saveError], `seed ${seed}`).toEqual([false, false, null]);
+    expect([ed().unsaved(), ed().unsavedIn(), ed().saveError], `seed ${seed}`).toEqual([false, [], null]);
     expect(stored, `seed ${seed}: ${steps.join(", ")}`).toMatchObject(typed);
     cleanup();
   }
@@ -117,16 +137,16 @@ test("refused_words_are_tried_again_on_leaving_and_wait_for_the_author_with_the_
   await pass(1000);
   expect(said).toEqual(["Not saved in A: Author's notes. Open it to see why."]);
   // The other page has nothing to do with it, and its saves don't end it.
-  expect([ed().saveError, ed().unsaved(), ed().unsavedAnywhere()]).toEqual([null, false, true]);
+  expect([ed().saveError, ed().unsaved(), ed().unsavedIn()]).toEqual([null, false, ["A"]]);
   type("summary", "B");
   await pass(1000);
-  expect([ed().saveError, ed().unsavedAnywhere(), stored.b.author_notes]).toEqual([null, true, ""]);
+  expect([ed().saveError, ed().unsavedIn(), stored.b.author_notes]).toEqual([null, ["A"], ""]);
   open("a");
   expect([ed().draft!.author_notes, ed().saveError]).toEqual(["Hush", "Invalid"]);
   bad = false;
   open("b");
   await pass(1000);
-  expect([stored.a.author_notes, ed().unsavedAnywhere(), said.length]).toEqual(["Hush", false, 1]);
+  expect([stored.a.author_notes, ed().unsavedIn(), said.length]).toEqual(["Hush", [], 1]);
 });
 
 test("a_refusal_that_comes_when_another_page_is_open_names_its_own", async () => {
@@ -150,13 +170,13 @@ test("a_refused_change_to_a_relationship_waits_on_its_own_page_too", async () =>
   expect([ed().refusal("tie"), ed().saveError, said]).toEqual(["No", "No", []]);
   open("b");
   await pass(1000);
-  expect([ed().saveError, ed().unsaved(), ed().unsavedAnywhere(), said]).toEqual([null, false, true, ["Not saved in A: Relationships. Open it to see why."]]);
+  expect([ed().saveError, ed().unsaved(), ed().unsavedIn(), said]).toEqual([null, false, ["A"], ["Not saved in A: Relationships. Open it to see why."]]);
   open("a");
   expect([ed().saveError, ed().typed("tie")]).toEqual(["No", { notes: "Hush" }]);
   bad = false;
   act(() => ed().changeRelationship("tie", { from: "year 1" }));
   await pass(1000);
-  expect([ed().saveError, ed().unsavedAnywhere()]).toEqual([null, false]);
+  expect([ed().saveError, ed().unsavedIn()]).toEqual([null, []]);
 });
 
 test("a_deleted_entry_has_no_refused_words_left", async () => {
@@ -167,7 +187,48 @@ test("a_deleted_entry_has_no_refused_words_left", async () => {
   act(() => ed().forgetEntry("a"));
   open("b");
   await pass(1000);
-  expect([ed().unsavedAnywhere(), said]).toEqual([false, []]);
+  expect([ed().unsavedIn(), said]).toEqual([[], []]);
+});
+
+test("a_save_on_its_way_when_its_entry_is_deleted_says_nothing_afterwards", async () => {
+  for (const kind of ["Invalid", "Db"] as const) {
+    answer = () => [kind, 300];
+    const { ed, open, said, type } = start();
+    type("sources", "A roll");
+    act(() => void ed().flush());
+    await pass(100);
+    act(() => ed().forgetEntry("a"));
+    open("b");
+    await pass(4000);
+    expect([ed().unsavedIn(), said, invoke.mock.calls.filter(([cmd]) => cmd === "update_entry").length]).toEqual([[], [], 1]);
+    cleanup();
+    invoke.mockClear();
+  }
+});
+
+test("refused_fields_follow_a_change_to_their_type", async () => {
+  let bad = true;
+  answer = () => [bad ? "Invalid" : "ok", 5];
+  const { ed, open, type } = start();
+  act(() => ed().setField("title", "Queen"));
+  act(() => ed().setField("house", "Vael"));
+  act(() => ed().setField("own", "Kept"));
+  type("sources", "A roll");
+  await pass(1000);
+  open("b");
+  await pass(1000);
+  // The title gets another key, the house goes.
+  const field = (id: string, key: string) => ({ id, key }) as FieldDef;
+  const [before, after] = [[field("1", "title"), field("2", "house")], [field("1", "rank"), field("3", "house_2")]];
+  act(() => ed().retype(["other"], before, []));
+  act(() => ed().retype(["t"], before, after));
+  bad = false;
+  open("a");
+  expect(JSON.parse(ed().draft!.attributes)).toEqual({ rank: "Queen", own: "Kept" });
+  open("b");
+  await pass(1000);
+  expect(JSON.parse(stored.a.attributes)).toEqual({ rank: "Queen", own: "Kept" });
+  expect(stored.a.sources).toBe("A roll");
 });
 
 test("how_a_date_was_understood_is_shown_also_while_something_else_stays_refused", async () => {

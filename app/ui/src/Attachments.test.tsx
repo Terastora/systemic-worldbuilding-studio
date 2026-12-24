@@ -409,7 +409,7 @@ test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_window_open_the_f
   await settle(50);
   expect(calls("cancel_close").length).toBe(1);
   expect(calls("finish_close").length).toBe(0);
-  expect(screen.getByText("Not everything could be saved. Close again to go ahead without it.")).toBeTruthy();
+  expect(screen.getByText("Not everything in Carrowmere could be saved. Close again to go ahead without it.")).toBeTruthy();
   await act(async () => askClose());
   await settle(50);
   expect(calls("cancel_close").length).toBe(1);
@@ -536,7 +536,7 @@ test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_universe_open_the
   await press(/^Close universe/);
   expect(calls("close_universe").length).toBe(0);
   expect(document.querySelector(".save-status")!.textContent).toBe("Couldn't save: Not that");
-  expect(screen.getByText("Not everything could be saved. Close again to go ahead without it.")).toBeTruthy();
+  expect(screen.getByText("Not everything in Carrowmere could be saved. Close again to go ahead without it.")).toBeTruthy();
   await press(/^Close universe/);
   expect(calls("close_universe").length).toBe(1);
 });

@@ -305,7 +305,7 @@ export const T = {
     allCommands: "All commands",
     shortcuts: "Keyboard shortcuts",
     closePage: "Close page",
-    notAllSaved: "Not everything could be saved. Close again to go ahead without it.",
+    notAllSaved: (entries: string[]) => `Not everything in ${entries.join(", ")} could be saved. Close again to go ahead without it.`,
     undoIt: "Undo",
     redoIt: "Redo",
     undo: {

@@ -766,3 +766,15 @@ A release build of `c151029`, otherwise as for the chronology.
 | 5 | Look into `Entries/` | Pass: `Osric.md` has the sources; the notes are in no file |
 
 Not tried: export, another timeline, an archived entry, a narrow window, the light theme, Linux, a screen reader.
+
+## 2026-12-24: saving while the disk is busy, Windows 11 Pro 10.0.26300
+
+A release build of `cbb4ef3` and a scratch universe, dark mode, 1400×900. The universe's database was locked from outside for 16 seconds.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | During the lock, type sources and notes, then more in both, then leave the page for another entry | Done as described |
+| 2 | After the lock, read the database | Pass: the newest words of both are stored |
+| 3 | Come back to the page | Pass: the newest words of both are shown |
+
+Not made to happen by hand: a save refused for its content.

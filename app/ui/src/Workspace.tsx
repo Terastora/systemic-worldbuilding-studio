@@ -293,7 +293,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const latest = useRef(ed);
   latest.current = ed;
   /** What isn't saved, if anything: the author is told of it once. */
-  const left = () => (latest.current.unsavedAnywhere() || files.waiting() ? `${latest.current.unsavedAnywhere()} ${files.problems()}` : "");
+  const leftIn = () => [...new Set([...latest.current.unsavedIn(), ...files.unsavedIn()].map(named))];
+  const left = () => (leftIn().length ? `${leftIn().join(", ")} ${files.problems()}` : "");
   // Closing the window waits for the waiting save (see onCloseRequest). Files can take a while, in which more is
   // typed: that is saved too. Three times at most, as a refused save would never end.
   const saveAll = async () => {
@@ -749,7 +750,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       // The page says what was refused; closing again goes ahead without it.
       if (why && why !== told.current) {
         told.current = why;
-        say(T.workspace.notAllSaved);
+        say(T.workspace.notAllSaved(leftIn()));
         return stay();
       }
       if (ask.current()) return;
@@ -1318,7 +1319,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               kinds={kinds}
               menu={fieldActions}
               onEditType={editType}
-              onChanged={(t) => typeChanged(t.id, t.name)}
+              onChanged={(t, before) => {
+                if (before) text.retype((categories ?? []).map((c) => c.type_id).filter((c) => typesAbove(c).some((x) => x.type_id === t.id)), before, t.fields);
+                typeChanged(t.id, t.name);
+              }}
               onDeleted={() => typeDeleted(active.slice(EDIT.length))}
             />
           ) : active.startsWith(KIND) ? (
@@ -1472,6 +1476,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             files.gone(saved.entry.id, saved.files_gone);
             if (saved.worked_out_now?.length) say(T.history.workedOut(saved.worked_out_now.join(", ")));
             renamePages(saved.entry.id, saved.entry.name);
+            text.forgetText();
             ed.setProblems(saved.problems);
             // At once: typing on the old text would save it over the restored one.
             setEntry(saved.entry);
