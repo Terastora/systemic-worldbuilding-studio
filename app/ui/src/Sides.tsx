@@ -70,9 +70,10 @@ function More({ of }: { of: string }) {
 }
 
 function Person({ r, how, told, children }: { r: Related; how: How; told?: string; children?: ReactNode }) {
-  const notes = [told, ...(how.note?.(r) ?? [])].filter(Boolean);
+  const notes = [told, r.perhaps && T.asOf.perhaps, ...(how.note?.(r) ?? [])].filter(Boolean);
   return (
     <li>
+      {r.perhaps && <span className="hollow" aria-hidden="true" />}
       <LinkedEntry to={r.other} onOpen={how.onOpen} mark={how.onOpen && { ...lineData(r, how.kinds, how.canon), title: when(r.from, r.to) || undefined }}>
         {notes.length > 0 && <small> {notes.join(" ")}</small>}
       </LinkedEntry>

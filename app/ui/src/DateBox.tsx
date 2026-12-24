@@ -4,7 +4,7 @@ import type { DateLook } from "./bindings/DateLook";
 import type { DatePlace } from "./bindings/DatePlace";
 import { T } from "./texts";
 
-/** Whose dates are typed. `saves` counts saves: after one a date can count in another way. */
+/** Whose dates are typed; an empty id: a date to look at the world at, which nobody keeps. `saves` counts saves: after one a date can count in another way. */
 export type DatesOf = Pick<DatePlace, "timeline" | "id" | "relationship"> & { saves: number };
 
 const PAUSE = 250;
@@ -69,9 +69,9 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
     ...(look.lasted && onBoth ? [{ label: T.dates.lasted(...look.lasted), press: () => (setText(look.lasted![end === "from" ? 0 : 1]), onBoth(...look.lasted!)) }] : []),
     ...look.offers.map((offer) => ({ label: offer, press: () => (setText(offer), onChange(offer)) })),
   ] : [];
-  const full = look?.line ? (look.read ? look.line : `${look.line} ${T.dates.kept}`) : "";
+  const full = look?.line ? (look.read ? look.line : id ? `${look.line} ${T.dates.kept}` : look.line) : "";
   // Left, it says only what the words don't.
-  const short = !look?.line ? "" : !look.read ? T.dates.onlyWords : look.line.toLowerCase() === text.trim().toLowerCase() ? "" : look.line;
+  const short = !look?.line ? "" : !look.read ? (id ? T.dates.onlyWords : look.line) : look.line.toLowerCase() === text.trim().toLowerCase() ? "" : look.line;
 
   const aloud = now && full ? `${full} ${offers.length ? T.dates.offers(offers.length) : ""}`.trim() : "";
   useEffect(() => {

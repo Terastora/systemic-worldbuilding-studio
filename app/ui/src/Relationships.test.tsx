@@ -248,7 +248,7 @@ test("right_click_on_a_line_offers_the_other_entry_and_the_kind", async () => {
   await open();
   fireEvent.contextMenu(row("Osric"));
   const items = screen.getAllByRole("menuitem").map((i) => i.textContent!.trim());
-  expect(items).toEqual(["Open Osric", "Edit Osric", "Ties of Osric", "Archive Osric", "Edit this relationship…", "Add another “ruled by”…", "Add a relationship…", "Remove this relationship", "Edit the kind “Reign”", "Choose a picture…", "Choose a background for this entry…"]);
+  expect(items).toEqual(["Open Osric", "Edit Osric", "Ties of Osric", "Archive Osric", "See the world then: year 1019", "See the world then: year 1042", "Edit this relationship…", "Add another “ruled by”…", "Add a relationship…", "Remove this relationship", "Edit the kind “Reign”", "Choose a picture…", "Choose a background for this entry…"]);
   expect(screen.getByRole("menu").querySelector("small")!.textContent).toBe("ruled by Osric");
   fireEvent.click(screen.getByRole("menuitem", { name: /Edit the kind/ }));
   await settle();

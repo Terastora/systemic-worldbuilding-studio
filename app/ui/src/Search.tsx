@@ -19,6 +19,7 @@ import {
 } from "./api";
 import { keepFocus } from "./dialog";
 import { named } from "./shown";
+import { AllOfTime } from "./AsOf";
 import { T } from "./texts";
 
 /** The core puts matched words between U+FDD0 and U+FDD1. */
@@ -297,6 +298,7 @@ export default function Search({
             </li>
           ))}
         </ul>
+        <AllOfTime />
         <p className="search-foot" role="status">
           {!asked
             ? T.search.how

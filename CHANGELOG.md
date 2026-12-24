@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will 
 
 ## [Unreleased]
 
+### Added (M3)
+
+- The world as of a date (#26): the clock in the top bar (Ctrl+Shift+Y, the list of commands, or **See the world then** in the right-click menu of a date) shows every page as things stood then. A band under the top bar names the date, with the years before and after it, and the map turns sepia. Lists and counts, relationships, the fact box, calculated fields and the chronology leave out what had not begun or was over; what is only possible says “perhaps”. A year is shown at its end, a day at its beginning. A reign without an end ends with its ruler, where the kind says that the entry must exist. Nothing can be changed there: **Edit (leaves 1012)** goes back to all of time on the same page. The date isn't remembered after closing. Search and the chart of ties still show all of time, and say so.
+- Development: no migration and no new export format. Every command that reads what is in the world takes `at`; a test keeps the list of those that don't, with the reason.
+
 ### Added (M2)
 
 - Sources and author's notes (#19): under an article stand its **Sources**, one to a line, and at the very end the **Author's notes**, for plans and secrets. Both are written like the summary, saved while typing, kept per timeline, and in History and undo; right-click the page for **Add sources…** and **Write author's notes…**, or a part for editing and copying it. The notes are for the author alone, and the page says so: they are not in the readable copies in `Entries/`, which do have the sources. An export of the whole universe has them, so that moving it loses nothing, and the export says so too.

@@ -8,6 +8,7 @@ import { loadPictures, type MenuItem, usePicture } from "./pictures";
 import { SAVED_VIEW } from "./SavedViews";
 import { named, when } from "./shown";
 import { useTheme } from "./theme";
+import { AllOfTime } from "./AsOf";
 import { T } from "./texts";
 
 /** How ties are shown: kept while the author goes from one entry to another. `off`: the kinds that aren't followed. */
@@ -282,6 +283,7 @@ export default function Ties({ timeline, timelineName, centre, kinds, types, sta
       <header className="ties-head">
         <div className="title-block">
           <h1 className="title">{T.ties.of(title)}</h1>
+          <AllOfTime />
           <p className="subtitle" aria-live="polite">
             {graph && !failed && (graph.cut ? T.ties.cut(others, view.steps) : T.ties.reach(graph.nodes[0].type_name, others, view.steps, timelineName))}
             {graph && !failed && graph.cut_ties && ` ${T.ties.cutTies}`}

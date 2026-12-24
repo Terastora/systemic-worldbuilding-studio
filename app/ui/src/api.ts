@@ -53,12 +53,15 @@ import type { TimelineInfo } from "./bindings/TimelineInfo";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
 import type { UniverseSummary } from "./bindings/UniverseSummary";
 import type { UnusedFile } from "./bindings/UnusedFile";
+import type { ViewAt } from "./bindings/ViewAt";
+import type { ViewDate } from "./bindings/ViewDate";
 import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
 export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, Moment, PastEntry, Position, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { Attachment, AttachmentEdit, Framing, PastAttachment, UnusedFile };
+export type { ViewAt, ViewDate };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphPreset, GraphQuery };
 
@@ -81,7 +84,37 @@ export const changes = {
   /** When the last one was done (ms). */
   at: () => at,
 };
+
+/**
+ * The date the world is looked at (#26), or null for all of time. It is kept here, where every reading passes, so that
+ * none can forget it. It is for reading only: whatever is written leaves it first.
+ */
+let view: ViewDate | null = null;
+let turn = 0;
+const viewing = new Set<() => void>();
+const look = (next: ViewDate | null) => {
+  if (!view && !next) return;
+  view = next;
+  turn++;
+  viewing.forEach((changed) => changed());
+};
+export const asOf = {
+  subscribe: (changed: () => void) => {
+    viewing.add(changed);
+    return () => void viewing.delete(changed);
+  },
+  now: () => view,
+  /** Counts its changes: what was read before one has to be read again. */
+  turn: () => turn,
+  enter: (next: ViewDate) => look(next),
+  leave: () => look(null),
+};
+const read = <T,>(command: string, args: Record<string, unknown>) => invoke<T>(command, view ? { ...args, at: view.at } : args);
+/** What is shown at a date lacks the dates that come after it: saved as it is, they would be lost. */
+const whole = <T,>(save: () => Promise<T>): Promise<T> => (view ? Promise.reject(new Error(T.asOf.readOnly)) : save());
+
 const write = <T,>(command: string, args?: Record<string, unknown> | Uint8Array) => {
+  asOf.leave();
   began++;
   tell();
   return Promise.resolve(args === undefined ? invoke<T>(command) : invoke<T>(command, args)).finally(() => {
@@ -109,10 +142,10 @@ export const forgetUniverse = (path: string) => invoke<void>("forget_universe", 
 
 // Workspace reads on the open universe, resolved in the given timeline.
 export const listTimelines = () => invoke<TimelineInfo[]>("list_timelines");
-export const listCategories = (timeline: string) => invoke<Category[]>("list_categories", { timeline });
+export const listCategories = (timeline: string) => read<Category[]>("list_categories", { timeline });
 export const listEntries = (timeline: string, typeId: string) =>
-  invoke<EntrySummary[]>("list_entries", { timeline, typeId });
-export const getEntry = (timeline: string, id: string) => invoke<Entry | null>("get_entry", { timeline, id });
+  read<EntrySummary[]>("list_entries", { timeline, typeId });
+export const getEntry = (timeline: string, id: string) => read<Entry | null>("get_entry", { timeline, id });
 
 // The author's folders. Every change answers with what it did, for `undoFiling`.
 let filing = 0;
@@ -122,10 +155,10 @@ const file = (command: string, args: Record<string, unknown>) => {
   filing++;
   return write<Filing>(command, args).finally(() => filing--);
 };
-export const listFolders = (timeline: string) => invoke<Folders>("folders", { timeline });
+export const listFolders = (timeline: string) => read<Folders>("folders", { timeline });
 /** `folder`: null for the entries that are in none. */
-export const folderEntries = (timeline: string, folder: string | null) => invoke<EntrySummary[]>("folder_entries", { timeline, folder });
-export const filterFiled = (timeline: string, text: string) => invoke<FiledMatches>("filter_filed", { timeline, text });
+export const folderEntries = (timeline: string, folder: string | null) => read<EntrySummary[]>("folder_entries", { timeline, folder });
+export const filterFiled = (timeline: string, text: string) => read<FiledMatches>("filter_filed", { timeline, text });
 export const createFolder = (name: string, parent: string | null) => file("create_folder", { name, parent });
 export const renameFolder = (id: string, name: string) => file("rename_folder", { id, name });
 export const moveToFolder = (entries: string[], folders: string[], to: string | null) => file("move_to_folder", { entries, folders, to });
@@ -146,7 +179,7 @@ export const checkCalculation = (timeline: string, typeId: string, fields: Field
 /** `fields`, which may all be unsaved, with another key for one of them, also in their calculations. */
 export const withNewKey = (typeId: string, fields: FieldDef[], fieldId: string, key: string) => invoke<FieldDef[]>("with_new_key", { typeId, fields, fieldId, key });
 export const explainCalculation = (timeline: string, id: string, key: string) =>
-  invoke<Explained>("explain_calculation", { timeline, id, key });
+  read<Explained>("explain_calculation", { timeline, id, key });
 export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: number) =>
   write<TypeInfo>("apply_type_change", { id, fields, baseVersion });
 
@@ -154,13 +187,13 @@ export const applyTypeChange = (id: string, fields: FieldDef[], baseVersion: num
 export const createEntry = (typeId: string, timeline: string, name: string) =>
   write<Entry>("create_entry", { typeId, timeline, name });
 export const updateEntry = (timeline: string, id: string, patch: EntryPatch) =>
-  write<SavedEntry>("update_entry", { timeline, id, patch });
+  whole(() => write<SavedEntry>("update_entry", { timeline, id, patch }));
 export const setAliases = (id: string, aliases: string[]) => write<void>("set_aliases", { id, aliases });
 export const setTags = (id: string, tags: string[]) => write<void>("set_tags", { id, tags });
 export const archiveEntry = (id: string) => write<void>("archive_entry", { id });
 export const restoreEntry = (id: string) => write<void>("restore_entry", { id });
 export const listArchived = (timeline: string, typeId: string) =>
-  invoke<EntrySummary[]>("list_archived", { timeline, typeId });
+  read<EntrySummary[]>("list_archived", { timeline, typeId });
 export const deleteEntry = (id: string) => write<DeleteOutcome>("delete_entry", { id });
 export const listLinkTargets = (timeline: string, typeId: string | null) =>
   invoke<EntrySummary[]>("list_link_targets", { timeline, typeId });
@@ -172,6 +205,10 @@ export const search = (timeline: string, query: SearchQuery) => invoke<SearchRes
 export const listTags = () => invoke<string[]>("list_tags");
 /** How words typed as a date are understood; nothing is saved. */
 export const lookAtDate = (text: string, place: DatePlace) => invoke<DateLook>("look_at_date", { text, place });
+/** How a view of the world at a date is named, and the years around it; refuses what isn't one date. */
+export const viewDate = (at: ViewAt) => invoke<ViewDate>("view_date", { at });
+/** The same for a date that stands somewhere already. */
+export const viewDateOf = (place: DatePlace) => invoke<ViewDate>("view_date_of", { place });
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 
 // Kinds of relationship (#21): shared by all timelines. An empty id saves a new one.
@@ -181,16 +218,16 @@ export const saveRelationshipType = (kind: RelationshipType) => write<Relationsh
 export const previewRelationshipType = (kind: RelationshipType) => invoke<ChangeOp[]>("preview_relationship_type", { kind });
 export const deleteRelationshipType = (id: string) => write<void>("delete_relationship_type", { id });
 // Relationships as they read from one entry's page. Changes go to one timeline.
-export const relationships = (timeline: string, entry: string) => invoke<Related[]>("relationships", { timeline, entry });
+export const relationships = (timeline: string, entry: string) => read<Related[]>("relationships", { timeline, entry });
 /** What happened to an entry in its world, earliest first. */
-export const chronology = (timeline: string, entry: string) => invoke<Moment[]>("chronology", { timeline, entry });
+export const chronology = (timeline: string, entry: string) => read<Moment[]>("chronology", { timeline, entry });
 /** Up to `limit` real pairs of a kind, as examples of how it reads. */
 export const relationshipsOfKind = (timeline: string, kind: string, limit: number) => invoke<RelatedPair[]>("relationships_of_kind", { timeline, kind, limit });
 /** `inverse`: the other entry is the source ("ruled by"). */
 export const addRelationship = (timeline: string, entry: string, kind: string, inverse: boolean, other: string) =>
   write<Related>("add_relationship", { timeline, entry, kind, inverse, other });
 export const updateRelationship = (timeline: string, entry: string, id: string, patch: RelationshipPatch) =>
-  write<Related>("update_relationship", { timeline, entry, id, patch });
+  whole(() => write<Related>("update_relationship", { timeline, entry, id, patch }));
 export const removeRelationship = (timeline: string, id: string) => write<void>("remove_relationship", { timeline, id });
 /** Back to the parent timeline's version; also brings back one that was removed here. */
 export const inheritRelationship = (timeline: string, id: string) => write<void>("inherit_relationship", { timeline, id });
