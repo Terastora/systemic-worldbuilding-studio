@@ -353,6 +353,7 @@ export const T = {
     saved: "Saved",
     retrying: "Couldn't save, retrying",
     notSaved: (why: string) => `Couldn't save: ${why}`,
+    notSavedIn: (entry: string, parts: string[]) => `Not saved in ${entry}: ${parts.join(", ")}. Open it to see why.`,
     archived: "This entry is archived: it's hidden from lists and search.",
     deleteForGood: "Delete permanently",
     onlyHere: (timeline: string) => `Changes here apply only to ${timeline}.`,

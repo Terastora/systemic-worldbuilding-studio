@@ -78,8 +78,21 @@ const RETRY_DELAY = 3000;
 export type Status = "idle" | "saving" | "saved" | "error";
 /** A waiting save: of an entry, or (`of`: the page's entry) of one of its relationships, `id` being that one's. */
 type Job = { timeline: string; id: string; patch: EntryPatch; of?: undefined; /** Sent apart from the rest, which it would hold back. */ alone?: string } | { timeline: string; id: string; patch: RelationshipPatch; of: string; alone?: undefined };
-const sameTarget = (a: Job, b: Job) => a.timeline === b.timeline && a.id === b.id;
+/** Where an entry or a relationship is, for looking it up. */
+const at = (j: { timeline: string; id: string }) => `${j.timeline}|${j.id}`;
+const sameTarget = (a: Job, b: Job) => at(a) === at(b);
 const sameSave = (a: Job, b: Job) => sameTarget(a, b) && a.alone === b.alone;
+const partName = (part: string) =>
+  ({
+    name: T.common.name,
+    summary: T.common.summary,
+    body_md: T.history.article,
+    canon_status: T.common.canonStatus,
+    dates_meta: `${T.common.from}, ${T.common.to}`,
+    box_caption: T.views.boxCaption,
+    sources: T.sources.heading,
+    author_notes: T.notes.heading,
+  })[part] ?? T.type.fields;
 /** Errors that may clear up by themselves (a busy disk); anything else is reported and not retried. */
 export const transient = (err: unknown) => {
   const kind = err && typeof err === "object" && "kind" in err ? String((err as { kind: unknown }).kind) : "";
@@ -94,7 +107,7 @@ export const transient = (err: unknown) => {
  * succeed says why. The name waits until its box is left: saving it half-typed would rename links to the
  * half-typed name.
  */
-export function useEntryEditor(entry: Entry | null | undefined, timeline: string, onSaved: (e: Entry) => void) {
+export function useEntryEditor(entry: Entry | null | undefined, timeline: string, onSaved: (e: Entry) => void, onSay: (text: string) => void) {
   const [draft, setDraft] = useState<Entry | null>(null);
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
@@ -108,25 +121,41 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const typedName = useRef<(Job & { of?: undefined }) | null>(null);
   const sending = useRef<Job | null>(null);
   /** What was refused for good, by relationship: it stays on the page, and goes with the next change to it. */
-  const failed = useRef(new Map<string, { patch: RelationshipPatch; message: string }>());
+  const failed = useRef(new Map<string, { job: Job & { of: string }; message: string }>());
   /** Relationships that are gone from a timeline (`timeline|id`): a save of one has nothing to say any more. */
   const gone = useRef(new Set<string>());
   const [, setForgot] = useState(0);
   /** Counts saves, for what has to be read anew after one. */
   const [saves, setSaves] = useState(0);
-  /** The open entry's name as last saved. */
-  const savedName = useRef("");
+  /** The names of the entries opened so far, as last saved. */
+  const names = useRef(new Map<string, string>());
   const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
   const shown = useRef<Job | null>(null);
-  /** Parts of the open entry that were refused for good: they stay on the page, and are tried again with the next change. */
-  const kept = useRef(new Map<string, { value: string; message: string }>());
-  const keptParts = () => Object.fromEntries([...kept.current].map(([k, { value }]) => [k, value])) as EntryPatch;
-  /** The same of a page left meanwhile: nothing holds it any more. */
-  const refused = useRef(false);
+  /** Parts of an entry that were refused for good: they wait on its page, and are tried again with the next change and on leaving. */
+  const kept = useRef(new Map<string, Map<string, { value: string; message: string }>>());
+  const keptOf = (page: string) => {
+    if (!kept.current.has(page)) kept.current.set(page, new Map());
+    return kept.current.get(page)!;
+  };
+  const keptParts = (page: string) => Object.fromEntries([...keptOf(page)].map(([k, { value }]) => [k, value])) as EntryPatch;
+  const failedOf = (page: string) => [...failed.current.values()].filter(({ job }) => at({ timeline: job.timeline, id: job.of }) === page);
+  /** What was typed on a page and is not stored, the newest on top. */
+  const typedOn = (page: string): EntryPatch =>
+    Object.assign(keptParts(page), ...[sending.current, ...queue.current].filter((j) => j && j.of === undefined && at(j) === page).map((j) => j!.patch));
+  /** Tells what was refused of a page that is not open; what is still on its way speaks for itself. */
+  const tellAway = (page: string) => {
+    if (!mounted.current || (shown.current && at(shown.current) === page)) return;
+    const waits = (target: string, k: string) => queue.current.some((j) => at(j) === target && k in j.patch);
+    const parts = [...keptOf(page).keys()].filter((k) => !waits(page, k)).map(partName);
+    if (failedOf(page).length) parts.push(T.relationships.heading);
+    onSayRef.current(T.entry.notSavedIn(named(names.current.get(page) ?? ""), parts));
+  };
   const savedRef = useRef(onSaved);
   savedRef.current = onSaved;
+  const onSayRef = useRef(onSay);
+  onSayRef.current = onSay;
 
   /** Adds a change to the waiting save for its timeline and entry; `under` keeps newer waiting values on top. */
   const enqueue = (job: Job, under = false) => {
@@ -136,6 +165,11 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
       const patch = Object.fromEntries(Object.entries(job.patch).filter(([k]) => !newer.includes(k)));
       if (!Object.keys(patch).length) return;
       job = { ...job, patch } as Job;
+    } else {
+      // An older value that waits in another save of the same entry would land after this one.
+      for (const j of queue.current.filter((j) => sameTarget(j, job) && !sameSave(j, job)))
+        j.patch = Object.fromEntries(Object.entries(j.patch).filter(([k]) => !(k in job.patch)));
+      queue.current = queue.current.filter((j) => Object.keys(j.patch).length);
     }
     const i = queue.current.findIndex((j) => sameSave(j, job));
     if (i < 0) queue.current.push(job);
@@ -147,10 +181,11 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   /** Adds a change to the open entry. What was refused goes apart, so that one bad value never holds back good ones. */
   const send = (job: Job & { of?: undefined }) => {
     const parts = Object.entries(job.patch) as [string, string][];
-    const good = parts.filter(([k]) => !kept.current.has(k));
+    const bad = keptOf(at(job));
+    const good = parts.filter(([k]) => !bad.has(k));
     if (good.length) enqueue({ ...job, patch: Object.fromEntries(good) });
-    for (const [k, v] of parts) if (kept.current.has(k)) kept.current.get(k)!.value = v;
-    for (const [k, v] of Object.entries(keptParts())) enqueue({ ...job, patch: { [k]: v }, alone: k });
+    for (const [k, v] of parts) if (bad.has(k)) bad.get(k)!.value = v;
+    for (const [k, v] of Object.entries(keptParts(at(job)))) enqueue({ ...job, patch: { [k]: v }, alone: k });
   };
   /** Sends every waiting save, one at a time; resolves when the queue is empty or a save is left to retry. */
   const flush = async (): Promise<void> => {
@@ -166,33 +201,32 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
         if (job.of !== undefined) {
           await updateRelationship(job.timeline, job.of, job.id, job.patch);
           // Says nothing about the entry's own save. A refused part that this save didn't carry stays.
-          const was = failed.current.get(job.id);
+          const was = failed.current.get(at(job));
           if (was) {
-            const rest = Object.fromEntries(Object.entries(was.patch).filter(([k]) => !(k in job.patch)));
-            if (Object.keys(rest).length) failed.current.set(job.id, { ...was, patch: rest });
-            else failed.current.delete(job.id);
+            const rest = Object.fromEntries(Object.entries(was.job.patch).filter(([k]) => !(k in job.patch)));
+            if (Object.keys(rest).length) failed.current.set(at(job), { ...was, job: { ...was.job, patch: rest } });
+            else failed.current.delete(at(job));
           }
           if (mounted.current) setSaves((n) => n + 1);
           return;
         }
         const saved = await updateEntry(job.timeline, job.id, job.patch);
-        refused.current = false;
+        const bad = keptOf(at(job));
         const here = !!shown.current && sameTarget(job, shown.current);
         // Unless something else has been typed there since.
-        if (here) for (const [k, v] of Object.entries(job.patch)) if (kept.current.get(k)?.value === v) kept.current.delete(k);
+        for (const [k, v] of Object.entries(job.patch)) if (bad.get(k)?.value === v) bad.delete(k);
         if (mounted.current && here) {
           setProblems((p) => [...p.filter((x) => x.key === "name"), ...saved.problems]);
           // What the text's editor can't write is not in any save.
           setSaveError((m) => (m === T.body.cannotWrite ? m : null));
         }
-        const newer = queue.current.some((j) => sameTarget(j, job)) || (here && kept.current.size > 0);
+        const newer = queue.current.some((j) => sameTarget(j, job)) || bad.size > 0;
         if (mounted.current && here) {
           // The core finds the text's links, and renames this entry's links to itself.
           const { links, archived_links, attributes, box_caption, body_md, name, calculated } = saved.entry;
           const label = (n: string) => `[${n}](${entityHref(job.id)}`;
-          const old = savedName.current;
+          const old = names.current.get(at(job)) ?? "";
           const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
-          savedName.current = name;
           // Text typed since the save left still has the old name in those links.
           const inValues = (json: string) => (json.includes(entityHref(job.id)) ? JSON.stringify(Object.fromEntries(Object.entries(parse(json)).map(([k, v]) => [k, typeof v === "string" ? renamed(v) : v]))) : json);
           for (const { patch } of queue.current.filter((j) => sameTarget(j, job)) as { patch: EntryPatch }[]) {
@@ -200,27 +234,28 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
             if (patch.box_caption) patch.box_caption = renamed(patch.box_caption);
             if (patch.attributes) patch.attributes = inValues(patch.attributes);
           }
-          for (const [k, part] of kept.current) if (k === "attributes") part.value = inValues(part.value);
+          for (const [k, part] of bad) if (k === "attributes") part.value = inValues(part.value);
             else if (k === "body_md" || k === "box_caption") part.value = renamed(part.value);
           setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md), box_caption: renamed(d.box_caption), attributes: inValues(d.attributes) } : { attributes, box_caption, body_md }) } : d));
         }
+        names.current.set(at(job), saved.entry.name);
         savedRef.current(saved.entry);
         if (mounted.current) setSaves((n) => n + 1);
       } catch (err) {
-        if (job.of !== undefined && gone.current.has(`${job.timeline}|${job.id}`)) return;
+        if (job.of !== undefined && gone.current.has(at(job))) return;
         if (!transient(err)) {
-          if (job.of !== undefined) failed.current.set(job.id, { patch: { ...failed.current.get(job.id)?.patch, ...job.patch }, message: errorMessage(err) });
-          else {
+          if (job.of !== undefined) {
+            failed.current.set(at(job), { job: { ...job, patch: { ...failed.current.get(at(job))?.job.patch, ...job.patch } }, message: errorMessage(err) });
+            tellAway(at({ timeline: job.timeline, id: job.of }));
+          } else {
             const parts = Object.entries(job.patch) as [string, string][];
             // Which part was it? Each is tried by itself.
             if (parts.length > 1) for (const [k, v] of parts) enqueue({ ...job, patch: { [k]: v }, alone: k }, true);
-            else if (shown.current && sameTarget(job, shown.current)) {
+            else {
               const [[k, v]] = parts;
-              const since = queue.current.filter((j) => sameTarget(j, job) && k in j.patch).at(-1)?.patch as Record<string, string> | undefined;
-              kept.current.set(k, { value: since?.[k] ?? v, message: errorMessage(err) });
-            } else {
-              refused.current = true;
-              if (mounted.current) setSaveError(errorMessage(err));
+              const since = queue.current.find((j) => sameTarget(j, job) && k in j.patch)?.patch as Record<string, string> | undefined;
+              keptOf(at(job)).set(k, { value: since?.[k] ?? v, message: errorMessage(err) });
+              tellAway(at(job));
             }
           }
           return;
@@ -249,7 +284,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     typedName.current = null;
     if (job?.patch.name?.trim()) send(job);
     else if (job && mounted.current) {
-      setDraft((d) => (d && d.id === job.id ? { ...d, name: savedName.current } : d));
+      setDraft((d) => (d && d.id === job.id ? { ...d, name: names.current.get(at(job)) ?? "" } : d));
       setProblems([{ key: "name", message: T.entry.needsName }]);
     }
     return flush();
@@ -259,27 +294,28 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
 
   const key = entry ? `${timeline}|${entry.id}` : "";
   useEffect(() => {
-    setDraft(entry ?? null);
+    setDraft(entry ? { ...entry, ...typedOn(key) } : null);
     setEditing(false);
     setProblems([]);
     setSaveError(null);
     setStatus("idle");
-    refused.current = false;
-    kept.current.clear();
-    failed.current.clear();
-    savedName.current = entry?.name ?? "";
+    if (entry) names.current.set(key, entry.name);
     shown.current = entry ? { timeline, id: entry.id, patch: {} } : null;
     if (!entry) return;
-    // Leaving the page (another entry, another timeline) saves what is waiting.
-    return () => void flushRef.current();
+    // Leaving the page (another entry, another timeline) saves what is waiting, and tries once more what was refused.
+    return () => {
+      for (const [k, v] of Object.entries(keptParts(key))) enqueue({ timeline, id: entry.id, patch: { [k]: v }, alone: k }, true);
+      for (const { job } of failedOf(key)) enqueue(job, true);
+      void flushRef.current();
+    };
   }, [key]);
   useEffect(() => {
     const waiting = typedName.current || (draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline));
     // A relationship on its way says nothing about the entry's text.
     if (entry && draft && entry.id === draft.id && !waiting && (!inFlight.current || sending.current?.of !== undefined)) {
       // Keep the draft in step with fresh loads (archive, restore) when nothing is waiting to be saved.
-      setDraft({ ...entry, ...keptParts() });
-      savedName.current = entry.name;
+      setDraft({ ...entry, ...keptParts(key) });
+      names.current.set(key, entry.name);
     }
   }, [entry]);
   // The type is fetched again when editing starts, so fields changed in the type editor meanwhile show.
@@ -332,13 +368,13 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const changeRelationship = (id: string, patch: RelationshipPatch) => {
     if (!draft) return;
     gone.current.delete(`${timeline}|${id}`);
-    enqueue({ timeline, id, of: draft.id, patch: { ...failed.current.get(id)?.patch, ...patch } });
+    enqueue({ timeline, id, of: draft.id, patch: { ...failed.current.get(at({ timeline, id }))?.job.patch, ...patch } });
     later();
   };
   /** What of a relationship is typed and not yet saved: it stands over what the core last said. */
   const typed = (id: string): RelationshipPatch => {
     const part = (job: Job | null | undefined) => (job?.of !== undefined && job.id === id && job.timeline === timeline ? job.patch : {});
-    return { ...failed.current.get(id)?.patch, ...part(sending.current), ...part(queue.current.find((j) => j.id === id && j.timeline === timeline)) };
+    return { ...failed.current.get(at({ timeline, id }))?.job.patch, ...part(sending.current), ...part(queue.current.find((j) => j.id === id && j.timeline === timeline)) };
   };
   /** A relationship that is gone from this timeline has nothing left to save. */
   const forget = (id: string) => {
@@ -346,11 +382,18 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const others = queue.current.filter((j) => j.id !== id || j.timeline !== timeline);
     const waited = others.length < queue.current.length;
     queue.current = others;
-    if (!failed.current.delete(id) && !waited) return;
+    if (!failed.current.delete(at({ timeline, id })) && !waited) return;
     setForgot((n) => n + 1);
     if (others.length || inFlight.current) return;
     clearTimeout(timer.current);
     setStatus("saved");
+  };
+  /** A deleted entry has nothing left to save, in any timeline. */
+  const forgetEntry = (id: string) => {
+    typedName.current = null;
+    queue.current = queue.current.filter((j) => j.id !== id && j.of !== id);
+    for (const page of [...kept.current.keys()]) if (page.endsWith(`|${id}`)) kept.current.delete(page);
+    for (const [k, { job }] of [...failed.current]) if (job.of === id) failed.current.delete(k);
   };
   const setName = (name: string) => {
     if (!draft) return;
@@ -380,9 +423,12 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const fields: FieldDef[] = type ? [...type.inherited.map((i) => i.field), ...type.fields] : [];
   /** The entry a link leads to, with its name as it is now. */
   const linked = (id: string): Linked | undefined => linkedIn(draft, id) ?? Object.values(targets).flat().find((t) => t.id === id);
-  /** Whether a change still waits to be saved or couldn't be. */
-  const unsaved = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current || refused.current || kept.current.size > 0 || failed.current.size > 0;
-  return { timeline, draft, unsaved, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? kept.current.values().next().value?.message ?? failed.current.values().next().value?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, refusal: (id: string) => failed.current.get(id)?.message };
+  const waits = () => queue.current.length > 0 || !!inFlight.current || !!typedName.current;
+  /** Whether a change still waits to be saved, or couldn't be on the open page. */
+  const unsaved = () => waits() || keptOf(key).size > 0 || failedOf(key).length > 0;
+  /** The same, also counting what was refused on pages left meanwhile. */
+  const unsavedAnywhere = () => waits() || failed.current.size > 0 || [...kept.current.values()].some((parts) => parts.size > 0);
+  return { timeline, draft, unsaved, unsavedAnywhere, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, forgetEntry, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 

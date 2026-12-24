@@ -267,7 +267,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const text = useEntryEditor(entry, timeline, (saved) => {
     renamePages(saved.id, saved.name);
     setEntries({});
-  });
+  }, say);
   const files = useFiles({
     writing: stale,
     away: (id, words) => shownNow.current !== `${timeline}|${id}` && say(words),
@@ -293,7 +293,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const latest = useRef(ed);
   latest.current = ed;
   /** What isn't saved, if anything: the author is told of it once. */
-  const left = () => (latest.current.unsaved() || files.waiting() ? `${latest.current.unsaved()} ${files.problems()}` : "");
+  const left = () => (latest.current.unsavedAnywhere() || files.waiting() ? `${latest.current.unsavedAnywhere()} ${files.problems()}` : "");
   // Closing the window waits for the waiting save (see onCloseRequest). Files can take a while, in which more is
   // typed: that is saved too. Three times at most, as a refused save would never end.
   const saveAll = async () => {
@@ -1486,6 +1486,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           onClose={() => setDeleting(false)}
           onDeleted={() => {
             setDeleting(false);
+            text.forgetEntry(entry.id);
             dropPages((t) => t.id === entry.id || t.id === TIES + entry.id);
           }}
         />

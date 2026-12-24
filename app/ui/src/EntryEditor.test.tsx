@@ -358,6 +358,31 @@ test("what_was_typed_while_a_refusal_was_on_its_way_wins", async () => {
   expect(refusal()).toBeNull();
 });
 
+test("an_older_value_that_was_put_back_never_lands_after_a_newer_one", async () => {
+  await edit();
+  const base = invoke.getMockImplementation()!;
+  const answers = ["refused", "busy", "busy"];
+  const sent: Record<string, string>[] = [];
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd !== "update_entry") return base(cmd, args);
+    sent.push(args.patch as Record<string, string>);
+    const answer = answers.shift() ?? "ok";
+    if (answer === "ok") return base(cmd, args);
+    return Promise.reject(answer === "busy" ? { kind: "Db", message: "disk busy" } : { kind: "Invalid", message: "Not that" });
+  });
+  const type = (label: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value } });
+  type("Sources", "A roll");
+  // Both are refused together; then the sources alone meet a busy disk, and the queue rests.
+  await put("Author's notes", "OLD");
+  expect(sent).toEqual([{ sources: "A roll", author_notes: "OLD" }, { sources: "A roll" }]);
+  // So do the notes alone, which go behind the summary.
+  await put("Summary", "Queen");
+  expect(sent.slice(2)).toEqual([{ author_notes: "OLD" }]);
+  await put("Author's notes", "NEW");
+  expect([ilse.author_notes, ilse.sources, ilse.summary]).toEqual(["NEW", "A roll", "Queen"]);
+  expect(valueOf("Author's notes")).toBe("NEW");
+});
+
 test("a_refused_field_of_the_type_stays_in_its_box", async () => {
   await edit();
   const { bad } = refusing("attributes");
