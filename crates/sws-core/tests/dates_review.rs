@@ -454,3 +454,43 @@ fn a_damaged_calendar_is_found_and_not_written_over() {
         "{found:?}"
     );
 }
+
+/// Old and new dates can have the same words: what tells them apart is where they stand.
+#[test]
+fn a_state_that_differs_only_in_where_its_dates_stand_can_be_put_back() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    let was = w.ends()[0];
+    let last = || -> i64 { one(&w.db(), "SELECT max(seq) FROM revision") };
+    let saves = w.u.entry_history("canon", &w.ada).unwrap();
+    let seq = saves.iter().map(|save| save.seq).max().unwrap();
+    w.types("year 6", "year 9");
+    w.types("year 5", "year 9");
+    assert_eq!(w.ends()[0][0], (5 * YEAR, 6 * YEAR - 1));
+    w.u.restore_revision("canon", &w.ada, seq, false).unwrap();
+    assert_eq!(w.ends()[0], was);
+    // Once more there is nothing to put back.
+    let before = last();
+    w.u.restore_revision("canon", &w.ada, seq, false).unwrap();
+    assert_eq!(last(), before);
+}
+
+#[test]
+fn the_same_words_in_another_calendar_are_another_date() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    w.db()
+        .execute(
+            "INSERT INTO calendar(id, name, definition) VALUES ('short', 'Short', ?1)",
+            [json!({"kind": "counted", "day": {"hours": 24, "minutes": 60, "seconds": 86400}, "days": 100}).to_string()],
+        )
+        .unwrap();
+    let to = w.ends()[0][1];
+    let patch = EntryPatch {
+        dates_meta: Some(
+            json!({"from": {"calendar": "short", "entered": "year 5"}, "to": {"calendar": "plain", "entered": "year 9"}})
+                .to_string(),
+        ),
+        ..Default::default()
+    };
+    w.u.update_entry("canon", &w.ada, &patch).unwrap();
+    assert_eq!(w.ends()[0], [(500 * DAY, 600 * DAY - 1), to]);
+}
