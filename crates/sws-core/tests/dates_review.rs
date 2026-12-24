@@ -542,3 +542,56 @@ fn a_record_with_damaged_dates_is_not_in_a_branch_and_harms_nothing_there() {
     w.db().execute_batch("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('soon', 'Soon', 'alternate', 'canon', 'soon')").unwrap();
     assert!(named());
 }
+
+/// Side by side with an exact day an old "year 9" is all of that year, as an end too.
+#[test]
+fn an_old_end_year_closes_with_its_last_day_for_what_belongs_to_it() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    let must = "UPDATE relationship_type SET source_must_exist = 1";
+    w.db().execute_batch(must).unwrap();
+    let hints = |from: &str, to: &str| {
+        let patch = RelationshipPatch {
+            from: Some(from.into()),
+            to: Some(to.into()),
+            ..Default::default()
+        };
+        let tie =
+            w.u.update_relationship("canon", &w.ada, &w.tie, &patch)
+                .unwrap();
+        tie.problems
+            .into_iter()
+            .map(|p| p.message)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hints("year 9 day 40", ""), [""; 0]);
+    assert_eq!(hints("year 7", "year 9 day 40"), [""; 0]);
+    assert_eq!(hints("year 10", ""), ["This starts after Ada (to year 9)"]);
+    assert_eq!(
+        hints("year 7", "year 10"),
+        ["This lasts longer than Ada (to year 9)"]
+    );
+}
+
+/// The other way round: the relationship's own old end year reaches into the year its entry begins in.
+#[test]
+fn an_old_end_year_of_a_relationship_is_all_of_that_year() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    w.db()
+        .execute_batch("UPDATE relationship_type SET source_must_exist = 1; UPDATE relationship SET dates_meta = json_remove(dates_meta, '$.from'), valid_from_lo = -9223372036854775807 - 1, valid_from_hi = -9223372036854775807 - 1")
+        .unwrap();
+    let begins = |text: &str| {
+        let patch = EntryPatch {
+            dates_meta: Some(json!({"from": {"entered": text}}).to_string()),
+            ..Default::default()
+        };
+        w.u.update_entry("canon", &w.ada, &patch).unwrap();
+        let all = w.u.relationships("canon", &w.ada).unwrap();
+        all[0]
+            .problems
+            .iter()
+            .map(|p| p.message.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(begins("year 9 day 40"), [""; 0]);
+    assert_eq!(begins("year 10"), ["This ends before Ada (from year 10)"]);
+}
