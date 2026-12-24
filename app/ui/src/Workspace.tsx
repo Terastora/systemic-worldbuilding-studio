@@ -1,4 +1,4 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus, ListTree, TableOfContents, ZoomIn } from "lucide-react";
+import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, Lock, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Quote, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus, ListTree, TableOfContents, ZoomIn } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
@@ -35,6 +35,7 @@ import {
 } from "./api";
 import Attachments, { FILE, type FileActions, useTaking } from "./Attachments";
 import Backups from "./Backups";
+import Chronology, { MOMENT } from "./Chronology";
 import { type Command, Palette, ShortcutsDialog } from "./Commands";
 import { type ContentsActions, LINE } from "./Contents";
 import Crumbs from "./Crumbs";
@@ -42,6 +43,7 @@ import EntryFiles from "./EntryFiles";
 import Export from "./Export";
 import { useFiles } from "./files";
 import FolderTree, { type FolderActions } from "./Folders";
+import { boxOf, WRITTEN, type Written } from "./Notes";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
@@ -265,7 +267,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const text = useEntryEditor(entry, timeline, (saved) => {
     renamePages(saved.id, saved.name);
     setEntries({});
-  });
+  }, say);
   const files = useFiles({
     writing: stale,
     away: (id, words) => shownNow.current !== `${timeline}|${id}` && say(words),
@@ -291,7 +293,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const latest = useRef(ed);
   latest.current = ed;
   /** What isn't saved, if anything: the author is told of it once. */
-  const left = () => (latest.current.unsaved() || files.waiting() ? `${latest.current.unsaved()} ${files.problems()}` : "");
+  const leftIn = () => [...new Set([...latest.current.unsavedIn(), ...files.unsavedIn()].map(named))];
+  const left = () => (leftIn().length ? `${leftIn().join(", ")} ${files.problems()}` : "");
   // Closing the window waits for the waiting save (see onCloseRequest). Files can take a while, in which more is
   // typed: that is saved too. Three times at most, as a refused save would never end.
   const saveAll = async () => {
@@ -747,7 +750,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       // The page says what was refused; closing again goes ahead without it.
       if (why && why !== told.current) {
         told.current = why;
-        say(T.workspace.notAllSaved);
+        say(T.workspace.notAllSaved(leftIn()));
         return stay();
       }
       if (ask.current()) return;
@@ -861,6 +864,34 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     ];
   };
 
+  /** Goes to a box of the entry's page, by its id. */
+  const editBox = (box: string) => {
+    flushSync(() => ed.setEditing(true));
+    document.getElementById(box)?.focus();
+  };
+  /** Leads to the sources or the author's notes; both stand in the article only. */
+  const toWritten = (part: Written): MenuItem => {
+    const [text, edit, add] = part === "notes" ? [ed.draft?.author_notes, T.notes.edit, T.notes.add] : [ed.draft?.sources, T.sources.edit, T.sources.add];
+    return {
+      label: text?.trim() ? edit : add,
+      icon: part === "notes" ? <Lock size={15} aria-hidden="true" /> : <Quote size={15} aria-hidden="true" />,
+      run: () => inArticle(() => editBox(boxOf(part))),
+    };
+  };
+  /** A date of the chronology, which can stand in more than one box: the first is its own. */
+  const ofDate = (boxes: string[]): MenuItem[] =>
+    boxes.map((box, i) => {
+      const label = i ? T.chronology.editNamed(ed.fields.find((f) => box === `field-${f.key}-from`)?.label ?? box) : T.chronology.edit;
+      return { label, icon: <Pencil size={15} aria-hidden="true" />, run: () => editBox(box) };
+    });
+  const ofWritten = (part: Written, name: string): MenuItem[] => {
+    const one = part === "sources" && name !== T.sources.heading;
+    const text = one ? name : part === "notes" ? ed.draft?.author_notes : ed.draft?.sources;
+    return [
+      ...(entry!.archived ? [] : [toWritten(part)]),
+      { label: one ? T.sources.copy : part === "notes" ? T.notes.copy : T.sources.copyAll, icon: <Copy size={15} aria-hidden="true" />, disabled: !text?.trim(), run: () => void navigator.clipboard.writeText(text!).then(() => say(T.calc.copied)).catch(fail) },
+    ];
+  };
   /** What can be done with a result on the entry's page. */
   const ofResult = (key: string): MenuItem[] => {
     const how = document.querySelector<HTMLElement>(`[data-how="${key}"]`);
@@ -881,6 +912,12 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
     if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(MOMENT) && entry) return [entry.archived ? [] : ofDate(at.owner.slice(MOMENT.length).split(" ")), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(WRITTEN) && entry) {
+      const part = at.owner.slice(WRITTEN.length) as Written;
+      const { label } = toWritten(part);
+      return [ofWritten(part, at.name), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false).map((group) => group.filter((i) => i.label !== label))];
+    }
     if (at.owner.startsWith(SIDE) && entry) return [entry.archived ? [] : (sidesMenu.current?.side(Number(at.owner.slice(SIDE.length))) ?? []), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     if (at.owner === PLACED) return placing.current?.menu() ?? [];
@@ -928,6 +965,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         });
       if (here && isCard && ownPicture) own.push({ label: T.files.viewOwn, icon: <ZoomIn size={15} aria-hidden="true" />, run: () => fileActions.current?.view?.(ownPicture, "") });
       if (here && !archived && !isCard) own.push({ label: T.files.add, icon: <Paperclip size={15} aria-hidden="true" />, run: () => inArticle(() => fileActions.current?.choose?.()) });
+      if (here && !archived && !isCard) own.push(toWritten("sources"), toWritten("notes"));
       if (here && !isCard) own.push({ label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, keys: shortcuts.view, icon: entryView === "facts" ? <BookOpen size={15} aria-hidden="true" /> : <ListTree size={15} aria-hidden="true" />, run: turnView });
       if (here && !isCard && contents.current) own.push({ label: T.contents.go, keys: shortcuts.contents, icon: <TableOfContents size={15} aria-hidden="true" />, run: contents.current.go });
       if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
@@ -1281,7 +1319,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               kinds={kinds}
               menu={fieldActions}
               onEditType={editType}
-              onChanged={(t) => typeChanged(t.id, t.name)}
+              onChanged={(t, before) => {
+                if (before) text.retype((categories ?? []).map((c) => c.type_id).filter((c) => typesAbove(c).some((x) => x.type_id === t.id)), before, t.fields);
+                typeChanged(t.id, t.name);
+              }}
               onDeleted={() => typeDeleted(active.slice(EDIT.length))}
             />
           ) : active.startsWith(KIND) ? (
@@ -1383,6 +1424,16 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                   onEmptied={toPage}
                 />
               )}
+              {ed.draft && entryView === "facts" && (
+                <Chronology
+                  key={`chron|${timeline}|${ed.draft.id}`}
+                  ed={ed}
+                  revision={revision}
+                  canon={ties.canon}
+                  kinds={kinds}
+                  onOpen={open}
+                />
+              )}
               {ed.draft && (
                 <Relationships
                   key={`rels|${timeline}|${ed.draft.id}`}
@@ -1425,6 +1476,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
             files.gone(saved.entry.id, saved.files_gone);
             if (saved.worked_out_now?.length) say(T.history.workedOut(saved.worked_out_now.join(", ")));
             renamePages(saved.entry.id, saved.entry.name);
+            text.forgetText();
             ed.setProblems(saved.problems);
             // At once: typing on the old text would save it over the restored one.
             setEntry(saved.entry);
@@ -1439,6 +1491,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           onClose={() => setDeleting(false)}
           onDeleted={() => {
             setDeleting(false);
+            text.forgetEntry(entry.id);
             dropPages((t) => t.id === entry.id || t.id === TIES + entry.id);
           }}
         />

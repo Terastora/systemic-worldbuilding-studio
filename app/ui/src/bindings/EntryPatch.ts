@@ -5,4 +5,4 @@
  * `dates_meta` (`{"from": {"entered"}, "to": {...}}`) are JSON text, as `Entry` carries them. Of a date only the
  * words count, and its `calendar` if it names one.
  */
-export type EntryPatch = { name?: string, summary?: string, body_md?: string, attributes?: string, canon_status?: string, dates_meta?: string, box_caption?: string, };
+export type EntryPatch = { name?: string, summary?: string, body_md?: string, attributes?: string, canon_status?: string, dates_meta?: string, box_caption?: string, sources?: string, author_notes?: string, };

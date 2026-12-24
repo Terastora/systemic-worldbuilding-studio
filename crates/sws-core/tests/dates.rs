@@ -97,7 +97,9 @@ fn a_date_is_converted_wherever_it_is_also_in_the_history() {
     let conn = every_place(&dir);
     let log: i64 = one(&conn, "SELECT max(seq) FROM revision");
     let when: String = one(&conn, "SELECT group_concat(changed_at) FROM revision");
+    drop(conn);
     drop(Universe::open(&dir).unwrap());
+    let conn = db(&dir);
 
     let min = i64::MIN;
     let max = i64::MAX;
@@ -288,13 +290,17 @@ fn an_upgrade_that_stops_anywhere_can_be_tried_again() {
         let copy = db(&untouched);
         copy.execute_batch(stop).unwrap();
         let with_it = everything(&copy);
+        drop(copy);
         assert!(Universe::open(&untouched).is_err(), "{stop}");
+        let copy = db(&untouched);
         assert!(everything(&copy) == with_it, "{stop}");
         drop(copy);
         std::fs::remove_dir_all(&untouched).unwrap();
     }
     assert!(everything(&conn) == before);
+    drop(conn);
     drop(Universe::open(&dir).unwrap());
+    let conn = db(&dir);
     assert_eq!(
         one::<String>(
             &conn,

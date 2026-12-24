@@ -14,6 +14,8 @@ use sws_core::{Universe, import};
 mod before;
 #[path = "common/shown.rs"]
 mod shown;
+#[path = "common/told.rs"]
+mod told;
 use before::{make_v12, recorded};
 use shown::{Seams, shown};
 
@@ -34,9 +36,18 @@ fn place(u: &Universe, at: &Value) -> Value {
 
 fn compare(dir: &Path, world: &Path) {
     let was = std::fs::read_to_string(world.join("shown.json")).unwrap();
-    let was: BTreeMap<String, Value> = serde_json::from_str(&was).unwrap();
+    let mut was: BTreeMap<String, Value> = serde_json::from_str(&was).unwrap();
+    // P06 was born on the last day of year 5 and until "year 5": that is no contradiction any more.
+    let problems = was.get_mut("problems").unwrap().as_array_mut().unwrap();
+    problems.retain(|p| p["name"] != "P06" || p["problem"] != "BORN: the start is after the end");
     let mut now = shown(dir, &Seams { unread, place });
     for (place, page) in &mut now {
+        // Sources and notes are younger than the recordings.
+        for new in ["sources", "author_notes"] {
+            if page[new] == "" {
+                page.as_object_mut().unwrap().remove(new);
+            }
+        }
         if place.ends_with("/page") {
             // How the page now learns of the hints that are compared above.
             page.as_object_mut()
@@ -122,4 +133,72 @@ fn an_old_export_shows_the_same_as_before() {
     for world in recorded() {
         compare(Path::new(&import(&world, tmp.path()).unwrap().path), &world);
     }
+}
+
+/// What starts on the last day of year 5 and ends in an old "year 5" was told as the wrong way round, the end first.
+fn same_but_for_year_5(was: &[String], now: &[String]) -> bool {
+    let what = |line: &str| line.split(" | ").nth(2).unwrap().to_string();
+    let fine: Vec<String> = (was.iter())
+        .filter(|l| {
+            l.starts_with("year 5 day ") && l.contains("| \"begins\" |") && l.contains("backwards")
+        })
+        .map(|l| what(l))
+        .filter(|x| {
+            was.iter()
+                .any(|l| l.starts_with("year 5 | \"ends\"") && what(l) == *x)
+        })
+        .collect();
+    let (others, these) = (
+        |all: &[String]| {
+            all.iter()
+                .filter(|l| !fine.contains(&what(l)))
+                .cloned()
+                .collect::<Vec<_>>()
+        },
+        |x: &String| {
+            now.iter()
+                .filter(|l| what(l) == *x)
+                .cloned()
+                .collect::<Vec<_>>()
+        },
+    );
+    others(was) == others(now)
+        && was.len() == now.len()
+        && fine.iter().all(|x| {
+            let told = these(x);
+            told.len() == 2 && told[0].contains("begins") && !told.concat().contains("backwards")
+        })
+}
+
+/// Recorded by the version before this one too, with its migrations up to 0013.
+#[test]
+fn the_chronology_tells_the_same_as_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut differ = vec![];
+    for world in recorded() {
+        let was = std::fs::read_to_string(world.join("told.json")).unwrap();
+        let was: BTreeMap<String, Vec<String>> = serde_json::from_str(&was).unwrap();
+        let dir = tmp.path().join(world.file_name().unwrap());
+        drop(make_v12(&world, &dir));
+        let imported = import(&world, &tmp.path().join("imported")).unwrap().path;
+        for dir in [&dir, Path::new(&imported)] {
+            let now = told::told(dir);
+            assert!(was.keys().eq(now.keys()));
+            for (place, was) in &was {
+                if !same_but_for_year_5(was, &now[place]) {
+                    let (was, now) = (was.join("\n    "), now[place].join("\n    "));
+                    differ.push(format!(
+                        "{} {place}\n  was\n    {was}\n  now\n    {now}",
+                        dir.display()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        differ.is_empty(),
+        "{} differ\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
 }

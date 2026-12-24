@@ -25,7 +25,7 @@ const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 8
 const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {}, ...more });
 const entry = (id: string, name: string, attachments: Attachment[] = []) => ({
   id, type_id: "place", type_name: "Places", name, summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [],
-  linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
+  linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
 });
 const HARBOUR = () => [file("h", "harbour.png", { caption: "The harbour" }), file("p", "ledger.pdf", { picture: false, kind: "PDF", caption: "Tolls" }), file("m", "arms.png")];
 let world: Record<string, ReturnType<typeof entry>>;
@@ -409,7 +409,7 @@ test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_window_open_the_f
   await settle(50);
   expect(calls("cancel_close").length).toBe(1);
   expect(calls("finish_close").length).toBe(0);
-  expect(screen.getByText("Not everything could be saved. Close again to go ahead without it.")).toBeTruthy();
+  expect(screen.getByText("Not everything in Carrowmere could be saved. Close again to go ahead without it.")).toBeTruthy();
   await act(async () => askClose());
   await settle(50);
   expect(calls("cancel_close").length).toBe(1);
@@ -536,7 +536,7 @@ test.each(["caption", "text"])("a_%s_that_is_refused_keeps_the_universe_open_the
   await press(/^Close universe/);
   expect(calls("close_universe").length).toBe(0);
   expect(document.querySelector(".save-status")!.textContent).toBe("Couldn't save: Not that");
-  expect(screen.getByText("Not everything could be saved. Close again to go ahead without it.")).toBeTruthy();
+  expect(screen.getByText("Not everything in Carrowmere could be saved. Close again to go ahead without it.")).toBeTruthy();
   await press(/^Close universe/);
   expect(calls("close_universe").length).toBe(1);
 });

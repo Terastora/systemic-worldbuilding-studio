@@ -26,7 +26,7 @@ beforeEach(() => {
   stored = null;
   entry = {
     id: "", type_id: "place", type_name: "Places", name: "Carrowmere", summary: "", calculated: [], body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [],
-    linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [file(A, "harbour.png", { caption: "The harbour" }), file(B, "arms.png")],
+    linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [file(A, "harbour.png", { caption: "The harbour" }), file(B, "arms.png")],
   };
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string, args: Record<string, unknown> | Uint8Array = {}) => {

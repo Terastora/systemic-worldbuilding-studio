@@ -3,7 +3,6 @@
 //! out anew on every reading. Design: docs/superpowers/specs/2026-12-23-relationships-design.md.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
 
 use rusqlite::{ErrorCode, OptionalExtension, Params, named_params, params};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -11,13 +10,13 @@ use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
 use crate::browse::BY_IDS;
-use crate::calendar::Counted;
-use crate::dates::{Bounds, OPEN_END, OPEN_START, backwards, part, unread, whole};
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, crossed, unread, whole};
 use crate::entries::{json_object, refused};
 use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
 use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe};
 
+pub(crate) mod chronology;
 pub(crate) mod graph;
 pub(crate) mod presets;
 
@@ -109,7 +108,7 @@ pub struct RelatedEntry {
 /// Where a date stands in the main calendar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub struct Moment {
+pub struct Position {
     /// The year, and how much of it has gone by. Only for drawing: it is rounded.
     pub at: f64,
     /// The year as it is written, without the word "year".
@@ -134,10 +133,10 @@ pub struct Related {
     pub from: String,
     pub to: String,
     /// The earliest and latest each end can be; `None` is open. A whole year counts as its beginning here.
-    pub from_lo: Option<Moment>,
-    pub from_hi: Option<Moment>,
-    pub to_lo: Option<Moment>,
-    pub to_hi: Option<Moment>,
+    pub from_lo: Option<Position>,
+    pub from_hi: Option<Position>,
+    pub to_lo: Option<Position>,
+    pub to_hi: Option<Position>,
     pub strength: Option<f64>,
     pub status: String,
     pub canon_status: String,
@@ -247,7 +246,7 @@ impl Row {
             return None;
         }
         let dates = self.whole_dates();
-        (unread(&dates).is_empty() && !backwards(&dates)).then_some((from, to))
+        (unread(&dates).is_empty() && !crossed(&dates)).then_some((from, to))
     }
 }
 
@@ -369,7 +368,7 @@ struct Life {
 struct Look<'a> {
     u: &'a Universe,
     timeline: &'a str,
-    calendar: Arc<Counted>,
+    calendars: Calendars,
     rules: HashMap<String, Rules>,
     lives: HashMap<String, Life>,
     crowds: HashMap<Place, Vec<Bounds>>,
@@ -380,7 +379,7 @@ impl<'a> Look<'a> {
         Ok(Look {
             u,
             timeline,
-            calendar: u.calendars()?.main,
+            calendars: u.calendars()?,
             rules: HashMap::new(),
             lives: HashMap::new(),
             crowds: HashMap::new(),
@@ -534,7 +533,7 @@ impl<'a> Look<'a> {
                 "This date couldn't be read; use \"year N\", \"year N day D\" or \"between A and B\"".into(),
             );
         }
-        let backwards = backwards(&dates);
+        let backwards = self.calendars.backwards(&dates);
         if backwards {
             add("dates", "The start is after the end".into());
         }
@@ -585,13 +584,13 @@ impl<'a> Look<'a> {
             .and_then(|by| fields.iter().find(|f| f.id == by.field))
             .and_then(|f| values.get(&f.key)?.as_str());
         let dates = object(&row.dates);
-        let calendar = &self.calendar;
+        let calendar = &self.calendars.main;
         let moments = |(lo, hi): Bounds| {
             let whole_year = calendar.year_at(lo) == Some((lo, hi));
             [lo, if whole_year { lo } else { hi }].map(|at| {
                 let exact = format!("{:016x}", at.abs_diff(i64::MIN));
                 let (at, year) = calendar.place(at)?;
-                Some(Moment { at, year, exact })
+                Some(Position { at, year, exact })
             })
         };
         let ([from_lo, from_hi], [to_lo, to_hi]) = (moments(row.from), moments(row.to));
@@ -1275,13 +1274,20 @@ impl Universe {
         Ok(())
     }
 
-    /// An entry's relationships as they read from its page, those taken out of this timeline included.
-    pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
-        self.shown_entry(timeline, entry)?;
+    /// An entry's relationships in a timeline; one from an entry to itself comes up once.
+    fn shown_rows(&self, timeline: &str, entry: &str) -> Result<Vec<Row>, CoreError> {
         let of = named_params! {":tl": timeline, ":id": entry};
         let mut rows = self.rows(&resolved_from("source_id", "x.source_id = :id"), of)?;
         let filter = format!("x.target_id = :id{OTHERS}");
         rows.extend(self.rows(&resolved_from("target_id", &filter), of)?);
+        Ok(rows)
+    }
+
+    /// An entry's relationships as they read from its page, those taken out of this timeline included.
+    pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
+        self.shown_entry(timeline, entry)?;
+        let of = named_params! {":tl": timeline, ":id": entry};
+        let mut rows = self.shown_rows(timeline, entry)?;
         for row in self.rows(REMOVED_SQL, of)? {
             if self.is_inherited(timeline, &row.lineage)? {
                 rows.push(row);
@@ -1532,9 +1538,10 @@ impl Universe {
             }
         }
         if new != old {
-            let dates = self.calendars()?.settle(&new, &old);
+            let calendars = self.calendars()?;
+            let dates = calendars.settle(&new, &old);
             let meta;
-            (row.from, row.to, meta) = part(dates, (row.from, row.to));
+            (row.from, row.to, meta) = calendars.part(dates, (row.from, row.to));
             row.dates = Value::Object(meta).to_string();
         }
         Ok(())

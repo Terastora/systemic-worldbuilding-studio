@@ -2151,6 +2151,9 @@ button.primary.danger {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
+.past-values td {
+  white-space: pre-wrap;
+}
 .past-values th {
   font: 600 13px var(--display);
   color: var(--muted);
@@ -2376,6 +2379,8 @@ button.primary.danger {
 }
 .rel-name b,
 .rel-name button {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a button is a flex box, which "break-word" does not make narrower */
   padding: 0;
   border: 0;
   background: none;
@@ -5046,6 +5051,178 @@ article .holder > .fact-box {
   border-left: 3px solid var(--accent);
   font: 15px/1.5 var(--serif);
 }
+/* Where an entry's facts come from, and what the author notes for themselves. */
+.sources ol {
+  margin: 0;
+  padding-left: 1.5rem;
+  max-width: 62ch;
+  font: 16px/1.7 var(--serif);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.sources li::marker {
+  color: var(--muted);
+}
+.kept textarea.edit {
+  max-width: none;
+  font: 16px/1.7 var(--serif);
+  field-sizing: content;
+}
+.notes {
+  padding: 0.9rem 1.2rem 1.1rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.notes header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem 1.5rem;
+  margin-bottom: 0.6rem;
+}
+.notes h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.notes small {
+  color: var(--muted);
+}
+.notes p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.notes textarea.edit {
+  margin: 0;
+  font: 15px/1.6 var(--sans);
+}
+/* What happened to an entry in its world: the dates left of a line, what happened right of it. */
+.chron {
+  --dates: 11rem;
+  margin-top: 2.4rem;
+  container: chron / inline-size;
+}
+.chron h2 {
+  margin: 0 0 0.6rem;
+}
+.chron ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chron li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--dates) minmax(0, 1fr) auto;
+  column-gap: 2.4rem;
+  align-items: baseline;
+  padding: 0.42rem 0.6rem 0.42rem 0;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.chron li:hover {
+  background: var(--hover);
+}
+.chron-when {
+  text-align: right;
+  font: 13.5px/1.4 var(--display);
+  color: var(--muted);
+}
+.chron .happened {
+  line-height: 1.45;
+  color: var(--strong);
+}
+.chron b {
+  font-weight: inherit;
+}
+.chron em {
+  font: inherit;
+  color: var(--muted);
+}
+.chron-from {
+  max-width: 11rem;
+  text-align: right;
+  color: var(--muted);
+}
+.chron .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.chron .link:hover {
+  text-decoration: underline;
+}
+.chron .field-problem {
+  display: block;
+}
+.chron li::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--dates) + 1.2rem - 1px);
+  inset-block: 0;
+  width: 2px;
+  background: var(--border-strong);
+}
+.chron li:first-child::before {
+  top: 1rem;
+}
+.chron li:last-child::before,
+.chron li:has(+ .unread)::before {
+  bottom: calc(100% - 1rem);
+}
+.chron li:only-child::before,
+.chron .unread::before {
+  display: none;
+}
+.chron li::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--dates) + 1.2rem - 5px);
+  top: 0.95rem;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.chron .unsure::after,
+.chron .unread::after {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.chron .unread::after {
+  box-shadow: inset 0 0 0 2px var(--muted);
+}
+.chron > .ghost {
+  margin: 0.3rem 0 0 calc(var(--dates) + 1.9rem);
+}
+@container chron (max-width: 560px) {
+  .chron li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-left: 1.6rem;
+  }
+  .chron-when {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .chron li::before {
+    left: 0.45rem;
+  }
+  .chron li::after {
+    left: calc(0.45rem - 4px);
+    top: 0.8rem;
+  }
+  .chron > .ghost {
+    margin-left: 0.9rem;
+  }
+}
 /* The article's text, small: several lines in a row, or a caption. */
 .small-text {
   position: relative;
@@ -5317,6 +5494,8 @@ article .holder > .fact-box {
   .fact-group h3::before,
   .fact-group h3::after,
   .side-cols::before,
+  .chron li::before,
+  .chron li::after,
   .contents .go::before {
     forced-color-adjust: none;
     background: CanvasText;

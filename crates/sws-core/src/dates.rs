@@ -49,31 +49,6 @@ pub(crate) fn whole(meta: &str, from: Bounds, to: Bounds) -> Map<String, Value> 
     dates
 }
 
-/// The other way round: the columns, and `dates_meta`. A start after the end leaves the columns as they `were`, and
-/// it can't lie later than the latest end. `dates_meta` keeps the bounds of an end that the columns can't hold.
-pub(crate) fn part(
-    mut dates: Map<String, Value>,
-    were: (Bounds, Bounds),
-) -> (Bounds, Bounds, Map<String, Value>) {
-    let [from, to] = ENDS.map(|(end, open)| bounds(&dates, end).unwrap_or(open));
-    let (from, to) = match from.0 <= to.1 {
-        true => ((from.0, from.1.min(to.1)), to),
-        false => were,
-    };
-    for ((end, _), column) in ENDS.into_iter().zip([from, to]) {
-        if bounds(&dates, end) == Some(column)
-            && let Some(Value::Object(of_end)) = dates.get_mut(end)
-        {
-            of_end.remove("lo");
-            of_end.remove("hi");
-            if of_end.is_empty() {
-                dates.remove(end);
-            }
-        }
-    }
-    (from, to, dates)
-}
-
 /// The ends whose words weren't understood.
 pub(crate) fn unread(dates: &Map<String, Value>) -> Vec<&'static str> {
     let ends = ENDS.into_iter().map(|(end, _)| end);
@@ -81,8 +56,8 @@ pub(crate) fn unread(dates: &Map<String, Value>) -> Vec<&'static str> {
         .collect()
 }
 
-/// Whether the start is certainly after the end.
-pub(crate) fn backwards(dates: &Map<String, Value>) -> bool {
+/// Whether the start is stored after the end. That may still be right, see `Calendars::backwards`.
+pub(crate) fn crossed(dates: &Map<String, Value>) -> bool {
     matches!((bounds(dates, "from"), bounds(dates, "to")), (Some(from), Some(to)) if from.0 > to.1)
 }
 
@@ -181,23 +156,42 @@ impl Calendars {
         Some((read.lo, read.hi))
     }
 
+    /// How words are understood now, and whether they say one date ("year 412") and not a stretch in which it lies
+    /// ("circa 412", "between 412 and 415"). Without a calendar the main one reads them.
+    pub fn understood(&self, calendar: Option<&str>, text: &str) -> Option<(Bounds, bool)> {
+        let read = match calendar {
+            Some(id) => self.all.get(id)?.as_ref()?.read(text),
+            None => self.main.read(text),
+        };
+        read.ok().map(|read| ((read.lo, read.hi), read.one))
+    }
+
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
-    /// `old` an end stays as it was, any other is read. If the start was after the end, a change to one of them
-    /// reads both again: one was waiting for the other. An end with `anew` is read again, too; that isn't stored.
+    /// `old` an end stays as it was, any other is read, and so is one whose words couldn't be read until now, or one
+    /// with `anew`, which isn't stored. A change to one end never touches the other.
     pub fn settle(&self, new: &Map<String, Value>, old: &Map<String, Value>) -> Map<String, Value> {
-        let same = |end: &str| same(new, old, end);
-        let again = backwards(old) && !(same("from") && same("to"));
+        // Words that couldn't be read when they were saved, and can be now.
+        let readable = |end: &str| {
+            let id = calendar_of(old, end).unwrap_or_else(|| self.main_id.clone());
+            bounds(old, end).is_none() && self.read(&id, entered(old, end)).is_some()
+        };
         let mut out = new.clone();
         for end in ["from", "to"] {
-            let (words, kept) = (entered(new, end), old.get(end).filter(|_| same(end)));
+            let (words, kept) = (
+                entered(new, end),
+                old.get(end)
+                    .filter(|_| same(new, old, end) && !readable(end)),
+            );
             let anew = new.get(end).is_some_and(|e| e.get("anew").is_some());
-            if words.trim().is_empty() || (kept.is_some() && !again && !anew) {
+            if words.trim().is_empty() || (kept.is_some() && !anew) {
                 match kept {
                     Some(kept) => {
                         let mut kept = kept.clone();
                         // A space at the end may be the start of the next word: it isn't taken away while typing.
-                        if words != entered(old, end) {
-                            kept["entered"] = words.into();
+                        if words != entered(old, end)
+                            && let Value::Object(kept) = &mut kept
+                        {
+                            kept.insert("entered".into(), words.into());
                         }
                         out.insert(end.into(), kept);
                     }
@@ -208,7 +202,7 @@ impl Calendars {
             let id = self.calendar_for(new, old, end);
             let read = self.read(&id, words);
             let mut stored = json!({"calendar": id, "entered": words});
-            if let Some((lo, hi)) = read.or_else(|| bounds(old, end).filter(|_| kept.is_some())) {
+            if let Some((lo, hi)) = read.or_else(|| kept.and_then(|_| bounds(old, end))) {
                 (stored["lo"], stored["hi"]) = (lo.into(), hi.into());
             }
             out.insert(end.into(), stored);
@@ -225,6 +219,44 @@ impl Calendars {
                 *value = Value::Object(self.settle(dates, old));
             }
         }
+    }
+
+    /// Whether the start is certainly after the end. A year from before that is stored as its first day ends with
+    /// its last one.
+    pub fn backwards(&self, dates: &Map<String, Value>) -> bool {
+        let from = bounds(dates, "from").map_or(i64::MIN, |from| from.0);
+        crossed(dates) && self.meant(dates, "to").is_none_or(|to| from > to.1)
+    }
+
+    /// The other way round: the columns, and `dates_meta`. A start after the end leaves the columns as they `were`, and
+    /// it can't lie later than the latest end. `dates_meta` keeps the bounds of an end that the columns can't hold.
+    pub fn part(
+        &self,
+        mut dates: Map<String, Value>,
+        were: (Bounds, Bounds),
+    ) -> (Bounds, Bounds, Map<String, Value>) {
+        let [from, to] = ENDS.map(|(end, open)| bounds(&dates, end).unwrap_or(open));
+        // A year from before that the start lies in has to be all of that year here.
+        let to = match from.0 > to.1 {
+            true => self.meant(&dates, "to").unwrap_or(to),
+            false => to,
+        };
+        let (from, to) = match from.0 <= to.1 {
+            true => ((from.0, from.1.min(to.1)), to),
+            false => were,
+        };
+        for ((end, _), column) in ENDS.into_iter().zip([from, to]) {
+            if bounds(&dates, end) == Some(column)
+                && let Some(Value::Object(of_end)) = dates.get_mut(end)
+            {
+                of_end.remove("lo");
+                of_end.remove("hi");
+                if of_end.is_empty() {
+                    dates.remove(end);
+                }
+            }
+        }
+        (from, to, dates)
     }
 
     /// What an end stands for in a calculation. One that says only "year 961" and was stored as its first day is
@@ -411,6 +443,36 @@ impl Universe {
         })
     }
 
+    /// Why a calendar can't be used, for each one that can't.
+    pub(crate) fn damaged_calendars(&self) -> Result<Vec<String>, CoreError> {
+        let mut found = vec![];
+        let mut read = self
+            .conn
+            .prepare("SELECT id, name, definition FROM calendar ORDER BY id")?;
+        let mut rows = read.query([])?;
+        while let Some(row) = rows.next()? {
+            let text = |i| row.get::<_, String>(i);
+            let (id, name) = (text(0)?, text(1)?);
+            let read = text(2).map_err(|e| e.to_string()).and_then(|definition| {
+                let read = serde_json::from_str(&definition).map_err(|e| e.to_string())?;
+                Calendar::new(read).map_err(|e| e.to_string())
+            });
+            if let Err(why) = read {
+                found.push(format!("the calendar {name} ({id}) can't be used: {why}"));
+            }
+        }
+        let main = self.main_calendar()?;
+        let known = "SELECT count(*) FROM calendar WHERE id = ?1";
+        if self
+            .conn
+            .query_row(known, [&main], |r| r.get::<_, i64>(0))?
+            == 0
+        {
+            found.push(format!("the main calendar ({main}) isn't there"));
+        }
+        Ok(found)
+    }
+
     fn main_calendar(&self) -> Result<String, CoreError> {
         let sql = "SELECT value FROM universe_meta WHERE key = 'default_calendar'";
         let id = self.conn.query_row(sql, [], |r| r.get(0)).optional()?;
@@ -429,15 +491,19 @@ impl Universe {
     /// For a new universe. Changes only a main calendar that is a plain count; dates that are stored keep their place.
     pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
         check_year_days(days)?;
-        let mut rules = self.calendars()?.main.rules().clone();
-        if rules.months.is_empty() {
+        // Not `main`, which stands in for one that can't count.
+        let Calendars { all, main_id, .. } = self.calendars()?;
+        if let Some(Some(Calendar::Counted(main))) = all.get(&main_id)
+            && main.rules().months.is_empty()
+        {
+            let mut rules = main.rules().clone();
             rules.days = days;
             let definition = Definition::Counted(Box::new(rules));
             let definition =
                 serde_json::to_string(&definition).map_err(|e| CoreError::Db(e.to_string()))?;
             self.conn.execute(
                 "UPDATE calendar SET definition = ?2 WHERE id = ?1",
-                [&self.main_calendar()?, &definition],
+                [&main_id, &definition],
             )?;
         }
         Ok(())

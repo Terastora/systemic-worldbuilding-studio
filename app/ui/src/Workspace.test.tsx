@@ -36,7 +36,7 @@ const ilse: Entry = {
   attributes: '{"title": "Queen"}',
   dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}', dates_unread: [],
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }],
-  archived_links: [], box_caption: "", links: [],
+  archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
   archived: false,
   own_version: true,
   aliases: [],
@@ -423,6 +423,41 @@ test("typing_right_after_a_restore_starts_from_the_restored_text", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.querySelector(".lede")!.textContent).toBe("Restored");
+});
+
+test("refused_words_do_not_come_back_over_a_restored_version", async () => {
+  const plain = invoke.getMockImplementation()!;
+  const restored = { ...ilse, sources: "Restored" };
+  const sent: unknown[] = [];
+  let done = false;
+  invoke.mockImplementation((cmd: string, args: Record<string, string>) => {
+    if (cmd === "update_entry") return sent.push(args.patch), Promise.reject({ kind: "Refused", message: "Not that" });
+    if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: `2026-01-0${seq}T10:00:00.000Z`, changes: ["Sources"] })));
+    if (cmd === "past_entry") return Promise.resolve(restored);
+    if (cmd === "restore_revision") return (done = true), Promise.resolve({ entry: restored, problems: [] });
+    if (cmd === "get_entry" && args.id === "ilse" && done) return Promise.resolve(restored);
+    return plain(cmd, args);
+  });
+  render(<Workspace universe={vael} onClose={() => {}} />);
+  await openEntry("Characters", "Ilse Varn");
+  await screen.findByRole("article");
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const box = () => screen.getByRole("textbox", { name: "Sources" }) as HTMLTextAreaElement;
+  fireEvent.change(box(), { target: { value: "REFUSED" } });
+  fireEvent.blur(box());
+  await vi.waitFor(() => expect(document.querySelector(".save-status")!.textContent).toContain("Not that"));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await vi.waitFor(() => expect(screen.getByText("REFUSED")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  await vi.waitFor(() => expect(document.querySelector(".past-values")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("Restored")).toBeTruthy();
+  expect(screen.queryByText("REFUSED")).toBeNull();
+  expect(document.querySelector(".save-status")!.textContent).not.toContain("Not that");
+  await openEntry("Places", "Saltmarch");
+  await act(async () => {});
+  expect(sent).toEqual([{ sources: "REFUSED" }]);
 });
 
 test("shortcuts_and_the_command_list_reach_the_same_commands", async () => {

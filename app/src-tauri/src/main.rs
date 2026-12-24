@@ -12,10 +12,10 @@ use sws_core::{
     Attached, Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked,
     Copier, CoreError, CoreEvent, DateLook, DatePlace, DeleteOutcome, Entry, EntryFiles,
     EntryPatch, EntrySummary, EventSink, Explained, ExportInfo, FieldDef, FiledMatches, Filing,
-    Folders, Framing, Graph, GraphPreset, GraphQuery, HistoryInfo, LinkTarget, PastEntry, Picture,
-    Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery,
-    SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
-    Upload,
+    Folders, Framing, Graph, GraphPreset, GraphQuery, HistoryInfo, LinkTarget, Moment, PastEntry,
+    Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry,
+    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
+    UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -372,6 +372,15 @@ fn relationships(
     entry: String,
 ) -> Result<Vec<Related>, CoreError> {
     session(&state).with_current(|u| u.relationships(&timeline, &entry))
+}
+
+#[tauri::command(async)]
+fn chronology(
+    state: State<'_, AppState>,
+    timeline: String,
+    entry: String,
+) -> Result<Vec<Moment>, CoreError> {
+    session(&state).with_current(|u| u.chronology(&timeline, &entry))
 }
 
 /// A few examples of how a kind reads, for its editor.
@@ -979,6 +988,7 @@ fn main() {
             preview_relationship_type,
             delete_relationship_type,
             relationships,
+            chronology,
             relationships_of_kind,
             add_relationship,
             update_relationship,

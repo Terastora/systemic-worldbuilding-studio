@@ -1,0 +1,156 @@
+{
+  "canon/01900000-0003-7000-8000-000000000010": [
+    "year 1902 day 180 | \"begins\" |  | [\"took_place\"] |  | []",
+    "year 1902 day 181 | \"begins\" | reported by El Faro (01900000-0003-7000-8000-00000000001d) | [] |  | []",
+    "year 1902 day 181 | \"ends\" |  | [] |  | []",
+    "year 1902 day 200 | \"ends\" | reported by El Faro (01900000-0003-7000-8000-00000000001d) | [] |  | []"
+  ],
+  "canon/01900000-0003-7000-8000-000000000011": [
+    "year 3 day 1 | \"begins\" | took_place | [] |  | []",
+    "year 4 | \"ends\" | took_place | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 1914 day 227 | \"begins\" | reported by The Canal Gazette (01900000-0003-7000-8000-00000000001e) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000012": [
+    "year 1899 | \"begins\" |  | [] |  | []",
+    "year 1899 | \"begins\" | took_place | [] |  | []",
+    "year 1901 | \"ends\" | took_place | [] |  | []",
+    "year 1901 | \"ends\" |  | [] |  | []"
+  ],
+  "canon/01900000-0003-7000-8000-000000000013": [
+    "year 3 day 1 | \"begins\" | took_place | [] |  | []",
+    "year 4 | \"ends\" | took_place | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000014": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000015": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 1890 | \"begins\" | reported by El Faro (01900000-0003-7000-8000-00000000001c) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000016": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000017": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000018": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 1890 | \"begins\" | reports on Santa Rita del Monte (01900000-0003-7000-8000-00000000001c) | [] |  | []",
+    "year 1902 day 181 | \"begins\" | reports on The canal vote (01900000-0003-7000-8000-00000000001d) | [] |  | []",
+    "year 1902 day 200 | \"ends\" | reports on The canal vote (01900000-0003-7000-8000-00000000001d) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0003-7000-8000-000000000019": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 1914 day 227 | \"begins\" | reports on The canal opens (01900000-0003-7000-8000-00000000001e) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000010": [
+    "year 3 day 1 | \"begins\" | took_place | [] |  | []",
+    "year 4 | \"ends\" | took_place | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000011": [
+    "year 3 day 1 | \"begins\" | took_place | [] |  | []",
+    "year 4 | \"ends\" | took_place | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000013": [
+    "year 1911 day 12 | \"begins\" |  | [] |  | []",
+    "year 1911 day 12 | \"begins\" | took_place | [] |  | []",
+    "year 1913 | \"ends\" | took_place | [] |  | []",
+    "year 1913 | \"ends\" |  | [] |  | []"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000014": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000015": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000016": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000017": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000018": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-000000000019": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal-war/01900000-0003-7000-8000-00000000001a": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000010": [
+    "year 1902 day 180 | \"begins\" |  | [\"took_place\"] |  | []",
+    "year 1902 day 181 | \"ends\" |  | [] |  | []"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000011": [
+    "year 3 day 1 | \"begins\" | took_place | [] |  | []",
+    "year 4 | \"ends\" | took_place | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000013": [
+    "year 3 day 1 | \"begins\" | took_place | [] |  | []",
+    "year 4 | \"ends\" | took_place | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000014": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000015": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000016": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000017": [
+    "year 3 day 1 | \"begins\" | born | [] |  | []",
+    "year 4 | \"ends\" | born | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000018": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "no-canal/01900000-0003-7000-8000-000000000019": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ]
+}

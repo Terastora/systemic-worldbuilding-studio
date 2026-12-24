@@ -1,6 +1,6 @@
 //! What a fact box takes from relationships (#19): a row of them, and the sides of a war, a trial or a match.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,11 @@ pub struct RelationshipsOf {
 
 impl RelationshipsOf {
     fn takes(&self, r: &Related, kinds: &EveryRelationship) -> bool {
-        r.kind == self.kind && (r.inverse == self.inverse || !kinds.is_directed(&r.kind))
+        self.names(&r.kind, r.inverse, kinds.is_directed(&r.kind))
+    }
+
+    fn names(&self, kind: &str, inverse: bool, directed: bool) -> bool {
+        kind == self.kind && (inverse == self.inverse || !directed)
     }
 }
 
@@ -63,6 +67,52 @@ struct Side {
     /// By the id of the line it stands in.
     #[serde(default)]
     text: BTreeMap<String, String>,
+}
+
+impl Side {
+    fn called(&self, i: usize) -> String {
+        match self.name.trim() {
+            "" => format!("Side {}", i + 1),
+            name => name.into(),
+        }
+    }
+}
+
+/// Who stands on which side of an entry, read once for all its relationships.
+#[derive(Default)]
+pub(crate) struct Standing {
+    lines: Vec<RelationshipsOf>,
+    /// The name of the side, by relationship.
+    sides: HashMap<String, String>,
+}
+
+impl Standing {
+    pub fn new(fields: &[FieldDef], values: &Map<String, Value>) -> Self {
+        let read = || {
+            let f = fields.iter().find(|f| f.kind == FieldKind::Sides)?;
+            let sides = Vec::<Side>::deserialize(values.get(&f.key)?).ok()?;
+            Some((f, sides))
+        };
+        let Some((f, all)) = read() else {
+            return Self::default();
+        };
+        let mut sides = HashMap::new();
+        for (i, side) in all.into_iter().enumerate() {
+            let name = side.called(i);
+            for id in side.of {
+                // Named twice, it stands where it is first.
+                sides.entry(id).or_insert_with(|| name.clone());
+            }
+        }
+        let lines = f.parts.iter().filter_map(|p| p.from.clone()).collect();
+        Standing { lines, sides }
+    }
+
+    /// The side a relationship stands on, if a line of the field shows it. `inverse`: as seen from this entry.
+    pub fn side(&self, id: &str, kind: &str, inverse: bool, directed: bool) -> Option<&String> {
+        let shown = |l: &RelationshipsOf| l.names(kind, inverse, directed);
+        (self.sides.get(id)).filter(|_| self.lines.iter().any(shown))
+    }
 }
 
 /// What is wrong with the value of a field with sides.
@@ -112,11 +162,9 @@ pub(crate) fn in_words(
     };
     let mut out = vec![];
     for (i, side) in sides.iter().enumerate() {
-        let name = match side.name.trim() {
-            "" => format!("Side {}", i + 1),
-            name => name.into(),
-        };
-        out.push(json!({name: column(&|id| side.of.iter().any(|o| o == id), &side.text)}));
+        out.push(
+            json!({side.called(i): column(&|id| side.of.iter().any(|o| o == id), &side.text)}),
+        );
     }
     let left = column(&|_| true, &BTreeMap::new());
     if !left.is_empty() {

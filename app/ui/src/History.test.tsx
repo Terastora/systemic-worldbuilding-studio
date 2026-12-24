@@ -8,12 +8,13 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
-const now = { id: "i", box_caption: "", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", dates_unread: [], own_version: true, aliases: ["Owl"], tags: [], attachments: [], calculated: [] } as unknown as Entry;
-const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', box_caption: "", aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false, worked_out_now: ["Nickname"] };
+const now = { id: "i", box_caption: "", sources: "", author_notes: "", name: "Ilse Varn", summary: "Gone", body_md: "One.\n\nTwo, new.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h1"}', dates_meta: "{}", dates_unread: [], own_version: true, aliases: ["Owl"], tags: [], attachments: [], calculated: [] } as unknown as Entry;
+const then: PastEntry = { name: "Ilse", summary: "Gone", body_md: "One.\n\nTwo.\n\nThree.", canon_status: "canon", canon_label: "Canon", attributes: '{"house":"h2","alive":true}', dates_meta: '{"from":{"entered":"year 3"}}', box_caption: "", sources: "", author_notes: "", aliases: ["Owl"], tags: ["coast"], attachments: [], archived: false, worked_out_now: ["Nickname"] };
 const save = (seq: number, minute: number, ...changes: string[]): Revision => ({ seq, changed_at: new Date(2026, 0, 5, 12, minute).toISOString(), changes });
 const editor = (status = "saved") =>
   ({
     status,
+    waiting: () => waits,
     fields: [{ key: "house", label: "House", kind: "reference", options: [] }, { key: "alive", label: "Alive", options: [] }],
     linked: (id: string) => ({ h1: { id, name: "Varn" }, h2: { id, name: "Holt", archived: true } })[id],
   }) as unknown as Editor;
@@ -21,6 +22,7 @@ const onClose = vi.fn(), onRestored = vi.fn();
 const settle = () => act(async () => {});
 const calls = (name: string) => invoke.mock.calls.filter((c) => c[0] === name).map((c) => c[1]);
 let saves: Revision[];
+let waits = false;
 const open = async (status?: string, timelineName: string | null = null) => {
   render(<EntryHistory ed={editor(status)} now={now} kinds={[]} timeline="canon" timelineName={timelineName} onClose={onClose} onRestored={onRestored} />);
   await settle();
@@ -28,6 +30,7 @@ const open = async (status?: string, timelineName: string | null = null) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  waits = false;
   saves = [save(9, 50, "Article"), save(8, 49, "Name"), save(5, 20, "Article"), save(4, 19, "Article", "House"), save(1, 0, "Created")];
   invoke.mockImplementation(async (c: string) => (c === "entry_history" ? saves : c === "past_entry" ? then : c === "restore_revision" ? { entry: now, problems: [] } : undefined));
 });
@@ -110,6 +113,15 @@ test.each(["error", "saving"])("nothing_is_restored_under_a_change_that_is_not_s
   await open(status);
   fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
   expect(screen.getByRole("alert").textContent).toContain("isn't saved yet");
+  expect(calls("restore_revision")).toEqual([]);
+});
+
+test("nothing_is_restored_under_a_save_that_is_still_waiting", async () => {
+  // Coming back to a page, its status says nothing of a save sent on leaving.
+  waits = true;
+  await open("idle");
+  fireEvent.click(screen.getByRole("button", { name: /Restore this version/ }));
+  await settle();
   expect(calls("restore_revision")).toEqual([]);
 });
 

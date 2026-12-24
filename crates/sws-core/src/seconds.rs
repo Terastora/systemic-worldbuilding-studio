@@ -1,7 +1,8 @@
 //! Once, for schema 14 and exports up to format 9: dates were stored as days, now they are seconds. The words, and
 //! what they stand for, stay; so do the order and every open end.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::json;
 use serde_json::value::RawValue;
@@ -102,6 +103,12 @@ fn days_of(text: &str, days: u32) -> Option<Bounds> {
     let (a, b) = both.split_once(" and ")?;
     let (a, b) = (day_of(a, days)?, day_of(b, days)?);
     (a <= b).then_some((a, b))
+}
+
+/// What the chronology made of words before version 14, in seconds. It also placed an entry's "between A and B" and
+/// a date kept as plain text, which nothing else could read, so that no bounds were stored for them.
+pub(crate) fn read_before(text: &str, year_days: u32) -> Option<Bounds> {
+    days_of(text, year_days).and_then(both)
 }
 
 /// One end of a date, as it was: its parts, and the day its words were read as.
@@ -250,9 +257,10 @@ pub(crate) fn convert(conn: &Connection) -> Result<(), CoreError> {
         .query_row(
             "SELECT value FROM universe_meta WHERE key = 'calendar_year_days'",
             [],
-            |r| r.get(0),
+            |r| Ok(text(r, 0)),
         )
-        .optional()?;
+        .optional()?
+        .flatten();
     let days = days.and_then(|d| d.parse().ok());
     let days = days.filter(|d| check_year_days(*d).is_ok()).unwrap_or(365);
 
@@ -287,7 +295,7 @@ pub(crate) fn convert(conn: &Connection) -> Result<(), CoreError> {
         rows(conn, table, start, column, days)?;
     }
     let divergences: Vec<(String, i64)> = conn
-        .prepare("SELECT id, diverges_at FROM timeline WHERE diverges_at IS NOT NULL")?
+        .prepare("SELECT id, diverges_at FROM timeline WHERE typeof(diverges_at) = 'integer'")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     for (id, day) in divergences {
@@ -304,6 +312,57 @@ pub(crate) fn convert(conn: &Connection) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Its number, its dates in days, `dates_meta` and its values; what is damaged is missing.
+type OldRow = (i64, Option<[i64; 4]>, Option<String>, Option<String>);
+
+/// Text that can be read. What can't stays as it is, and `damaged` names it.
+fn text(row: &Row, i: usize) -> Option<String> {
+    match row.get_ref(i) {
+        Ok(ValueRef::Text(text)) => String::from_utf8(text.into()).ok(),
+        _ => None,
+    }
+}
+
+/// The four dates after the row's number.
+fn columns(row: &Row) -> Option<[i64; 4]> {
+    let at = |i| row.get::<_, i64>(i).ok();
+    Some([at(1)?, at(2)?, at(3)?, at(4)?])
+}
+
+/// The records whose dates can't be read, and the lines of the history that would put such a record back.
+pub(crate) fn damaged(conn: &Connection) -> Result<Vec<String>, CoreError> {
+    let mut found = vec![];
+    for (table, start, column) in TABLES {
+        let mut read = conn.prepare(&format!(
+            "SELECT vid, {start}_from_lo, {start}_from_hi, {start}_to_lo, {start}_to_hi, dates_meta, {column}
+             FROM {table} ORDER BY vid"
+        ))?;
+        let mut rows = read.query([])?;
+        while let Some(row) = rows.next()? {
+            let parts = [
+                (columns(row).is_some(), "dates"),
+                (text(row, 5).is_some(), "dates_meta"),
+                (text(row, 6).is_some(), column),
+            ];
+            for (_, part) in parts.iter().filter(|(fine, _)| !fine) {
+                found.push(format!(
+                    "{table} {}: its {part} can't be read",
+                    row.get::<_, i64>(0)?
+                ));
+            }
+        }
+    }
+    let mut read = conn.prepare("SELECT seq, state FROM revision ORDER BY seq")?;
+    let mut rows = read.query([])?;
+    while let Some(row) = rows.next()? {
+        if text(row, 1).is_none() {
+            let seq: i64 = row.get(0)?;
+            found.push(format!("the history's line {seq} can't be read"));
+        }
+    }
+    Ok(found)
+}
+
 fn rows(
     conn: &Connection,
     table: &str,
@@ -316,15 +375,15 @@ fn rows(
          FROM {table} WHERE vid > ?1 ORDER BY vid LIMIT {AT_ONCE}"
     ))?;
     let mut write = conn.prepare(&format!(
-        "UPDATE {table} SET {start}_from_lo = ?2, {start}_from_hi = ?3, {start}_to_lo = ?4, {start}_to_hi = ?5,
+        "UPDATE {table} SET {start}_from_lo = coalesce(?2, {start}_from_lo), {start}_from_hi = coalesce(?3, {start}_from_hi),
+           {start}_to_lo = coalesce(?4, {start}_to_lo), {start}_to_hi = coalesce(?5, {start}_to_hi),
            dates_meta = coalesce(?6, dates_meta), {column} = coalesce(?7, {column}) WHERE vid = ?1"
     ))?;
     let mut last = i64::MIN;
     loop {
-        let some: Vec<(i64, [i64; 4], String, String)> = read
+        let some: Vec<OldRow> = read
             .query_map([last], |r| {
-                let columns = [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?];
-                Ok((r.get(0)?, columns, r.get(5)?, r.get(6)?))
+                Ok((r.get(0)?, columns(r), text(r, 5), text(r, 6)))
             })?
             .collect::<Result<_, _>>()?;
         let Some((vid, ..)) = some.last() else {
@@ -332,10 +391,24 @@ fn rows(
         };
         last = *vid;
         for (vid, old, meta, held) in &some {
-            let (new, meta) = dates(table, *old, meta, days);
-            let held = value(held, DEEP);
+            // With a damaged column all four stay: half of them in seconds would be another date.
+            let read = old.unwrap_or([OPEN_START.0, OPEN_START.1, OPEN_END.0, OPEN_END.1]);
+            let whole = old.as_ref().and(meta.as_ref()).and(held.as_ref());
+            let meta = meta.as_deref().unwrap_or_default();
+            let (new, meta) = dates(table, read, meta, days);
+            let new = old.map(|_| new);
+            let held = held.as_deref().and_then(|held| value(held, DEEP));
             if new != *old || meta.is_some() || held.is_some() {
-                write.execute(params![vid, new[0], new[1], new[2], new[3], meta, held])?;
+                let [a, b, c, d] = [0, 1, 2, 3].map(|i| new.map(|new| new[i]));
+                let new = params![vid, a, b, c, d, meta, held];
+                let mut written = write.execute(new);
+                if whole.is_none() && written.is_err() {
+                    // What is damaged breaks a rule of the table, which would keep the rest of the row in days.
+                    conn.pragma_update(None, "ignore_check_constraints", "ON")?;
+                    written = write.execute(new);
+                    conn.pragma_update(None, "ignore_check_constraints", "OFF")?;
+                }
+                written.map_err(|e| CoreError::Db(format!("{table} {vid}: {e}")))?;
             }
         }
     }
@@ -352,16 +425,17 @@ fn history(conn: &Connection, days: u32) -> Result<(), CoreError> {
     let mut write = conn.prepare("UPDATE revision SET state = ?2 WHERE seq = ?1")?;
     let mut last = i64::MIN;
     loop {
-        let some: Vec<(i64, String, String)> = read
-            .query_map([last], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        let some: Vec<(i64, String, Option<String>)> = read
+            .query_map([last], |r| Ok((r.get(0)?, r.get(1)?, text(r, 2))))?
             .collect::<Result<_, _>>()?;
         let Some((seq, ..)) = some.last() else {
             return Ok(());
         };
         last = *seq;
         for (seq, kind, text) in &some {
-            if let Some(new) = state(kind, text, days) {
-                write.execute(params![seq, new])?;
+            if let Some(new) = text.as_ref().and_then(|text| state(kind, text, days)) {
+                let written = write.execute(params![seq, new]);
+                written.map_err(|e| CoreError::Db(format!("the history's line {seq}: {e}")))?;
             }
         }
     }

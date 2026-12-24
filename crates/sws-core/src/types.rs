@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::dates::{backwards, bounds};
+use crate::dates::{bounds, crossed};
 use crate::sides::{RelationshipsOf, SidesPart};
 use crate::{Calculation, CoreError, Universe};
 
@@ -956,7 +956,9 @@ impl Universe {
                 let problem = match read.reduce(|a, b| a && b) {
                     Some(false) => "a date needs a readable year",
                     None => "enter a start or an end",
-                    _ if backwards(o) => "the start is after the end",
+                    _ if crossed(o) && self.calendars()?.backwards(o) => {
+                        "the start is after the end"
+                    }
                     _ => return Ok(None),
                 };
                 Some(format!("{}: {problem}", f.label))
