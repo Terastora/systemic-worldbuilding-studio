@@ -55,7 +55,7 @@ The migration makes one calendar, "Plain count", with the universe's own days pe
 
 **One difference to settle.** From now on a year without a day means **some time in that year** (first to last day). That is what authors mean, and it ends the false hints of KI-037. Dates stored before keep their first day, because that is what the app told the author it was. 116 of the 196 dates in the test worlds are such years. They look unchanged on the page. The date box says "Counts as the first day of 961" with "Count the whole year", and the calendar's page offers it once for all of them.
 
-**The idea behind this, used three times:** a date whose stored bounds differ from what its words mean now is a **kept date**. It is found by comparing, no mark is stored. Old years, dates kept after a calendar change, and imported dates are all the same case. Consequence for `set_dates`: an end is read again only if its words or calendar changed, or if its words couldn't be read before and can be now ("circa 412"). Until such dates are saved again they stay an open end and join the offer above.
+**The idea behind this, used three times:** a date whose stored bounds differ from what its words mean now is a **kept date**. It is found by comparing, no mark is stored. Old years, dates kept after a calendar change, and imported dates are all the same case. Consequence for `set_dates`: an end is read again only if its words or calendar changed, or if the author says so at its box, also if its words couldn't be read before and can be now ("circa 412"). Until then such dates stay an open end and join the offer above.
 
 ## Calendars as data
 ```sql
