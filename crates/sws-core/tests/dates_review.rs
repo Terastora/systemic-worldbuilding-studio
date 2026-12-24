@@ -426,14 +426,13 @@ fn damaged_records_stay_as_they_are_and_are_found_by_a_check() {
 }
 
 #[test]
-#[ignore = "not fixed yet"]
 fn a_damaged_calendar_is_found_and_not_written_over() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("u");
     let u = Universe::create(&dir, "Vael").unwrap();
     assert!(validate(&dir).unwrap().damage.is_empty());
     let definition = "SELECT definition FROM calendar";
-    let names = r#"{"kind":"names","names":[{"name":"Dawn","lo":0,"hi":5}]}"#;
+    let names = r#"{"kind":"names","names":[{"name":"Dawn"}]}"#;
     for (other, damaged) in [(r#"{"kind":"counted","days":0}"#, true), (names, false)] {
         db(&dir)
             .execute("UPDATE calendar SET definition = ?1", [other])

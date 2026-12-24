@@ -231,6 +231,36 @@ impl Universe {
         })
     }
 
+    /// Why a calendar can't be used, for each one that can't.
+    pub(crate) fn damaged_calendars(&self) -> Result<Vec<String>, CoreError> {
+        let mut found = vec![];
+        let mut read = self
+            .conn
+            .prepare("SELECT id, name, definition FROM calendar ORDER BY id")?;
+        let mut rows = read.query([])?;
+        while let Some(row) = rows.next()? {
+            let text = |i| row.get::<_, String>(i);
+            let (id, name) = (text(0)?, text(1)?);
+            let read = text(2).map_err(|e| e.to_string()).and_then(|definition| {
+                let read = serde_json::from_str(&definition).map_err(|e| e.to_string())?;
+                Calendar::new(read).map_err(|e| e.to_string())
+            });
+            if let Err(why) = read {
+                found.push(format!("the calendar {name} ({id}) can't be used: {why}"));
+            }
+        }
+        let main = self.main_calendar()?;
+        let known = "SELECT count(*) FROM calendar WHERE id = ?1";
+        if self
+            .conn
+            .query_row(known, [&main], |r| r.get::<_, i64>(0))?
+            == 0
+        {
+            found.push(format!("the main calendar ({main}) isn't there"));
+        }
+        Ok(found)
+    }
+
     fn main_calendar(&self) -> Result<String, CoreError> {
         let sql = "SELECT value FROM universe_meta WHERE key = 'default_calendar'";
         let id = self.conn.query_row(sql, [], |r| r.get(0)).optional()?;
@@ -249,15 +279,19 @@ impl Universe {
     /// For a new universe. Changes only a main calendar that is a plain count; dates that are stored keep their place.
     pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
         check_year_days(days)?;
-        let mut rules = self.calendars()?.main.rules().clone();
-        if rules.months.is_empty() {
+        // Not `main`, which stands in for one that can't count.
+        let Calendars { all, main_id, .. } = self.calendars()?;
+        if let Some(Some(Calendar::Counted(main))) = all.get(&main_id)
+            && main.rules().months.is_empty()
+        {
+            let mut rules = main.rules().clone();
             rules.days = days;
             let definition = Definition::Counted(Box::new(rules));
             let definition =
                 serde_json::to_string(&definition).map_err(|e| CoreError::Db(e.to_string()))?;
             self.conn.execute(
                 "UPDATE calendar SET definition = ?2 WHERE id = ?1",
-                [&self.main_calendar()?, &definition],
+                [&main_id, &definition],
             )?;
         }
         Ok(())
