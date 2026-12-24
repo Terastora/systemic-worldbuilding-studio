@@ -13,7 +13,7 @@ use ts_rs::TS;
 use crate::calendar::{Calendar, Counted, Definition, Reading, Rules};
 use crate::relationships::{entered, object};
 use crate::resolve::{Fact, resolved};
-use crate::{CoreError, Universe, check_year_days};
+use crate::{CoreError, Universe, ViewAt, check_year_days};
 
 /// The earliest and the latest second. The ends of the numbers mean "open".
 pub(crate) type Bounds = (i64, i64);
@@ -120,6 +120,8 @@ pub(crate) struct Calendars {
     main_id: String,
     /// The main one. If it can't count, a plain count takes its place in calculations.
     pub main: Arc<Counted>,
+    /// The second the world is looked at, see `Universe::as_of`: a calculation knows no date that comes after it.
+    pub until: Option<i64>,
 }
 
 /// Whether an end of `new` is the same date as in `old`: its words and its calendar, if it names one.
@@ -151,6 +153,11 @@ impl Calendars {
         .unwrap_or_else(|| self.main_id.clone())
     }
 
+    /// The one with this id, or the main one, if it isn't damaged.
+    pub fn usable(&self, id: Option<&str>) -> Option<&Calendar> {
+        self.all.get(id.unwrap_or(&self.main_id))?.as_ref()
+    }
+
     fn read(&self, calendar: &str, text: &str) -> Option<Bounds> {
         let read = self.all.get(calendar)?.as_ref()?.read(text).ok()?;
         Some((read.lo, read.hi))
@@ -164,6 +171,12 @@ impl Calendars {
             None => self.main.read(text),
         };
         read.ok().map(|read| ((read.lo, read.hi), read.one))
+    }
+
+    /// The same as a sentence.
+    pub fn told(&self, calendar: Option<&str>, text: &str) -> Option<String> {
+        let calendar = self.usable(calendar)?;
+        Some(told(calendar, &calendar.read(text).ok()?))
     }
 
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
@@ -283,7 +296,7 @@ impl Calendars {
 #[ts(export)]
 pub struct DatePlace {
     pub timeline: String,
-    /// Of the entry, or the relationship.
+    /// Of the entry, or the relationship. Empty: a date to look at the world at, which belongs to nothing.
     pub id: String,
     pub relationship: bool,
     /// The key of a date field; without it the dates of the entry or relationship itself.
@@ -362,6 +375,22 @@ impl Universe {
             return Ok(kept(calendar, &calendars.main, stored, read.ok()));
         }
         Ok(match read {
+            Ok(_) if place.id.is_empty() => {
+                let at = ViewAt {
+                    calendar: None,
+                    entered: text.into(),
+                };
+                let (line, read) = match self.view_date(&at) {
+                    Ok(view) => (format!("The world {}", view.words), true),
+                    Err(CoreError::Refused(why)) => (why, false),
+                    Err(e) => return Err(e),
+                };
+                DateLook {
+                    line,
+                    read,
+                    ..Default::default()
+                }
+            }
             Ok(read) => {
                 let near = read
                     .about
@@ -394,7 +423,7 @@ impl Universe {
     }
 
     /// The dates stored at a place, with their bounds; none if nothing is there.
-    fn dates_at(&self, place: &DatePlace) -> Result<Map<String, Value>, CoreError> {
+    pub(crate) fn dates_at(&self, place: &DatePlace) -> Result<Map<String, Value>, CoreError> {
         let [values, dates] = match place.relationship {
             true => self.relationship_dates(&place.timeline, &place.id)?,
             false => {
@@ -440,6 +469,7 @@ impl Universe {
             all,
             main_id,
             main: Arc::new(main),
+            until: self.at.get(),
         })
     }
 

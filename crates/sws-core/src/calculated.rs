@@ -232,6 +232,9 @@ fn text_of(value: &str) -> Option<Datum> {
 /// One end of a date, if it was given and could be read.
 fn date(dates: &Map<String, Value>, end: &str, calendars: &Calendars) -> Option<Datum> {
     let (lo, hi) = calendars.meant(dates, end)?;
+    if calendars.until.is_some_and(|until| lo > until) {
+        return None;
+    }
     Some(Datum::Date { lo, hi })
 }
 
@@ -834,7 +837,12 @@ impl Universe {
         }
         let linked = self.linked(timeline, plan.linked_ids(of.values).0)?;
         let find = |id: &str| linked.get(id).map(Linked::source);
-        Ok(plan.work_out(of, &find, &self.calendars()?, None))
+        let mut done = plan.work_out(of, &find, &self.calendars()?, None);
+        if self.at.get().is_some() {
+            // What isn't known yet needn't be filled in.
+            done.iter_mut().for_each(|c| c.needs.clear());
+        }
+        Ok(done)
     }
 
     /// Those of the entries that are live in the timeline.

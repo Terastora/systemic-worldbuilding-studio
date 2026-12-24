@@ -26,7 +26,11 @@ from: string, to: string,
 /**
  * The earliest and latest each end can be; `None` is open. A whole year counts as its beginning here.
  */
-from_lo: Position | null, from_hi: Position | null, to_lo: Position | null, to_hi: Position | null, strength: number | null, status: string, canon_status: string, source: string, notes: string, 
+from_lo: Position | null, from_hi: Position | null, to_lo: Position | null, to_hi: Position | null, 
+/**
+ * Whether it was there at the moment that is looked at (see `Universe::as_of`) isn't sure.
+ */
+perhaps?: boolean, strength: number | null, status: string, canon_status: string, source: string, notes: string, 
 /**
  * The kind's own fields, by key, as JSON text.
  */

@@ -57,6 +57,15 @@ impl Session {
         f(self.current.as_ref().ok_or(CoreError::NoUniverseOpen)?)
     }
 
+    /// Reads the open universe as of a date.
+    pub fn as_of<T>(
+        &self,
+        at: Option<&crate::ViewAt>,
+        f: impl FnOnce(&Universe) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        self.with_current(|u| u.as_of(at, f))
+    }
+
     pub fn list(&self, show_archived: bool) -> Vec<UniverseSummary> {
         RecentList::load_or_recover(&self.recent_file).summaries(show_archived)
     }

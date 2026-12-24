@@ -4,4 +4,8 @@ export type EntrySummary = { id: string, name: string, summary: string,
 /**
  * Other names the entry goes by; the sidebar filter matches them too.
  */
-aliases: Array<string>, };
+aliases: Array<string>, 
+/**
+ * Whether it was there at the moment that is looked at (see `Universe::as_of`) isn't sure.
+ */
+perhaps?: boolean, };

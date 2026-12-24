@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
+use crate::as_of::{Presence, known, presence};
 use crate::browse::BY_IDS;
 use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, crossed, unread, whole};
 use crate::entries::{json_object, refused};
@@ -137,6 +138,10 @@ pub struct Related {
     pub from_hi: Option<Position>,
     pub to_lo: Option<Position>,
     pub to_hi: Option<Position>,
+    /// Whether it was there at the moment that is looked at (see `Universe::as_of`) isn't sure.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub perhaps: bool,
     pub strength: Option<f64>,
     pub status: String,
     pub canon_status: String,
@@ -583,7 +588,23 @@ impl<'a> Look<'a> {
         let choice = by_field
             .and_then(|by| fields.iter().find(|f| f.id == by.field))
             .and_then(|f| values.get(&f.key)?.as_str());
-        let dates = object(&row.dates);
+        let then = self.then(&row);
+        let ended = then.map_or(row.to != OPEN_END, |then| then == Presence::Over);
+        let mut dates = row.whole_dates();
+        let (mut from, mut to) = (row.from, row.to);
+        if let Some(at) = self.calendars.until {
+            dates = known(&self.calendars, &dates, at);
+            from = if dates.contains_key("from") {
+                from
+            } else {
+                OPEN_START
+            };
+            to = if dates.contains_key("to") {
+                to
+            } else {
+                OPEN_END
+            };
+        }
         let calendar = &self.calendars.main;
         let moments = |(lo, hi): Bounds| {
             let whole_year = calendar.year_at(lo) == Some((lo, hi));
@@ -593,11 +614,11 @@ impl<'a> Look<'a> {
                 Some(Position { at, year, exact })
             })
         };
-        let ([from_lo, from_hi], [to_lo, to_hi]) = (moments(row.from), moments(row.to));
+        let ([from_lo, from_hi], [to_lo, to_hi]) = (moments(from), moments(to));
         Ok(Related {
             kind: row.kind.clone(),
             inverse,
-            phrase: phrase(kind, inverse, choice, row.to != OPEN_END),
+            phrase: phrase(kind, inverse, choice, ended),
             other: self.entry(other)?,
             from: entered(&dates, "from").into(),
             to: entered(&dates, "to").into(),
@@ -605,6 +626,7 @@ impl<'a> Look<'a> {
             from_hi,
             to_lo,
             to_hi,
+            perhaps: then == Some(Presence::Perhaps),
             claimed_by: row
                 .perspective
                 .as_ref()
@@ -621,6 +643,23 @@ impl<'a> Look<'a> {
             notes: row.notes,
             metadata: row.metadata,
         })
+    }
+
+    /// Whether a relationship is there at the moment that is looked at: it ends with whoever must exist for it.
+    /// `None` if all of time is shown.
+    fn then(&self, row: &Row) -> Option<Presence> {
+        let at = self.calendars.until?;
+        let kind = &self.rules[&row.kind].kind;
+        let must = [
+            (kind.source_must_exist, &row.source),
+            (kind.target_must_exist, &row.target),
+        ];
+        let lives = must.into_iter().filter(|(must, _)| *must);
+        let lives = lives.filter_map(|(_, id)| self.lives.get(id));
+        let mut all = vec![row.whole_dates()];
+        all.extend(lives.map(|life| whole(&life.dates, life.from, life.to)));
+        let all = all.iter().map(|d| presence(&self.calendars, d, at));
+        all.min_by_key(|p| *p as u8)
     }
 
     /// The order on a page: by the kind's name, the side, the words, the start and the other entry.
@@ -1288,6 +1327,9 @@ impl Universe {
         self.shown_entry(timeline, entry)?;
         let of = named_params! {":tl": timeline, ":id": entry};
         let mut rows = self.shown_rows(timeline, entry)?;
+        if self.at.get().is_some() {
+            return self.seen_from(timeline, entry, rows);
+        }
         for row in self.rows(REMOVED_SQL, of)? {
             if self.is_inherited(timeline, &row.lineage)? {
                 rows.push(row);
@@ -1352,7 +1394,11 @@ impl Universe {
         let fields = self.effective_fields(&page.type_id)?;
         let mut look = Look::new(self, timeline)?;
         look.prepare(&rows)?;
-        look.read_limits(&rows)?;
+        // Only what is there at a moment is no ground for saying what doesn't fit.
+        let then = self.at.get().is_some();
+        if !then {
+            look.read_limits(&rows)?;
+        }
         let mut out = vec![];
         for row in rows {
             let other = match row.source == entry {
@@ -1362,7 +1408,10 @@ impl Universe {
             if !look.lives.contains_key(other) {
                 continue; // taken out here, and the entry at the other end is gone as well
             }
-            let problems = match row.tombstone {
+            if look.then(&row).is_some_and(|then| !then.is_shown()) {
+                continue;
+            }
+            let problems = match row.tombstone || then {
                 true => vec![],
                 false => look.problems(&row)?,
             };

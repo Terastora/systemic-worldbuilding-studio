@@ -616,9 +616,13 @@ impl Universe {
                 let types =
                     serde_json::to_string(&self.subtree(t)?.into_iter().collect::<Vec<_>>())
                         .unwrap_or_default();
-                self.summaries(&sql, named_params! {":tl": timeline, ":types": types})
+                self.summaries(
+                    timeline,
+                    &sql,
+                    named_params! {":tl": timeline, ":types": types},
+                )
             }
-            None => self.summaries(&sql, named_params! {":tl": timeline}),
+            None => self.summaries(timeline, &sql, named_params! {":tl": timeline}),
         }
     }
 
@@ -629,7 +633,11 @@ impl Universe {
         type_id: &str,
     ) -> Result<Vec<EntrySummary>, CoreError> {
         let sql = archived_sql();
-        self.summaries(&sql, named_params! {":tl": timeline, ":type": type_id})
+        self.summaries(
+            timeline,
+            &sql,
+            named_params! {":tl": timeline, ":type": type_id},
+        )
     }
 
     /// Permanently deletes an archived entry, unless something still refers to it: then nothing changes

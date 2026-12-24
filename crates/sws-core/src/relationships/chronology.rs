@@ -38,6 +38,14 @@ pub struct Moment {
     pub unread: bool,
     /// Its start is after its end.
     pub backwards: bool,
+    /// It comes after the moment that is looked at (see `Universe::as_of`), or (`perhaps`) only may have happened by then:
+    /// how its words are understood.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub later: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub perhaps: Option<String>,
     /// The key and label of a date field; empty for the entry itself and for a relationship.
     pub field: String,
     pub label: String,
@@ -82,8 +90,8 @@ fn words(main: &Counted, (first, last): Bounds) -> Option<String> {
 
 const ANY_TIME: Bounds = (i64::MIN, i64::MAX);
 
-/// One end of a thing: the words, and where it stands if they can be read.
-type Dated = (String, Option<Place>);
+/// One end of a thing: the words, where it stands if they can be read, and how they are understood.
+type Dated = (String, Option<Place>, Option<String>);
 
 /// One end as it is stored. Other words that couldn't be read when they were saved stay unread, as on the page.
 fn dated(calendars: &Calendars, days: u32, dates: &Map<String, Value>, end: &str) -> Option<Dated> {
@@ -111,13 +119,14 @@ fn place(
     stored: Option<Bounds>,
 ) -> Option<Dated> {
     let read = calendars.understood(calendar, &words);
+    let told = calendars.told(calendar, &words);
     let at = stored.or_else(|| read_before(&words, days));
     let at = at.map(|(first, last)| Place {
         first,
         last,
         unsure: first != last && !read.is_some_and(|(_, one)| one),
     });
-    Some((words, at))
+    Some((words, at, told))
 }
 
 fn day_of(end: &Option<Dated>) -> Option<i64> {
@@ -142,6 +151,7 @@ fn tell(
     ranks: [u8; 2],
     alone: bool,
     blank: &Moment,
+    until: Option<i64>,
 ) {
     let at = |d: &Option<Dated>| d.as_ref().and_then(|d| d.1);
     let (start, stop) = (at(&from), at(&to));
@@ -154,7 +164,9 @@ fn tell(
         (to.filter(|_| !same), MomentEnd::Ends, ranks[1]),
     ];
     for (dated, end, rank) in ends {
-        let Some((when, at)) = dated else { continue };
+        let Some((when, at, told)) = dated else {
+            continue;
+        };
         let (mut day, last) = at.map_or((0, 0), |p| (p.at(), p.last));
         let mut rank = rank;
         // An end that may lie before its start stands after it all the same.
@@ -165,8 +177,16 @@ fn tell(
         }
         let name = blank.line.as_ref().map_or(&blank.label, |r| &r.other.name);
         let order = (at.is_none(), day, rank, last, name.to_lowercase());
+        let then = at.zip(until);
+        let later = then.is_some_and(|(p, until)| p.first > until);
         let moment = Moment {
             when,
+            later,
+            perhaps: (!later && then.is_some_and(|(p, until)| p.last > until)).then(|| {
+                // "About year 1010: some time from …": the words themselves stand beside it.
+                let told = told.unwrap_or_default();
+                told.rsplit(": ").next().unwrap_or_default().into()
+            }),
             end: if single { MomentEnd::At } else { end },
             unsure: at.is_some_and(|p| p.unsure),
             unread: at.is_none(),
@@ -198,6 +218,7 @@ impl Universe {
         look.read_lives([&entry.to_string()].into())?;
         let calendars = self.calendars()?;
         let days = self.calendar_year_days()?;
+        let until = self.at.get();
         let mut out = vec![];
         let blank = Moment {
             when: String::new(),
@@ -205,6 +226,8 @@ impl Universe {
             unsure: false,
             unread: false,
             backwards: false,
+            later: false,
+            perhaps: None,
             field: String::new(),
             label: String::new(),
             also: vec![],
@@ -225,7 +248,8 @@ impl Universe {
             let ends = ends_of(&calendars, days, value);
             // One of the two may still count as it did before version 14: the words and the start are the same.
             let again = |own: &Option<Dated>| {
-                let (Some((words, Some(at))), Some((same, Some(field)))) = (own, &ends[0]) else {
+                let (Some((words, Some(at), _)), Some((same, Some(field), _))) = (own, &ends[0])
+                else {
                     return false;
                 };
                 !at.unsure && ends[1].is_none() && words == same && at.first == field.first
@@ -244,10 +268,10 @@ impl Universe {
                 label: f.label.clone(),
                 ..blank.clone()
             };
-            tell(&mut out, ends, ranks, true, &blank);
+            tell(&mut out, ends, ranks, true, &blank, until);
         }
         let from = out.len();
-        tell(&mut out, own, ENTRY, false, &blank);
+        tell(&mut out, own, ENTRY, false, &blank, until);
         for (_, m) in &mut out[from..] {
             m.also = std::mem::take(&mut also[usize::from(m.end == MomentEnd::Ends)]);
         }
@@ -282,7 +306,7 @@ impl Universe {
                 line: Some(line),
                 ..blank.clone()
             };
-            tell(&mut out, ends, TIE, false, &blank);
+            tell(&mut out, ends, TIE, false, &blank, until);
         }
         out.sort_by(|(a, _), (b, _)| a.cmp(b));
         Ok(out.into_iter().map(|(_, moment)| moment).collect())

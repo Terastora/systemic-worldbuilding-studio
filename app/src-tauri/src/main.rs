@@ -15,7 +15,7 @@ use sws_core::{
     Folders, Framing, Graph, GraphPreset, GraphQuery, HistoryInfo, LinkTarget, Moment, PastEntry,
     Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry,
     SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
-    UnusedFiles, Upload,
+    UnusedFiles, Upload, ViewAt, ViewDate,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -170,8 +170,9 @@ fn list_timelines(state: State<'_, AppState>) -> Result<Vec<TimelineInfo>, CoreE
 fn list_categories(
     state: State<'_, AppState>,
     timeline: String,
+    at: Option<ViewAt>,
 ) -> Result<Vec<Category>, CoreError> {
-    session(&state).with_current(|u| u.categories(&timeline))
+    session(&state).as_of(at.as_ref(), |u| u.categories(&timeline))
 }
 
 #[tauri::command(async)]
@@ -179,8 +180,9 @@ fn list_entries(
     state: State<'_, AppState>,
     timeline: String,
     type_id: String,
+    at: Option<ViewAt>,
 ) -> Result<Vec<EntrySummary>, CoreError> {
-    session(&state).with_current(|u| u.entries(&timeline, &type_id))
+    session(&state).as_of(at.as_ref(), |u| u.entries(&timeline, &type_id))
 }
 
 #[tauri::command(async)]
@@ -188,8 +190,9 @@ fn get_entry(
     state: State<'_, AppState>,
     timeline: String,
     id: String,
+    at: Option<ViewAt>,
 ) -> Result<Option<Entry>, CoreError> {
-    session(&state).with_current(|u| u.entry(&timeline, &id))
+    session(&state).as_of(at.as_ref(), |u| u.entry(&timeline, &id))
 }
 
 // Entries (#9).
@@ -243,8 +246,9 @@ fn list_archived(
     state: State<'_, AppState>,
     timeline: String,
     type_id: String,
+    at: Option<ViewAt>,
 ) -> Result<Vec<EntrySummary>, CoreError> {
-    session(&state).with_current(|u| u.archived_entries(&timeline, &type_id))
+    session(&state).as_of(at.as_ref(), |u| u.archived_entries(&timeline, &type_id))
 }
 
 #[tauri::command(async)]
@@ -275,8 +279,12 @@ fn find_entries(
 // Folders. Every change returns what it did, for `undo_filing`.
 
 #[tauri::command(async)]
-fn folders(state: State<'_, AppState>, timeline: String) -> Result<Folders, CoreError> {
-    session(&state).with_current(|u| u.folders(&timeline))
+fn folders(
+    state: State<'_, AppState>,
+    timeline: String,
+    at: Option<ViewAt>,
+) -> Result<Folders, CoreError> {
+    session(&state).as_of(at.as_ref(), |u| u.folders(&timeline))
 }
 
 /// `folder`: null for the entries that are in none.
@@ -285,8 +293,11 @@ fn folder_entries(
     state: State<'_, AppState>,
     timeline: String,
     folder: Option<String>,
+    at: Option<ViewAt>,
 ) -> Result<Vec<EntrySummary>, CoreError> {
-    session(&state).with_current(|u| u.folder_entries(&timeline, folder.as_deref()))
+    session(&state).as_of(at.as_ref(), |u| {
+        u.folder_entries(&timeline, folder.as_deref())
+    })
 }
 
 #[tauri::command(async)]
@@ -294,8 +305,9 @@ fn filter_filed(
     state: State<'_, AppState>,
     timeline: String,
     text: String,
+    at: Option<ViewAt>,
 ) -> Result<FiledMatches, CoreError> {
-    session(&state).with_current(|u| u.filter_filed(&timeline, &text))
+    session(&state).as_of(at.as_ref(), |u| u.filter_filed(&timeline, &text))
 }
 
 #[tauri::command(async)]
@@ -370,8 +382,9 @@ fn relationships(
     state: State<'_, AppState>,
     timeline: String,
     entry: String,
+    at: Option<ViewAt>,
 ) -> Result<Vec<Related>, CoreError> {
-    session(&state).with_current(|u| u.relationships(&timeline, &entry))
+    session(&state).as_of(at.as_ref(), |u| u.relationships(&timeline, &entry))
 }
 
 #[tauri::command(async)]
@@ -379,8 +392,9 @@ fn chronology(
     state: State<'_, AppState>,
     timeline: String,
     entry: String,
+    at: Option<ViewAt>,
 ) -> Result<Vec<Moment>, CoreError> {
-    session(&state).with_current(|u| u.chronology(&timeline, &entry))
+    session(&state).as_of(at.as_ref(), |u| u.chronology(&timeline, &entry))
 }
 
 /// A few examples of how a kind reads, for its editor.
@@ -479,6 +493,19 @@ fn list_tags(state: State<'_, AppState>) -> Result<Vec<String>, CoreError> {
 #[tauri::command(async)]
 fn list_canon_statuses(state: State<'_, AppState>) -> Result<Vec<CanonStatus>, CoreError> {
     session(&state).with_current(|u| u.canon_statuses())
+}
+
+/// The world as of a date (#26): its words, and the years around it. Every command that reads what is in the world
+/// takes that date as `at`; see tests/reading.rs.
+#[tauri::command(async)]
+fn view_date(state: State<'_, AppState>, at: ViewAt) -> Result<ViewDate, CoreError> {
+    session(&state).with_current(|u| u.view_date(&at))
+}
+
+/// The same for a date that stands somewhere already.
+#[tauri::command(async)]
+fn view_date_of(state: State<'_, AppState>, place: DatePlace) -> Result<ViewDate, CoreError> {
+    session(&state).with_current(|u| u.view_date_of(&place))
 }
 
 /// How words typed as a date are understood, for the box they are typed in.
@@ -818,8 +845,9 @@ fn explain_calculation(
     timeline: String,
     id: String,
     key: String,
+    at: Option<ViewAt>,
 ) -> Result<Explained, CoreError> {
-    session(&state).with_current(|u| u.explain_calculation(&timeline, &id, &key))
+    session(&state).as_of(at.as_ref(), |u| u.explain_calculation(&timeline, &id, &key))
 }
 
 #[tauri::command(async)]
@@ -1009,6 +1037,8 @@ fn main() {
             entry_files,
             set_entry_files,
             look_at_date,
+            view_date,
+            view_date_of,
             list_canon_statuses,
             list_pictures,
             list_framings,
