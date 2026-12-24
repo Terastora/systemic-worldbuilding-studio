@@ -368,6 +368,39 @@ fn unread_words_count_only_when_the_author_says_so() {
     assert_eq!(lines("circa 412"), [true; 4]);
 }
 
+/// Older versions kept a date field as plain text, which is no date: nothing reckons with it.
+#[test]
+fn a_plain_text_in_a_date_field_does_not_count_until_the_author_says_so() {
+    let w = world();
+    w.db()
+        .execute_batch("UPDATE entity_version SET attributes = '{\"born\":\"412\"}'")
+        .unwrap();
+    let at = DatePlace {
+        field: Some("born".into()),
+        ..w.at("from")
+    };
+    let look = w.u.look_at_date("412", &at).unwrap();
+    assert!(
+        !look.read && look.line.starts_with("Doesn't count yet"),
+        "{look:?}"
+    );
+    assert_eq!(
+        look.anew.as_deref(),
+        Some("Count it: some time in year 412")
+    );
+    // The other end is typed: the page then sends both.
+    let both = json!({"from": {"entered": "412"}, "to": {"entered": "year 430"}});
+    w.save(json!({"attributes": json!({"born": both}).to_string()}));
+    assert!(!w.u.look_at_date("412", &at).unwrap().read);
+    let anew = json!({"from": {"entered": "412", "anew": true}});
+    w.save(json!({"attributes": json!({"born": anew}).to_string()}));
+    let look = w.u.look_at_date("412", &at).unwrap();
+    assert_eq!(
+        (look.line.as_str(), look.anew),
+        ("Some time in year 412", None)
+    );
+}
+
 #[test]
 fn a_place_that_is_not_there_holds_no_old_date() {
     let w = world();

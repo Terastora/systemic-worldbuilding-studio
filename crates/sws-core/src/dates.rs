@@ -69,6 +69,15 @@ fn date(value: &Value) -> Option<&Map<String, Value>> {
     ends.any(is_end).then_some(dates)
 }
 
+/// What a date field holds. Older versions kept plain text, which is a start nobody has read.
+fn stored(value: &Value) -> Map<String, Value> {
+    match value {
+        Value::Object(dates) => dates.clone(),
+        Value::String(text) => Map::from_iter([("from".into(), json!({"entered": text}))]),
+        _ => Map::new(),
+    }
+}
+
 /// A date whose words mean something else by now than what is stored.
 fn kept(
     calendar: &Calendar,
@@ -206,11 +215,10 @@ impl Calendars {
 
     /// The same for every date among the values of fields.
     pub fn settle_values(&self, new: &mut Map<String, Value>, old: &Map<String, Value>) {
-        let none = Map::new();
         for (key, value) in new {
             if let Some(dates) = date(value) {
-                let old = old.get(key).and_then(Value::as_object).unwrap_or(&none);
-                *value = Value::Object(self.settle(dates, old));
+                let old = old.get(key).map(stored).unwrap_or_default();
+                *value = Value::Object(self.settle(dates, &old));
             }
         }
     }
@@ -407,10 +415,7 @@ impl Universe {
         };
         Ok(match &place.field {
             None => dates,
-            Some(key) => {
-                let value = values.get(key).and_then(Value::as_object);
-                value.cloned().unwrap_or_default()
-            }
+            Some(key) => values.get(key).map(stored).unwrap_or_default(),
         })
     }
 
