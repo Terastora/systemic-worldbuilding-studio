@@ -201,3 +201,24 @@ test("Escape puts the line away first, and only then what is around it", async (
   await wait(300);
   expect(shown()).toBe("Some time in 412 AF");
 });
+
+test("offers for words that were changed since are gone at once", async () => {
+  render(<Two />);
+  act(() => box().focus());
+  type("3 Frostfal 412");
+  await wait(300);
+  expect(screen.getByRole("group")).toBeTruthy();
+  type("3 Frostfal 41");
+  expect(screen.queryByRole("group")).toBeNull();
+});
+
+test("a range pressed in the box of the end leaves the end there", async () => {
+  const both = vi.fn();
+  render(<DateBox of={of} end="to" value="412-415" input={{ "aria-label": "From" }} onChange={() => {}} onAnew={() => {}} onBoth={both} />);
+  act(() => box().focus());
+  await wait(0);
+  fireEvent.click(screen.getByRole("button", { name: "It lasted from 412 to 415" }));
+  // Also before the change comes back from outside.
+  expect(both).toHaveBeenCalledWith("412", "415");
+  expect(box().value).toBe("415");
+});
