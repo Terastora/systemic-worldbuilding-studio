@@ -33,18 +33,18 @@ afterEach(() => {
 });
 
 const of = { timeline: "canon", id: "a", relationship: false, loads: 0 };
-function Two({ start = "", other = "", end = "from" }: { start?: string; other?: string; end?: "from" | "to" }) {
+function Two({ start = "", other = "" }: { start?: string; other?: string }) {
   const [value, setValue] = useState(start);
   return (
     <>
       <DateBox
         of={of}
-        end={end}
+        end="from"
         value={value}
         input={{ "aria-label": "From" }}
         onChange={(t) => (changes.push(t), setValue(t))}
         onAnew={() => changes.push("anew")}
-        onBoth={other ? undefined : (...both) => (changes.push(both), setValue(both[end === "from" ? 0 : 1]))}
+        onBoth={other ? undefined : (...both) => (changes.push(both), setValue(both[0]))}
       />
       <button type="button">After</button>
     </>
@@ -181,4 +181,23 @@ test("the panel comes into view when it appears and when it gets offers, not at 
   type("3 Frostfal 412");
   await wait(300);
   expect(seen).toHaveBeenCalledTimes(2);
+});
+
+test("Escape puts the line away first, and only then what is around it", async () => {
+  const around = vi.fn();
+  render(<div onKeyDown={around}><Two /></div>);
+  act(() => box().focus());
+  type("3 Frostfal 412");
+  await wait(300);
+  act(() => screen.getByRole("button", { name: "3 Frostfall 412" }).focus());
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(around).not.toHaveBeenCalled();
+  expect(shown()).toBe("");
+  expect(document.activeElement).toBe(box());
+  fireEvent.keyDown(box(), { key: "Escape" });
+  expect(around).toHaveBeenCalledTimes(1);
+  // Typing on brings it back.
+  type("412");
+  await wait(300);
+  expect(shown()).toBe("Some time in 412 AF");
 });

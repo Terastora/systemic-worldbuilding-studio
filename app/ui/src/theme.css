@@ -1335,7 +1335,9 @@ textarea.edit:focus,
 .date-help.waiting p {
   opacity: 0.6;
 }
+/* It covers what follows. Only its buttons take a click; any other reaches what lies below. */
 .date-box.on .date-help {
+  pointer-events: none;
   z-index: 5;
   scroll-margin-bottom: 0.5rem;
   top: 0.25rem;
@@ -1355,6 +1357,7 @@ textarea.edit:focus,
   overflow-wrap: anywhere;
 }
 .date-offers {
+  pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
