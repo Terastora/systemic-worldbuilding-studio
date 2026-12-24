@@ -352,15 +352,22 @@ impl Universe {
         new.insert(end.into(), json!({"entered": text}));
         let calendars = self.calendars()?;
         let id = calendars.calendar_for(&new, &old, end);
+        let stored = bounds(&old, end);
+        let same = same(&new, &old, end);
         let Some(Some(calendar)) = calendars.all.get(&id) else {
+            let read = same && stored.is_some();
+            let line = match read {
+                true => "The calendar of this date is damaged. It still counts as it did before.",
+                false => "The calendar of this date is damaged, so it can't be read.",
+            };
             return Ok(DateLook {
-                line: "The calendar of this date is damaged, so it can't be read.".into(),
+                line: line.into(),
+                read,
                 ..Default::default()
             });
         };
         let read = calendar.read(text);
-        let stored = bounds(&old, end);
-        if same(&new, &old, end) && stored != read.as_ref().ok().map(|r| (r.lo, r.hi)) {
+        if same && stored != read.as_ref().ok().map(|r| (r.lo, r.hi)) {
             return Ok(kept(calendar, &calendars.main, stored, read.ok()));
         }
         Ok(match read {

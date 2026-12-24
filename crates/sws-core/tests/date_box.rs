@@ -401,6 +401,23 @@ fn a_plain_text_in_a_date_field_does_not_count_until_the_author_says_so() {
     );
 }
 
+/// With a damaged calendar new words can't be read; the time that is stored counts all the same.
+#[test]
+fn a_date_of_a_damaged_calendar_says_that_it_still_counts() {
+    let w = world();
+    w.save(json!({"dates_meta": json!({"from": {"entered": "year 412"}}).to_string()}));
+    w.db()
+        .execute("UPDATE calendar SET definition = '{}'", [])
+        .unwrap();
+    let look = w.look("year 412");
+    assert!(look.read && look.line.contains("still counts"), "{look:?}");
+    let look = w.look("year 413");
+    assert!(
+        !look.read && look.line.ends_with("can't be read."),
+        "{look:?}"
+    );
+}
+
 #[test]
 fn a_place_that_is_not_there_holds_no_old_date() {
     let w = world();
