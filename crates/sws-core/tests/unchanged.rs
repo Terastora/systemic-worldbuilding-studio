@@ -36,7 +36,10 @@ fn place(u: &Universe, at: &Value) -> Value {
 
 fn compare(dir: &Path, world: &Path) {
     let was = std::fs::read_to_string(world.join("shown.json")).unwrap();
-    let was: BTreeMap<String, Value> = serde_json::from_str(&was).unwrap();
+    let mut was: BTreeMap<String, Value> = serde_json::from_str(&was).unwrap();
+    // P06 was born on the last day of year 5 and until "year 5": that is no contradiction any more.
+    let problems = was.get_mut("problems").unwrap().as_array_mut().unwrap();
+    problems.retain(|p| p["name"] != "P06" || p["problem"] != "BORN: the start is after the end");
     let mut now = shown(dir, &Seams { unread, place });
     for (place, page) in &mut now {
         // Sources and notes are younger than the recordings.
@@ -132,6 +135,41 @@ fn an_old_export_shows_the_same_as_before() {
     }
 }
 
+/// What starts on the last day of year 5 and ends in an old "year 5" was told as the wrong way round, the end first.
+fn same_but_for_year_5(was: &[String], now: &[String]) -> bool {
+    let what = |line: &str| line.split(" | ").nth(2).unwrap().to_string();
+    let fine: Vec<String> = (was.iter())
+        .filter(|l| {
+            l.starts_with("year 5 day ") && l.contains("| \"begins\" |") && l.contains("backwards")
+        })
+        .map(|l| what(l))
+        .filter(|x| {
+            was.iter()
+                .any(|l| l.starts_with("year 5 | \"ends\"") && what(l) == *x)
+        })
+        .collect();
+    let (others, these) = (
+        |all: &[String]| {
+            all.iter()
+                .filter(|l| !fine.contains(&what(l)))
+                .cloned()
+                .collect::<Vec<_>>()
+        },
+        |x: &String| {
+            now.iter()
+                .filter(|l| what(l) == *x)
+                .cloned()
+                .collect::<Vec<_>>()
+        },
+    );
+    others(was) == others(now)
+        && was.len() == now.len()
+        && fine.iter().all(|x| {
+            let told = these(x);
+            told.len() == 2 && told[0].contains("begins") && !told.concat().contains("backwards")
+        })
+}
+
 /// Recorded by the version before this one too, with its migrations up to 0013.
 #[test]
 fn the_chronology_tells_the_same_as_before() {
@@ -147,7 +185,7 @@ fn the_chronology_tells_the_same_as_before() {
             let now = told::told(dir);
             assert!(was.keys().eq(now.keys()));
             for (place, was) in &was {
-                if *was != now[place] {
+                if !same_but_for_year_5(was, &now[place]) {
                     let (was, now) = (was.join("\n    "), now[place].join("\n    "));
                     differ.push(format!(
                         "{} {place}\n  was\n    {was}\n  now\n    {now}",

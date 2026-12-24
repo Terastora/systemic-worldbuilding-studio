@@ -3,7 +3,6 @@
 //! out anew on every reading. Design: docs/superpowers/specs/2026-12-23-relationships-design.md.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
 
 use rusqlite::{ErrorCode, OptionalExtension, Params, named_params, params};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -11,8 +10,7 @@ use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
 use crate::browse::BY_IDS;
-use crate::calendar::Counted;
-use crate::dates::{Bounds, OPEN_END, OPEN_START, backwards, part, unread, whole};
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, crossed, unread, whole};
 use crate::entries::{json_object, refused};
 use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
@@ -244,7 +242,7 @@ impl Row {
             return None;
         }
         let dates = self.whole_dates();
-        (unread(&dates).is_empty() && !backwards(&dates)).then_some((from, to))
+        (unread(&dates).is_empty() && !crossed(&dates)).then_some((from, to))
     }
 }
 
@@ -366,7 +364,7 @@ struct Life {
 struct Look<'a> {
     u: &'a Universe,
     timeline: &'a str,
-    calendar: Arc<Counted>,
+    calendars: Calendars,
     rules: HashMap<String, Rules>,
     lives: HashMap<String, Life>,
     crowds: HashMap<Place, Vec<Bounds>>,
@@ -377,7 +375,7 @@ impl<'a> Look<'a> {
         Ok(Look {
             u,
             timeline,
-            calendar: u.calendars()?.main,
+            calendars: u.calendars()?,
             rules: HashMap::new(),
             lives: HashMap::new(),
             crowds: HashMap::new(),
@@ -531,7 +529,7 @@ impl<'a> Look<'a> {
                 "This date couldn't be read; use \"year N\", \"year N day D\" or \"between A and B\"".into(),
             );
         }
-        let backwards = backwards(&dates);
+        let backwards = self.calendars.backwards(&dates);
         if backwards {
             add("dates", "The start is after the end".into());
         }
@@ -582,7 +580,7 @@ impl<'a> Look<'a> {
             .and_then(|by| fields.iter().find(|f| f.id == by.field))
             .and_then(|f| values.get(&f.key)?.as_str());
         let dates = object(&row.dates);
-        let calendar = &self.calendar;
+        let calendar = &self.calendars.main;
         let moments = |(lo, hi): Bounds| {
             let whole_year = calendar.year_at(lo) == Some((lo, hi));
             [lo, if whole_year { lo } else { hi }].map(|at| {
@@ -1520,9 +1518,10 @@ impl Universe {
             }
         }
         if new != old {
-            let dates = self.calendars()?.settle(&new, &old);
+            let calendars = self.calendars()?;
+            let dates = calendars.settle(&new, &old);
             let meta;
-            (row.from, row.to, meta) = part(dates, (row.from, row.to));
+            (row.from, row.to, meta) = calendars.part(dates, (row.from, row.to));
             row.dates = Value::Object(meta).to_string();
         }
         Ok(())

@@ -7,7 +7,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::browse::{LIVE, SUMMARY_COLUMNS};
-use crate::dates::{Bounds, backwards, part, unread, whole};
+use crate::dates::{Bounds, unread, whole};
 use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, Entry, EntrySummary, FieldDef, FieldError, FieldKind, Universe, links};
@@ -424,9 +424,10 @@ impl Universe {
                 [vid],
                 |r| Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?), r.get(4)?)),
             )?;
+            let calendars = self.calendars()?;
             let dates = match put_back {
                 Some((from, to)) => whole(&Value::Object(new.clone()).to_string(), from, to),
-                None => self.calendars()?.settle(new, &whole(&meta, from, to)),
+                None => calendars.settle(new, &whole(&meta, from, to)),
             };
             // What couldn't be read is kept as typed; that end stays open.
             let hints = [
@@ -435,7 +436,7 @@ impl Universe {
                     "A date couldn't be read; use \"year N\" or \"year N day D\"",
                 ),
                 // The interval waits until the dates make sense.
-                (backwards(&dates), "The start is after the end"),
+                (calendars.backwards(&dates), "The start is after the end"),
             ];
             problems.extend(
                 hints
@@ -446,7 +447,7 @@ impl Universe {
                         message: (*message).into(),
                     }),
             );
-            let (from, to, meta) = part(dates, put_back.unwrap_or((from, to)));
+            let (from, to, meta) = calendars.part(dates, put_back.unwrap_or((from, to)));
             tx.execute(
                 "UPDATE entity_version SET dates_meta = ?2, exists_from_lo = ?3, exists_from_hi = ?4,
                    exists_to_lo = ?5, exists_to_hi = ?6 WHERE vid = ?1",

@@ -9,7 +9,7 @@ use ts_rs::TS;
 
 use super::{Look, Related, entered, object};
 use crate::calendar::{Counted, Unit};
-use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, bounds, whole};
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, bounds, crossed, whole};
 use crate::seconds::read_before;
 use crate::sides::Standing;
 use crate::{CoreError, FieldDef, FieldKind, Universe};
@@ -87,7 +87,12 @@ type Dated = (String, Option<Place>);
 
 /// One end as it is stored. Other words that couldn't be read when they were saved stay unread, as on the page.
 fn dated(calendars: &Calendars, days: u32, dates: &Map<String, Value>, end: &str) -> Option<Dated> {
-    let stored = bounds(dates, end).filter(|b| ![OPEN_START, OPEN_END, ANY_TIME].contains(b));
+    // A year from before that the start lies in ends with its last day.
+    let stored = match end == "to" && crossed(dates) && !calendars.backwards(dates) {
+        true => calendars.meant(dates, end),
+        false => bounds(dates, end),
+    };
+    let stored = stored.filter(|b| ![OPEN_START, OPEN_END, ANY_TIME].contains(b));
     let calendar = dates.get(end).and_then(|d| d.get("calendar")?.as_str());
     match entered(dates, end).trim() {
         "" => {

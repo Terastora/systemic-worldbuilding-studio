@@ -46,31 +46,6 @@ pub(crate) fn whole(meta: &str, from: Bounds, to: Bounds) -> Map<String, Value> 
     dates
 }
 
-/// The other way round: the columns, and `dates_meta`. A start after the end leaves the columns as they `were`, and
-/// it can't lie later than the latest end. `dates_meta` keeps the bounds of an end that the columns can't hold.
-pub(crate) fn part(
-    mut dates: Map<String, Value>,
-    were: (Bounds, Bounds),
-) -> (Bounds, Bounds, Map<String, Value>) {
-    let [from, to] = ENDS.map(|(end, open)| bounds(&dates, end).unwrap_or(open));
-    let (from, to) = match from.0 <= to.1 {
-        true => ((from.0, from.1.min(to.1)), to),
-        false => were,
-    };
-    for ((end, _), column) in ENDS.into_iter().zip([from, to]) {
-        if bounds(&dates, end) == Some(column)
-            && let Some(Value::Object(of_end)) = dates.get_mut(end)
-        {
-            of_end.remove("lo");
-            of_end.remove("hi");
-            if of_end.is_empty() {
-                dates.remove(end);
-            }
-        }
-    }
-    (from, to, dates)
-}
-
 /// The ends whose words weren't understood.
 pub(crate) fn unread(dates: &Map<String, Value>) -> Vec<&'static str> {
     let ends = ENDS.into_iter().map(|(end, _)| end);
@@ -78,8 +53,8 @@ pub(crate) fn unread(dates: &Map<String, Value>) -> Vec<&'static str> {
         .collect()
 }
 
-/// Whether the start is certainly after the end.
-pub(crate) fn backwards(dates: &Map<String, Value>) -> bool {
+/// Whether the start is stored after the end. That may still be right, see `Calendars::backwards`.
+pub(crate) fn crossed(dates: &Map<String, Value>) -> bool {
     matches!((bounds(dates, "from"), bounds(dates, "to")), (Some(from), Some(to)) if from.0 > to.1)
 }
 
@@ -117,8 +92,7 @@ impl Calendars {
     }
 
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
-    /// `old` an end stays as it was, any other is read. If the start was after the end, a change to one of them
-    /// reads both again: one was waiting for the other.
+    /// `old` an end stays as it was, any other is read. A change to one end never touches the other.
     pub fn settle(&self, new: &Map<String, Value>, old: &Map<String, Value>) -> Map<String, Value> {
         let calendar = |dates: &Map<String, Value>, end: &str| {
             let id = dates.get(end)?.get("calendar")?.as_str();
@@ -129,11 +103,10 @@ impl Calendars {
             entered(new, end).trim() == entered(old, end).trim()
                 && (id.is_none() || id == calendar(old, end))
         };
-        let again = backwards(old) && !(same("from") && same("to"));
         let mut out = new.clone();
         for (end, other) in [("from", "to"), ("to", "from")] {
             let (words, kept) = (entered(new, end), old.get(end).filter(|_| same(end)));
-            if words.trim().is_empty() || (kept.is_some() && !again) {
+            if words.trim().is_empty() || kept.is_some() {
                 match kept {
                     Some(kept) => {
                         let mut kept = kept.clone();
@@ -156,7 +129,7 @@ impl Calendars {
                 .unwrap_or_else(|| self.main_id.clone());
             let read = self.read(&id, words);
             let mut stored = json!({"calendar": id, "entered": words});
-            if let Some((lo, hi)) = read.or_else(|| bounds(old, end).filter(|_| kept.is_some())) {
+            if let Some((lo, hi)) = read {
                 (stored["lo"], stored["hi"]) = (lo.into(), hi.into());
             }
             out.insert(end.into(), stored);
@@ -173,6 +146,44 @@ impl Calendars {
                 *value = Value::Object(self.settle(dates, old));
             }
         }
+    }
+
+    /// Whether the start is certainly after the end. A year from before that is stored as its first day ends with
+    /// its last one.
+    pub fn backwards(&self, dates: &Map<String, Value>) -> bool {
+        let from = bounds(dates, "from").map_or(i64::MIN, |from| from.0);
+        crossed(dates) && self.meant(dates, "to").is_none_or(|to| from > to.1)
+    }
+
+    /// The other way round: the columns, and `dates_meta`. A start after the end leaves the columns as they `were`, and
+    /// it can't lie later than the latest end. `dates_meta` keeps the bounds of an end that the columns can't hold.
+    pub fn part(
+        &self,
+        mut dates: Map<String, Value>,
+        were: (Bounds, Bounds),
+    ) -> (Bounds, Bounds, Map<String, Value>) {
+        let [from, to] = ENDS.map(|(end, open)| bounds(&dates, end).unwrap_or(open));
+        // A year from before that the start lies in has to be all of that year here.
+        let to = match from.0 > to.1 {
+            true => self.meant(&dates, "to").unwrap_or(to),
+            false => to,
+        };
+        let (from, to) = match from.0 <= to.1 {
+            true => ((from.0, from.1.min(to.1)), to),
+            false => were,
+        };
+        for ((end, _), column) in ENDS.into_iter().zip([from, to]) {
+            if bounds(&dates, end) == Some(column)
+                && let Some(Value::Object(of_end)) = dates.get_mut(end)
+            {
+                of_end.remove("lo");
+                of_end.remove("hi");
+                if of_end.is_empty() {
+                    dates.remove(end);
+                }
+            }
+        }
+        (from, to, dates)
     }
 
     /// What an end stands for in a calculation. One that says only "year 961" and was stored as its first day is
