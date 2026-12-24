@@ -594,6 +594,23 @@ test("what_the_core_says_about_a_date_field_is_tied_to_both_boxes", async () => 
   }
 });
 
+test("an_unread_date_field_is_spoken_of_only_at_its_box_also_while_typing", async () => {
+  born(undefined);
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: unknown) => {
+    const answer = await plain(cmd, args);
+    return cmd === "update_entry" ? { ...answer, problems: [{ key: "born", message: "Born: a date needs a readable year" }] } : answer;
+  });
+  await edit();
+  const from = await dateBox("Born From");
+  fireEvent.change(from, { target: { value: "some" } });
+  await waitFor(() => expect(JSON.parse(ilse.attributes).born?.from.calendar).toBe("plain"), { timeout: 2000 });
+  await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  expect(within(details()).queryByText(/readable year/)).toBeNull();
+  fireEvent.change(from, { target: { value: "somet" } });
+  expect(within(details()).queryByText(/readable year/)).toBeNull();
+});
+
 test("a_date_field_kept_as_text_shows_as_the_start_and_becomes_a_date", async () => {
   born("year 1040");
   await edit();

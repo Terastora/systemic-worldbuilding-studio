@@ -138,7 +138,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
           setOpen(null);
         }
         // What is still being typed stands over what was stored.
-        setLines((r ?? []).map((l) => ({ ...l, ...ed.typed(l.id) })));
+        setLines((r ?? []).map((l) => ({ ...l, stored: l.metadata, ...ed.typed(l.id) })));
         setLoads((n) => n + 1);
         // Opened from elsewhere before there were any lines: only now is there a box for the focus.
         if (latest.current.open && !latest.current.lines.length) want.current = "[data-first]";

@@ -242,6 +242,19 @@ test("a_range_typed_as_one_date_can_fill_both_ends_and_a_date_from_before_is_rea
   expect(calls("update_relationship").at(-1)!.patch).toEqual({ anew: ["from", "to"] });
 });
 
+test("an_unread_date_field_of_a_kind_is_spoken_of_only_at_its_box_also_while_typing", async () => {
+  instead = (cmd) =>
+    cmd === "relationship_types" ? [{ ...kinds[0], fields: [{ ...seat, key: "crowned", label: "Crowned", kind: "date" }] }]
+      : cmd === "look_at_date" ? { line: "It isn't understood.", read: false, offers: [], anew: null, lasted: null } : undefined;
+  store[1].metadata = '{"crowned":{"from":{"calendar":"plain","entered":"some"}}}';
+  store[1].problems = [{ key: "metadata.crowned", message: "Crowned: a date needs a readable year" }];
+  await open();
+  await openLine("Osric");
+  expect(section().textContent).not.toContain("readable year");
+  type("Crowned From", "somet");
+  expect(section().textContent).not.toContain("readable year");
+});
+
 test("undo_asks_again_how_a_lines_dates_count", async () => {
   let line = "Some time in year 950";
   instead = (cmd) => (cmd === "look_at_date" ? { line, read: true, offers: [], anew: null, lasted: null } : undefined);

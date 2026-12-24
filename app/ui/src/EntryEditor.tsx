@@ -125,8 +125,8 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [saves, setSaves] = useState(0);
   /** Counts how often the entry came from the core other than by a save: after an undo, a restore. */
   const [loads, setLoads] = useState(0);
-  /** The entries opened so far, as last saved: their names and types. */
-  const known = useRef(new Map<string, Pick<Entry, "name" | "type_id">>());
+  /** The entries opened so far, as last saved. */
+  const known = useRef(new Map<string, Entry>());
   const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -453,7 +453,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const pages = [...jobs.filter((j) => !!j).map((j) => pageOf(j!)), ...[...kept.current].filter(([, parts]) => parts.size).map(([page]) => page)];
     return [...new Set(pages)].map((page) => known.current.get(page)?.name ?? "");
   };
-  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, loads, changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
+  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, loads, stored: known.current.get(key), changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -720,7 +720,7 @@ function datesOf(value: unknown): Dates {
   return entered ? { from: { entered } } : {};
 }
 
-/** Whether an end that was saved wasn't understood. Its box says so, and nothing else has to. */
+/** Whether an end wasn't understood when it was saved. Its box says so, and nothing else has to. Asked of what is stored, where the hints come from. */
 export const hasUnread = (value: unknown) => Object.values(datesOf(value)).some((end) => !!end?.calendar && end.lo === undefined);
 
 export function FieldInput({ f, value, ed, bad, of, prefix = "field" }: { f: FieldDef; value: unknown; ed: Pick<Editor, "setField" | "targets"> & Partial<Pick<Editor, "linked">>; bad: boolean; of: DatesOf; prefix?: string }) {
@@ -1001,7 +1001,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
   const here: DatesOf = { timeline: ed.timeline, id: e.id, relationship: false, loads: ed.loads + ed.saves };
   const write = (f: FieldDef) => {
     const id = `field-${f.key}`;
-    const bad = f.kind === "date" && hasUnread(attrs[f.key]) ? undefined : problem(f.key);
+    const bad = f.kind === "date" && hasUnread(parse(ed.stored?.attributes ?? "{}")[f.key]) ? undefined : problem(f.key);
     const value = attrs[f.key];
     return (
       <div key={f.key} className={wide(f)} {...ofResult(f)}>

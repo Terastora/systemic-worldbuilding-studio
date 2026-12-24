@@ -8,7 +8,8 @@ import Strength from "./Strength";
 import { T } from "./texts";
 
 type SentenceProps = {
-  line: Related;
+  /** `stored`: the values its hints are about; what is typed since isn't in them. */
+  line: Related & { stored?: string };
   entryName: string;
   kind: RelationshipType | undefined;
   statuses: CanonStatus[];
@@ -121,7 +122,7 @@ export function Sentence({ line: r, entryName, kind, statuses, states, of, refus
             <small id="rel-canon-means">{T.relationships.canonMeans[r.canon_status]}</small>
           </label>
           {fields.map((f) => {
-            const bad = f.kind === "date" && hasUnread(values[f.key]) ? "" : problems(`metadata.${f.key}`);
+            const bad = f.kind === "date" && hasUnread(parse(r.stored ?? r.metadata)[f.key]) ? "" : problems(`metadata.${f.key}`);
             return (
               <div key={f.id} className="kind-field">
                 <label id={`${KIND_FIELD}${f.key}-label`} htmlFor={f.kind === "date" ? undefined : `${KIND_FIELD}${f.key}`}>
