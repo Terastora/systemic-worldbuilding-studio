@@ -232,7 +232,6 @@ const BUSY: &str =
     "This universe is open in another window or program. Close it there, then open it again.";
 
 #[test]
-#[ignore = "not fixed yet"]
 fn an_upgrade_waits_until_nobody_else_has_the_universe_open() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("u");
@@ -275,7 +274,6 @@ fn holds_a_universe_open_for_another_process() {
 }
 
 #[test]
-#[ignore = "not fixed yet"]
 fn an_upgrade_is_refused_while_another_process_has_the_universe_open() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("u");
@@ -301,7 +299,6 @@ fn an_upgrade_is_refused_while_another_process_has_the_universe_open() {
 
 /// Whatever the mode was before, and however often it is tried.
 #[test]
-#[ignore = "not fixed yet"]
 fn an_upgrade_that_fails_leaves_the_mode_and_one_backup_at_most() {
     for mode in ["wal", "delete"] {
         let tmp = tempfile::tempdir().unwrap();

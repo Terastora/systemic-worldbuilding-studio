@@ -51,6 +51,47 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
     Ok(())
 }
 
+/// Backs up and upgrades a universe that nobody else has open, now or until it is done: an older version of the app
+/// would go on writing in its own way into tables that mean something else by then.
+pub(crate) fn upgrade_alone(dir: &Path, conn: &mut Connection, from: u32) -> Result<(), CoreError> {
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    let done = hold(conn).and_then(|()| {
+        let saved = backup(dir, conn, from)?;
+        upgrade(conn, from).inspect_err(|_| {
+            // Still the version that was copied: the next try makes the same copy again.
+            if crate::universe::schema_version(conn).is_ok_and(|now| now == from) {
+                let _ = std::fs::remove_file(&saved);
+            }
+        })
+    });
+    let after = if done.is_ok() { "WAL" } else { &mode };
+    let released = release(conn, after);
+    done.and(released)
+}
+
+/// Leaving WAL works only for the last connection there is, in this program or another.
+fn hold(conn: &Connection) -> Result<(), CoreError> {
+    let held = conn
+        .pragma_update(None, "locking_mode", "EXCLUSIVE")
+        .and_then(|()| conn.pragma_update(None, "journal_mode", "DELETE"))
+        .and_then(|()| conn.execute_batch("BEGIN EXCLUSIVE; COMMIT"));
+    held.map_err(|e| match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+            CoreError::Refused("This universe is open in another window or program. Close it there, then open it again.".into())
+        }
+        _ => e.into(),
+    })
+}
+
+fn release(conn: &Connection, mode: &str) -> Result<(), CoreError> {
+    conn.pragma_update(None, "locking_mode", "NORMAL")?;
+    // The lock goes with the next look at the file.
+    crate::universe::schema_version(conn)?;
+    // If somebody was quicker, the universe is only slower for now: opening it again puts that right.
+    let _ = conn.pragma_update(None, "journal_mode", mode);
+    Ok(())
+}
+
 /// Copies the database, as it is now, to `backups/pre-migration-v<from>-<UTC time>.sqlite`.
 /// The copy is written under a `.partial` name, flushed to disk (VACUUM INTO does not sync), checked,
 /// and only then renamed: a file with the final name is always a complete, readable backup.

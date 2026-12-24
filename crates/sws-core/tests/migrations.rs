@@ -386,10 +386,12 @@ fn the_search_index_of_a_v4_universe_is_made_anew() {
     .unwrap();
     conn.execute("UPDATE entity_version SET body_md = ?1", [body])
         .unwrap();
-    let one = |sql: &str| -> String { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    let one = |sql: &str| -> String { db(tmp.path()).query_row(sql, [], |r| r.get(0)).unwrap() };
     let changes = "SELECT CAST(count(*) AS TEXT) FROM revision WHERE record_kind LIKE 'entity%'";
     let before = one(changes);
+    drop(conn);
     let u = Universe::open(tmp.path()).unwrap();
+    let conn = db(tmp.path());
     let indexed = "SELECT body_md FROM entity_fts";
     let expected = "a \"b\" \\ [the marsh]() near\n[c]( \"t\"), end";
     assert_eq!(one(indexed), expected);
@@ -771,10 +773,13 @@ fn an_upgrade_to_7_that_fails_halfway_can_be_tried_again() {
         assert_eq!(meta(&conn, "schema_version"), "6");
         assert!(!has_table(&conn, "folder") && !has_table(&conn, "entity_folder"));
         let before = everything(tmp.path());
+        drop(conn);
         assert!(Universe::open(tmp.path()).is_err());
+        let conn = db(tmp.path());
         assert_eq!(everything(tmp.path()), before);
 
         conn.execute_batch("DROP INDEX entity_folder_idx").unwrap();
+        drop(conn);
         let u = Universe::open(tmp.path()).unwrap();
         assert_eq!(u.info().schema_version, SCHEMA_VERSION);
         assert_eq!(u.folders("canon").unwrap().unfiled, 2);
@@ -803,11 +808,14 @@ fn a_v7_universe_keeps_every_row_and_has_nothing_attached() {
     let conn = db(tmp.path());
     conn.execute_batch("CREATE INDEX attachment_asset_idx ON entity(type_id)")
         .unwrap();
+    drop(conn);
     assert!(Universe::open(tmp.path()).is_err());
+    let conn = db(tmp.path());
     conn.execute_batch("DROP INDEX attachment_asset_idx")
         .unwrap();
     assert_eq!(everything(tmp.path()), before);
 
+    drop(conn);
     let u = Universe::open(tmp.path()).unwrap();
     assert_eq!(u.info().schema_version, SCHEMA_VERSION);
     let a = u.entry("canon", "a").unwrap().unwrap();
@@ -838,12 +846,15 @@ fn a_v8_universe_keeps_every_row_and_has_no_saved_views() {
     let in_the_way =
         "CREATE TRIGGER saved_query_rev_del AFTER DELETE ON entity BEGIN SELECT 1; END";
     conn.execute_batch(in_the_way).unwrap();
+    drop(conn);
     assert!(Universe::open(tmp.path()).is_err());
+    let conn = db(tmp.path());
     assert!(!has_table(&conn, "saved_query"));
     conn.execute_batch("DROP TRIGGER saved_query_rev_del")
         .unwrap();
     assert_eq!(everything(tmp.path()), before);
 
+    drop(conn);
     let u = Universe::open(tmp.path()).unwrap();
     assert_eq!(u.info().schema_version, SCHEMA_VERSION);
     assert_eq!(u.graph_presets().unwrap(), []);
@@ -911,7 +922,9 @@ fn a_v10_universe_keeps_its_pictures_and_can_have_backgrounds() {
         .unwrap();
     conn.execute_batch("DROP TRIGGER picture_entry_gone")
         .unwrap();
+    drop(conn);
     assert!(Universe::open(tmp.path()).is_err());
+    let conn = db(tmp.path());
     assert_eq!(meta(&conn, "schema_version"), "10");
     conn.execute_batch(&trigger).unwrap();
     assert_eq!(everything(tmp.path()), before);
@@ -927,7 +940,9 @@ fn a_v10_universe_keeps_its_pictures_and_can_have_backgrounds() {
     assert_eq!(pictures.values().next(), Some(&Some("a".repeat(64))));
     assert_eq!(meta(&conn, "schema_version"), "10");
 
+    drop(conn);
     let u = Universe::open(tmp.path()).unwrap();
+    let conn = db(tmp.path());
     assert_eq!(u.info().schema_version, SCHEMA_VERSION);
     assert_eq!(
         u.pictures().unwrap().len(),
@@ -997,13 +1012,17 @@ fn a_v11_universe_keeps_every_row_and_has_no_captions() {
     let trigger: String = conn.query_row(named, [], |r| r.get(0)).unwrap();
     conn.execute_batch("DROP TRIGGER entity_version_rev_del")
         .unwrap();
+    drop(conn);
     assert!(Universe::open(tmp.path()).is_err());
+    let conn = db(tmp.path());
     assert_eq!(meta(&conn, "schema_version"), "11");
     conn.execute_batch(&trigger).unwrap();
     assert_eq!(everything(tmp.path()), before);
 
     let versions = count(&conn, "SELECT count(*) FROM entity_version");
+    drop(conn);
     drop(Universe::open(tmp.path()).unwrap());
+    let conn = db(tmp.path());
     let empty = "SELECT count(*) FROM entity_version WHERE box_caption = '' AND author_notes = ''";
     assert_eq!(count(&conn, empty), versions);
     // Links in fields of several lines weren't in the index before.

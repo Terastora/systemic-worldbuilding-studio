@@ -17,7 +17,7 @@ fn meta_value(conn: &Connection, key: &str) -> Result<String, CoreError> {
     .ok_or_else(|| CoreError::Db(format!("universe_meta is missing '{key}'")))
 }
 
-fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
+pub(crate) fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
     meta_value(conn, "schema_version")?
         .parse()
         .map_err(|_| CoreError::Db("schema_version is not a number".into()))
@@ -209,9 +209,11 @@ impl Universe {
             });
         }
         if version < SCHEMA_VERSION {
-            migrate::backup(dir, &conn, version)?;
-            migrate::upgrade(&mut conn, version)?;
+            migrate::upgrade_alone(dir, &mut conn, version)?;
         }
+        // Only in this mode is it seen at the next upgrade that somebody has the universe open. A copied backup, or
+        // an upgrade that was cut off, has another.
+        let _ = conn.pragma_update(None, "journal_mode", "WAL");
         Self::finish_open(dir, conn, sink)
     }
 
