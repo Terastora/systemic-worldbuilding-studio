@@ -166,7 +166,7 @@ fn a_start_within_an_old_year_is_accepted_and_the_year_stays_as_it_was() {
 }
 
 #[test]
-fn words_that_could_not_be_read_are_read_when_they_are_saved_again() {
+fn typing_in_one_end_makes_no_unread_other_end_count() {
     let w = Old::new(("circa 400", 0), ("year 412", 412 * 365));
     w.db()
         .execute_batch(&format!(
@@ -175,12 +175,15 @@ fn words_that_could_not_be_read_are_read_when_they_are_saved_again() {
             i64::MIN
         ))
         .unwrap();
-    // The other end is typed, or only the same words come back.
-    assert_eq!(
-        w.types("circa 400", "year 413"),
-        [vec![], vec![] as Vec<String>]
+    // It is still said to be unread.
+    let hints = w.types("circa 400", "year 413");
+    assert!(
+        hints
+            .iter()
+            .all(|h| h.len() == 1 && h[0].contains("couldn't be read")),
+        "{hints:?}"
     );
-    let ends = [(395 * YEAR, 406 * YEAR - 1), (413 * YEAR, 414 * YEAR - 1)];
+    let ends = [(i64::MIN, i64::MIN), (413 * YEAR, 414 * YEAR - 1)];
     assert_eq!(w.ends(), [ends, ends]);
 }
 

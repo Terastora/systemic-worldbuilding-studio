@@ -304,6 +304,70 @@ fn words_that_can_be_read_by_now_are_offered() {
     );
 }
 
+/// What the box says stays true until it is pressed: saving something else, or a space, makes no date count.
+#[test]
+fn unread_words_count_only_when_the_author_says_so() {
+    let w = world();
+    let circa = json!({"from": {"entered": "circa 412"}});
+    w.save(
+        json!({"dates_meta": circa.to_string(), "attributes": json!({"born": circa}).to_string()}),
+    );
+    let tie = |patch: Value| {
+        let patch: RelationshipPatch = serde_json::from_value(patch).unwrap();
+        (w.u.update_relationship("canon", &w.ada, &w.tie, &patch)).unwrap()
+    };
+    tie(json!({"from": "circa 412", "metadata": json!({"crowned": circa}).to_string()}));
+    w.db()
+        .execute_batch(&format!(
+            "UPDATE entity_version SET exists_from_lo = {0}, exists_from_hi = {0},
+               attributes = json_remove(attributes, '$.born.from.lo', '$.born.from.hi') WHERE exists_from_lo > 0;
+             UPDATE relationship SET valid_from_lo = {0}, valid_from_hi = {0},
+               metadata = json_remove(metadata, '$.crowned.from.lo', '$.crowned.from.hi');",
+            i64::MIN
+        ))
+        .unwrap();
+    let places = [
+        (false, None),
+        (false, Some("born")),
+        (true, None),
+        (true, Some("crowned")),
+    ];
+    let lines = |words: &str| {
+        places.map(|(relationship, field)| {
+            let at = DatePlace {
+                id: if relationship { &w.tie } else { &w.ada }.clone(),
+                relationship,
+                field: field.map(String::from),
+                ..w.at("from")
+            };
+            w.u.look_at_date(words, &at).unwrap().read
+        })
+    };
+    assert_eq!(lines("circa 412"), [false; 4]);
+    // Something else is saved.
+    w.save(json!({"summary": "Queen"}));
+    tie(json!({"status": "sworn"}));
+    assert_eq!(lines("circa 412"), [false; 4]);
+    // The other end, a space, and the same words again without what the core had added.
+    for from in ["circa 412", "circa 412 "] {
+        let both = json!({"from": {"entered": from}, "to": {"entered": "year 430"}});
+        w.save(json!({"dates_meta": both.to_string(), "attributes": json!({"born": both}).to_string()}));
+        tie(
+            json!({"from": from, "to": "year 430", "metadata": json!({"crowned": both}).to_string()}),
+        );
+        assert_eq!(lines(from), [false; 4], "{from:?}");
+    }
+    // Pressed.
+    let anew = json!({"from": {"entered": "circa 412", "anew": true}});
+    w.save(
+        json!({"dates_meta": anew.to_string(), "attributes": json!({"born": anew}).to_string()}),
+    );
+    tie(
+        json!({"from": "circa 412", "anew": ["from"], "metadata": json!({"crowned": anew}).to_string()}),
+    );
+    assert_eq!(lines("circa 412"), [true; 4]);
+}
+
 #[test]
 fn a_place_that_is_not_there_holds_no_old_date() {
     let w = world();

@@ -167,20 +167,14 @@ impl Calendars {
     }
 
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
-    /// `old` an end stays as it was, any other is read, and so is one whose words couldn't be read until now, or one
-    /// with `anew`, which isn't stored. A change to one end never touches the other.
+    /// `old` an end stays as it was, also if its words couldn't be read and can be by now; any other is read, and
+    /// so is one with `anew`, which isn't stored. A change to one end never touches the other.
     pub fn settle(&self, new: &Map<String, Value>, old: &Map<String, Value>) -> Map<String, Value> {
-        // Words that couldn't be read when they were saved, and can be now.
-        let readable = |end: &str| {
-            let id = calendar_of(old, end).unwrap_or_else(|| self.main_id.clone());
-            bounds(old, end).is_none() && self.read(&id, entered(old, end)).is_some()
-        };
         let mut out = new.clone();
         for end in ["from", "to"] {
             let (words, kept) = (
                 entered(new, end),
-                old.get(end)
-                    .filter(|_| same(new, old, end) && !readable(end)),
+                old.get(end).filter(|_| same(new, old, end)),
             );
             let anew = new.get(end).is_some_and(|e| e.get("anew").is_some());
             if words.trim().is_empty() || (kept.is_some() && !anew) {
