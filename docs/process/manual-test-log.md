@@ -778,3 +778,26 @@ A release build of `cbb4ef3` and a scratch universe, dark mode, 1400×900. The u
 | 3 | Come back to the page | Pass: the newest words of both are shown |
 
 Not made to happen by hand: a save refused for its content.
+
+## 2026-12-24: restoring a version and what was typed, Windows 11 Pro 10.0.26300
+
+A release build of `feb9431` and a scratch universe, dark mode, 1400×900.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Add words to the notes and to a field, restore the version before from History, leave the page and open it again | Pass: the restored notes and sources stayed, in the fact box too |
+
+Not tried by hand: the same with refused words; changing a type's fields.
+
+## 2026-12-24: dates in seconds and the date box, Windows 11 Pro 10.0.26300
+
+A release build of `9c4814d` and scratch universes, dark mode, 1400×900.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open universes of versions 9, 12 and 13, and compare every stored date with the copy from before (columns of entries and relationships) | Pass: upgraded, with a backup first; all dates exact, blanks unchanged; names, summaries, articles, notes and sources equal |
+| 2 | Upgrade while another program has the universe open without doing anything | Pass: refused at once with "This universe is open in another window or program. Close it there, then open it again." at the top of the start page; no backup left behind; opens normally after the other program closed |
+| 3 | The same with a backup copied by hand, which isn't in WAL mode | It was upgraded although held open: the known limit (KI-053) |
+| 4 | Type in From: "year 991", "circa 991", "between 988 and 991", "sometime", "year 9 day 400" | Pass: each says how it is understood or why not; To never changed; the chronology follows; Ctrl+Z goes back step by step |
+
+Not tried: the buttons of the offers, date fields and relationships in the box, export and import, undoing a change from before the upgrade, the light theme, a narrow window, Linux, a screen reader.
