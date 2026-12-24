@@ -142,8 +142,8 @@ function newFiles(render: () => void, on: () => On) {
     /** Files that are being stored or wait for it. */
     coming,
     busy: () => uploads.length > 0,
-    /** Whether any entry has something that isn't stored or saved. */
-    waiting: () => uploads.length > 0 || [...states.values()].some((s) => s.edits.length > 0),
+    /** The names of the entries with something that isn't stored or saved. */
+    unsavedIn: () => [...states].flatMap(([id, s]) => (s.edits.length || coming(id).length ? [s.name] : [])),
     problems: () => [...states.values()].flatMap((s) => (s.problem ? [`${s.name}: ${s.problem}`] : [])).join(" "),
     pending,
     /** What the page says of its saves, with the text's own state. */

@@ -97,7 +97,8 @@ type Props = {
   timeline: string;
   types: Category[];
   kinds?: RelationshipType[];
-  onChanged: (info: TypeInfo) => void;
+  /** `before`: the fields as they were, if they changed. */
+  onChanged: (info: TypeInfo, before?: FieldDef[]) => void;
   onDeleted: () => void;
 };
 
@@ -252,7 +253,7 @@ export default function TypeEditor({ typeId, timeline, types, kinds = none, onCh
       .then((t) => {
         keep.fields = undefined;
         load(t);
-        onChanged(t);
+        onChanged(t, info.fields);
       })
       .catch(fail);
   };

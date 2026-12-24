@@ -171,7 +171,7 @@ export default function EntryHistory({
   const near = (i: number) => [i - 1, i, i + 1].some((k) => text[k] && text[k].change !== "same");
   const restore = () => {
     if (busy || chosen === null || !past) return;
-    if (ed.status === "error" || ed.status === "saving") return setError(T.history.unsaved);
+    if (ed.status === "error" || ed.status === "saving" || ed.waiting()) return setError(T.history.unsaved);
     setBusy(true);
     setError(null);
     restoreRevision(timeline, now.id, chosen)
