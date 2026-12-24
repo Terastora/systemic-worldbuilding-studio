@@ -111,8 +111,10 @@ impl Calendars {
                     Some(kept) => {
                         let mut kept = kept.clone();
                         // A space at the end may be the start of the next word: it isn't taken away while typing.
-                        if words != entered(old, end) {
-                            kept["entered"] = words.into();
+                        if words != entered(old, end)
+                            && let Value::Object(kept) = &mut kept
+                        {
+                            kept.insert("entered".into(), words.into());
                         }
                         out.insert(end.into(), kept);
                     }

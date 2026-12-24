@@ -187,7 +187,6 @@ fn words_that_could_not_be_read_are_read_when_they_are_saved_again() {
 
 /// A date that isn't one, from an import: it stays as it is and nothing falls over it.
 #[test]
-#[ignore = "not fixed yet"]
 fn a_damaged_end_stays_and_closes_nothing() {
     let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
     w.db()
