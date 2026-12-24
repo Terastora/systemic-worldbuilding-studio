@@ -94,6 +94,10 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
   });
 
   const refused = !!look && now && !look.read && !!look.line;
+  // At the lower edge of the window it would lie below it. Only when there is more to see, not at every key.
+  useEffect(() => {
+    if (on && full) help.current?.scrollIntoView?.({ block: "nearest" });
+  }, [on && !!full, refused, offers.length > 0]);
   return (
     <div
       className={on ? "date-box on" : "date-box"}

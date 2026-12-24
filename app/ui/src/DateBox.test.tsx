@@ -33,18 +33,18 @@ afterEach(() => {
 });
 
 const of = { timeline: "canon", id: "a", relationship: false, loads: 0 };
-function Two({ start = "", other = "" }: { start?: string; other?: string }) {
+function Two({ start = "", other = "", end = "from" }: { start?: string; other?: string; end?: "from" | "to" }) {
   const [value, setValue] = useState(start);
   return (
     <>
       <DateBox
         of={of}
-        end="from"
+        end={end}
         value={value}
         input={{ "aria-label": "From" }}
         onChange={(t) => (changes.push(t), setValue(t))}
         onAnew={() => changes.push("anew")}
-        onBoth={other ? undefined : (...both) => (changes.push(both), setValue(both[0]))}
+        onBoth={other ? undefined : (...both) => (changes.push(both), setValue(both[end === "from" ? 0 : 1]))}
       />
       <button type="button">After</button>
     </>
@@ -163,4 +163,22 @@ test("a date from before says how it counts and is read anew without other words
   expect(changes).toEqual(["anew"]);
   expect(box().value).toBe("year 961");
   expect(document.activeElement).toBe(box());
+});
+
+test("the panel comes into view when it appears and when it gets offers, not at every key", async () => {
+  const seen = vi.fn();
+  Element.prototype.scrollIntoView = function (at) {
+    seen((this as Element).className, at);
+  };
+  render(<Two />);
+  act(() => box().focus());
+  type("412");
+  await wait(300);
+  expect(seen.mock.calls).toEqual([["date-help", { block: "nearest" }]]);
+  type("year 5 day 3");
+  await wait(300);
+  expect(seen).toHaveBeenCalledTimes(1);
+  type("3 Frostfal 412");
+  await wait(300);
+  expect(seen).toHaveBeenCalledTimes(2);
 });
