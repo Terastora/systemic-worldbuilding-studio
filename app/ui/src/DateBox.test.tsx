@@ -32,7 +32,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const of = { timeline: "canon", id: "a", relationship: false, saves: 0 };
+const of = { timeline: "canon", id: "a", relationship: false, loads: 0 };
 function Two({ start = "", other = "" }: { start?: string; other?: string }) {
   const [value, setValue] = useState(start);
   return (

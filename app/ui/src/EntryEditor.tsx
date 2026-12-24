@@ -123,6 +123,8 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [, setForgot] = useState(0);
   /** Counts saves, for what has to be read anew after one. */
   const [saves, setSaves] = useState(0);
+  /** Counts how often the entry came from the core other than by a save: after an undo, a restore. */
+  const [loads, setLoads] = useState(0);
   /** The entries opened so far, as last saved: their names and types. */
   const known = useRef(new Map<string, Pick<Entry, "name" | "type_id">>());
   const inFlight = useRef<Promise<void> | null>(null);
@@ -310,6 +312,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     };
   }, [key]);
   useEffect(() => {
+    setLoads((n) => n + 1);
     const waiting = typedName.current || (draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline));
     // A relationship on its way says nothing about the entry's text.
     if (entry && draft && entry.id === draft.id && !waiting && (!inFlight.current || sending.current?.of !== undefined)) {
@@ -450,7 +453,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const pages = [...jobs.filter((j) => !!j).map((j) => pageOf(j!)), ...[...kept.current].filter(([, parts]) => parts.size).map(([page]) => page)];
     return [...new Set(pages)].map((page) => known.current.get(page)?.name ?? "");
   };
-  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
+  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, loads, changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -995,7 +998,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
       </dd>
     </div>
   );
-  const here: DatesOf = { timeline: ed.timeline, id: e.id, relationship: false, saves: ed.saves };
+  const here: DatesOf = { timeline: ed.timeline, id: e.id, relationship: false, loads: ed.loads + ed.saves };
   const write = (f: FieldDef) => {
     const id = `field-${f.key}`;
     const bad = f.kind === "date" && hasUnread(attrs[f.key]) ? undefined : problem(f.key);

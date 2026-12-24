@@ -4,8 +4,8 @@ import type { DateLook } from "./bindings/DateLook";
 import type { DatePlace } from "./bindings/DatePlace";
 import { T } from "./texts";
 
-/** Whose dates are typed. `saves` counts saves: after one a date can count in another way. */
-export type DatesOf = Pick<DatePlace, "timeline" | "id" | "relationship"> & { saves: number };
+/** Whose dates are typed. `loads` counts how often they came from the core: each time a date can count in another way. */
+export type DatesOf = Pick<DatePlace, "timeline" | "id" | "relationship"> & { loads: number };
 
 const PAUSE = 250;
 /** Before a screen reader hears it: not in the middle of a word. */
@@ -42,7 +42,7 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
   const box = useRef<HTMLInputElement>(null);
   const help = useRef<HTMLDivElement>(null);
   const line = useId();
-  const { timeline, id, relationship, saves } = of;
+  const { timeline, id, relationship, loads } = of;
 
   useEffect(() => {
     if (!text.trim()) return setAnswer(null);
@@ -60,7 +60,7 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
       live = false;
       clearTimeout(timer);
     };
-  }, [text, timeline, id, relationship, field, end, saves, on]);
+  }, [text, timeline, id, relationship, field, end, loads, on]);
 
   const look = answer?.look;
   const now = answer?.to === text;

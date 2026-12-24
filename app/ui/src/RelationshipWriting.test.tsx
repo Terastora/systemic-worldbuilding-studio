@@ -242,6 +242,22 @@ test("a_range_typed_as_one_date_can_fill_both_ends_and_a_date_from_before_is_rea
   expect(calls("update_relationship").at(-1)!.patch).toEqual({ anew: ["from", "to"] });
 });
 
+test("undo_asks_again_how_a_lines_dates_count", async () => {
+  let line = "Some time in year 950";
+  instead = (cmd) => (cmd === "look_at_date" ? { line, read: true, offers: [], anew: null, lasted: null } : undefined);
+  await open();
+  await openLine("Osric");
+  type("Notes", "x");
+  await wait(700);
+  // Leaving the box asks once more by itself.
+  act(() => button("Done").focus());
+  await wait();
+  line = "Counts as year 950 day 1, as before";
+  await undoKey();
+  await wait();
+  expect(section().querySelector(".date-help")!.textContent).toBe("Counts as year 950 day 1, as before");
+});
+
 test("problems_stand_beside_the_box_they_are_about", async () => {
   store[1].problems = [{ key: "dates", message: "Before Osric was born" }, { key: "metadata.seat", message: "Too long" }, { key: "limit", message: "Two at once" }];
   await open();
