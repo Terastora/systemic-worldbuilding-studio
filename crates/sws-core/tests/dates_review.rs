@@ -331,7 +331,6 @@ fn an_upgrade_that_fails_leaves_the_mode_and_one_backup_at_most() {
 
 /// The version before opened such a universe, and told of the record when it was looked at.
 #[test]
-#[ignore = "not fixed yet"]
 fn damaged_records_stay_as_they_are_and_are_found_by_a_check() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("u");

@@ -195,6 +195,13 @@ fn check(universe: &Universe, dir: &Path) -> Result<Validation, CoreError> {
             .push(format!("the calculations can't be checked: {e}")),
     }
 
+    match crate::seconds::damaged(&tx) {
+        Ok(why) => found.damage.extend(why),
+        Err(e) => found
+            .damage
+            .push(format!("the dates can't be checked: {e}")),
+    }
+
     match crate::folders::circles(&tx) {
         Ok(names) => found.damage.extend(
             names
