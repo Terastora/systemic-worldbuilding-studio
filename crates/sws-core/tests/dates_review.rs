@@ -261,6 +261,20 @@ fn an_upgrade_waits_until_nobody_else_has_the_universe_open() {
     let (_a, _b) = (Universe::open(&dir).unwrap(), Universe::open(&dir).unwrap());
 }
 
+/// Of several that open an old universe at once, one upgrades it; the others hear why not, in words.
+#[test]
+fn a_locked_universe_is_refused_in_words() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("u");
+    let other = old("odd-365", &dir);
+    other.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert_eq!(Universe::open(&dir).unwrap_err().to_string(), BUSY);
+    let mut session = Session::new(tmp.path().join("recent.json"));
+    let refused = session.open(&dir, &sws_core::NoopSink).unwrap_err();
+    assert_eq!(refused.to_string(), BUSY);
+}
+
 /// Run by the test below in a process of its own: has the universe open until its input ends.
 #[test]
 fn holds_a_universe_open_for_another_process() {
