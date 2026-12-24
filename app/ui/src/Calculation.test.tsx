@@ -36,7 +36,7 @@ beforeEach(() => {
     return {
       get_type: { id: "person", key: "person", name: "Person", parent_type_id: null, schema_version: 1, fields, inherited: [{ from_type_id: "being", from_type_name: "Being", field: f("span", { kind: "calculated" }) }], entry_count: 2, child_count: 0 },
       list_entries: [{ id: "aldric", name: "Aldric I", summary: "" }],
-      get_entry: { id: args?.id, name: args?.id === "joren" ? "Joren" : "Aldric I", type_name: "Person", attributes: '{"sons":3}', calculated: [], links: [], archived_links: [], box_caption: "", attachments: [] },
+      get_entry: { id: args?.id, name: args?.id === "joren" ? "Joren" : "Aldric I", type_name: "Person", attributes: '{"sons":3}', calculated: [], links: [], archived_links: [], box_caption: "", sources: "", author_notes: "", attachments: [] },
       preview_type_change: [],
     }[cmd];
   });

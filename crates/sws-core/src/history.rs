@@ -39,6 +39,8 @@ pub struct PastEntry {
     pub attributes: String,
     pub dates_meta: String,
     pub box_caption: String,
+    pub sources: String,
+    pub author_notes: String,
     pub aliases: Vec<String>,
     pub tags: Vec<String>,
     /// Pictures and files, in their order then.
@@ -329,6 +331,8 @@ impl Universe {
             attributes: Value::Object(attributes).to_string(),
             dates_meta: Value::Object(state.object("dates_meta")).to_string(),
             box_caption: state.text("box_caption").into(),
+            sources: state.text("source_ref").into(),
+            author_notes: state.text("author_notes").into(),
             archived: state.archived,
             aliases: state.aliases.into_iter().collect(),
             tags,
@@ -395,6 +399,8 @@ impl Universe {
                 &e.body_md,
                 &e.canon_status,
                 &e.box_caption,
+                &e.sources,
+                &e.author_notes,
             ];
             let json = [&e.attributes, &e.dates_meta];
             (parts.map(String::clone), json.map(String::clone))
@@ -420,6 +426,8 @@ impl Universe {
                 canon_status: Some(past.canon_status),
                 dates_meta: Some(past.dates_meta),
                 box_caption: Some(past.box_caption),
+                sources: Some(past.sources),
+                author_notes: Some(past.author_notes),
             },
         )?;
         tx.commit()?;
@@ -718,6 +726,8 @@ fn changes(
         ("body_md", "Article"),
         ("canon_status", "Canon status"),
         ("box_caption", "Caption of the fact box"),
+        ("source_ref", "Sources"),
+        ("author_notes", "Author's notes"),
     ] {
         if old.text(key) != new.text(key) {
             out.push(label.into());

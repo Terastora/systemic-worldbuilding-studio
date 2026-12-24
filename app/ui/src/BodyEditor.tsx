@@ -183,8 +183,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
         unwritten.current = true;
         return onProblem(T.body.cannotWrite);
       }
-      if (unwritten.current) onProblem(null);
-      unwritten.current = false;
+      written();
       if (text !== l.text) {
         l.text = text;
         onChange(text);
@@ -202,6 +201,12 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
   });
   /** Its last change is only on the screen. */
   const unwritten = useRef(false);
+  const written = () => {
+    if (unwritten.current) onProblem(null);
+    unwritten.current = false;
+  };
+  // With the editor goes what was only in it.
+  useEffect(() => written, []);
   const md = useMemo(() => converter(editor.schema), [editor]);
 
   useLayoutEffect(() => {
@@ -213,6 +218,7 @@ function VisualEditor({ value, editing, timeline, links, onChange, onBlur, onOpe
       // A page opens with the cursor at its start; new text for the one already open (this entry was renamed) leaves it in place.
       editor.commands.setTextSelection(loaded.current ? state.selection.from : 0);
       loaded.current = { from, originals: editor.state.doc.children.slice(0, from.src.length), text: value };
+      written();
     } catch {
       onUnreadable();
     }

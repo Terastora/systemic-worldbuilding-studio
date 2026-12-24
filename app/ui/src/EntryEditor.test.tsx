@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Entry } from "./bindings/Entry";
 import type { FieldDef } from "./bindings/FieldDef";
@@ -51,7 +51,7 @@ beforeEach(() => {
     attributes: '{"title": "Queen", "house": "varn"}',
     dates_meta: "{}",
     linked_from: [],
-    archived_links: [], box_caption: "", links: [],
+    archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
     archived: false,
     own_version: true,
     aliases: [],
@@ -275,6 +275,139 @@ test("a_save_that_cannot_succeed_says_why_and_stops_retrying", async () => {
   expect(await screen.findByText(/Couldn't save: entry ilse was not found/, {}, { timeout: 2000 })).toBeTruthy();
   await new Promise((r) => setTimeout(r, 600));
   expect(stats.bodies).toEqual(["abc"]);
+});
+
+/** Refuses for good every save with one of these parts, and says which patches arrived. */
+function refusing(...bad: string[]) {
+  const base = invoke.getMockImplementation()!;
+  const sent: Record<string, string>[] = [];
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd !== "update_entry") return base(cmd, args);
+    const patch = args.patch as Record<string, string>;
+    sent.push(patch);
+    return Object.keys(patch).some((k) => bad.includes(k)) ? Promise.reject({ kind: "Invalid", message: "Not that" }) : base(cmd, args);
+  });
+  return { sent, bad };
+}
+const put = async (label: string, value: string) => {
+  const box = screen.getByRole("textbox", { name: label });
+  fireEvent.change(box, { target: { value } });
+  await act(async () => void fireEvent.blur(box));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+};
+const valueOf = (label: string) => (screen.getByRole("textbox", { name: label }) as HTMLInputElement).value;
+const refusal = () => screen.queryByText(/Couldn't save: Not that/);
+
+test("refused_words_stay_with_their_message_until_they_are_stored", async () => {
+  await edit();
+  const { sent, bad } = refusing("author_notes");
+  await put("Author's notes", "He did it");
+  expect(refusal()).toBeTruthy();
+  // Another box is saved, and the refused words are tried again, apart.
+  await put("Summary", "Queen");
+  expect(sent).toEqual([{ author_notes: "He did it" }, { summary: "Queen" }, { author_notes: "He did it" }]);
+  expect(refusal()).toBeTruthy();
+  expect([valueOf("Author's notes"), valueOf("Summary")]).toEqual(["He did it", "Queen"]);
+  // What is typed there since goes instead.
+  await put("Author's notes", "She did it");
+  expect(valueOf("Author's notes")).toBe("She did it");
+  bad.length = 0;
+  await put("Summary", "Queen of Vael");
+  expect(sent.slice(-2)).toEqual([{ summary: "Queen of Vael" }, { author_notes: "She did it" }]);
+  expect(refusal()).toBeNull();
+  await put("Summary", "Queen");
+  expect(sent.at(-1)).toEqual({ summary: "Queen" });
+});
+
+test("one_refused_part_never_holds_back_what_was_typed_with_it", async () => {
+  await edit();
+  const { sent } = refusing("sources", "body_md");
+  fireEvent.change(screen.getByRole("textbox", { name: "Sources" }), { target: { value: "A roll" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Author's notes" }), { target: { value: "Hush" } });
+  typeBody("Lost?");
+  await put("Summary", "Queen");
+  const stored = sent.filter((p) => !p.sources && !p.body_md);
+  expect(stored).toEqual(expect.arrayContaining([{ author_notes: "Hush" }, { summary: "Queen" }]));
+  expect(refusal()).toBeTruthy();
+  // Nor does a stored part put the page back to what is stored.
+  await put("Summary", "Queen of Vael");
+  expect(valueOf("Sources")).toBe("A roll");
+  expect(screen.getByLabelText("Body").textContent).toBe("Lost?");
+});
+
+test("what_was_typed_while_a_refusal_was_on_its_way_wins", async () => {
+  await edit();
+  const base = invoke.getMockImplementation()!;
+  const sent: Record<string, string>[] = [];
+  let answer = () => {};
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd !== "update_entry") return base(cmd, args);
+    sent.push(args.patch as Record<string, string>);
+    if (sent.length > 1) return base(cmd, args);
+    return new Promise((_, reject) => (answer = () => reject({ kind: "Invalid", message: "Not that" })));
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Sources" }), { target: { value: "Old" } });
+  await put("Author's notes", "Old");
+  // The first save is still on its way.
+  fireEvent.change(screen.getByRole("textbox", { name: "Author's notes" }), { target: { value: "" } });
+  await act(async () => answer());
+  await put("Summary", "Queen");
+  await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
+  expect([ilse.sources, ilse.author_notes, ilse.summary]).toEqual(["Old", "", "Queen"]);
+  expect(valueOf("Author's notes")).toBe("");
+  expect(refusal()).toBeNull();
+});
+
+test("an_older_value_that_was_put_back_never_lands_after_a_newer_one", async () => {
+  await edit();
+  const base = invoke.getMockImplementation()!;
+  const answers = ["refused", "busy", "busy"];
+  const sent: Record<string, string>[] = [];
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd !== "update_entry") return base(cmd, args);
+    sent.push(args.patch as Record<string, string>);
+    const answer = answers.shift() ?? "ok";
+    if (answer === "ok") return base(cmd, args);
+    return Promise.reject(answer === "busy" ? { kind: "Db", message: "disk busy" } : { kind: "Invalid", message: "Not that" });
+  });
+  const type = (label: string, value: string) => fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value } });
+  type("Sources", "A roll");
+  // Both are refused together; then the sources alone meet a busy disk, and the queue rests.
+  await put("Author's notes", "OLD");
+  expect(sent).toEqual([{ sources: "A roll", author_notes: "OLD" }, { sources: "A roll" }]);
+  // So do the notes alone, which go behind the summary.
+  await put("Summary", "Queen");
+  expect(sent.slice(2)).toEqual([{ author_notes: "OLD" }]);
+  await put("Author's notes", "NEW");
+  expect([ilse.author_notes, ilse.sources, ilse.summary]).toEqual(["NEW", "A roll", "Queen"]);
+  expect(valueOf("Author's notes")).toBe("NEW");
+});
+
+test("a_refused_field_of_the_type_stays_in_its_box", async () => {
+  await edit();
+  const { bad } = refusing("attributes");
+  await put("Title", "Regent");
+  await put("Summary", "Queen");
+  expect(valueOf("Title")).toBe("Regent");
+  expect(refusal()).toBeTruthy();
+  bad.length = 0;
+  await put("Summary", "Queen of Vael");
+  expect(refusal()).toBeNull();
+  expect(JSON.parse(ilse.attributes as string).title).toBe("Regent");
+});
+
+test("a_busy_disk_with_refused_words_is_not_asked_without_a_pause", async () => {
+  await edit();
+  const { sent } = refusing("author_notes");
+  await put("Author's notes", "He did it");
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd !== "update_entry") return Promise.resolve(undefined);
+    sent.push(args.patch as Record<string, string>);
+    return Promise.reject({ kind: "Db", message: "disk busy" });
+  });
+  await put("Summary", "Queen");
+  await new Promise((r) => setTimeout(r, 200));
+  expect(sent.length).toBeLessThan(5);
 });
 
 test("closing_the_universe_saves_the_waiting_edit_first", async () => {

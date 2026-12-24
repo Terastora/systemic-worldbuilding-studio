@@ -49,7 +49,7 @@ beforeEach(() => {
       preview_type_change: [{ description: "Add field 'Rank' (rank)", entries_affected: 0 }],
       apply_type_change: { ...info, schema_version: 5 },
       list_entries: [{ id: "ilse", name: "Ilse", summary: "" }],
-      get_entry: { id: "e1", name: "Edda", type_name: "Characters", box_caption: "", attachments: [], links: [{ id: "varn", name: "House Varn" }, { id: "fen", name: "" }], archived_links: [{ id: "old", name: "Old Ash" }], calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "" }], attributes: '{"title": "Queen", "house": "varn", "allies": ["fen", "varn", "old", "lost"], "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
+      get_entry: { id: "e1", name: "Edda", type_name: "Characters", box_caption: "", sources: "", author_notes: "", attachments: [], links: [{ id: "varn", name: "House Varn" }, { id: "fen", name: "" }], archived_links: [{ id: "old", name: "Old Ash" }], calculated: [{ key: "age", shown: "about 46", needs: [], about: true, how: "" }], attributes: '{"title": "Queen", "house": "varn", "allies": ["fen", "varn", "old", "lost"], "lifespan": {"to": {"entered": "year 970", "ticks": 354050}}}' },
     };
     return Promise.resolve(answers[cmd]);
   });

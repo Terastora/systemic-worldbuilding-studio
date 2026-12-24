@@ -112,7 +112,7 @@ export const T = {
   },
   entryFiles: {
     title: "Entries as files",
-    how: "A copy of every Canon entry as a text file, in the same folders as in the sidebar. It is made for reading: changes to these files don't reach the app.",
+    how: "A copy of every Canon entry as a text file, in the same folders as in the sidebar. It is made for reading: changes to these files don't reach the app. Your author's notes are not in it.",
     keep: "Keep the copy up to date",
     off: "Nothing is written now. The files that are there stay.",
     writing: "Writing…",
@@ -128,7 +128,7 @@ export const T = {
   },
   export: {
     export: "Export",
-    how: "Everything in this universe as one readable JSON file, with the pictures beside it, for use in other programs. To keep a copy for this app, make a backup instead.",
+    how: "Everything in this universe as one readable JSON file, with the pictures beside it, for use in other programs. Your author's notes are in it, so don't give it to readers. To keep a copy for this app, make a backup instead.",
     withHistory: "Include the change history. It also holds text, tags and pictures you have taken away.",
     folder: "Export folder (empty: inside this universe's folder)",
     folderExample: "E:\\Exports",
@@ -353,6 +353,7 @@ export const T = {
     saved: "Saved",
     retrying: "Couldn't save, retrying",
     notSaved: (why: string) => `Couldn't save: ${why}`,
+    notSavedIn: (entry: string, parts: string[]) => `Not saved in ${entry}: ${parts.join(", ")}. Open it to see why.`,
     archived: "This entry is archived: it's hidden from lists and search.",
     deleteForGood: "Delete permanently",
     onlyHere: (timeline: string) => `Changes here apply only to ${timeline}.`,
@@ -742,6 +743,37 @@ export const T = {
     more: "More details",
     fewer: "Fewer details",
     archiveNamed: (entry: string) => `Archive ${entry}`,
+  },
+  sources: {
+    heading: "Sources",
+    ask: "One source to a line: a book, a letter, a song",
+    add: "Add sources…",
+    edit: "Edit the sources",
+    copy: "Copy this source",
+    copyAll: "Copy the sources",
+  },
+  /** What the author notes for themselves. */
+  notes: {
+    heading: "Author's notes",
+    how: "For you alone: not part of the article, nor of your entries as files.",
+    ask: "Plans, doubts, what the reader must not know yet",
+    add: "Write author's notes…",
+    edit: "Edit the author's notes",
+    copy: "Copy the author's notes",
+  },
+  /** What happened to an entry in its world (the button History is its saved versions). */
+  chronology: {
+    heading: "Chronology",
+    begins: "Begins:",
+    ends: "Ends:",
+    oneDay: "Begins and ends:",
+    own: "from this entry's dates",
+    side: (name: string) => `on the side “${name}”`,
+    unread: "This date can't be read, so it stands last.",
+    backwards: "The start is after the end.",
+    all: (n: number) => `Show all ${n}`,
+    edit: "Edit this date",
+    editNamed: (field: string) => `Edit “${field}”`,
   },
   /** Sides of a war, a trial or a match in the fact box. */
   sides: {
