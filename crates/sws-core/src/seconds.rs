@@ -352,6 +352,15 @@ pub(crate) fn damaged(conn: &Connection) -> Result<Vec<String>, CoreError> {
             }
         }
     }
+    let mut read = conn.prepare(
+        "SELECT name FROM timeline WHERE typeof(diverges_at) NOT IN ('integer', 'null') ORDER BY name, id",
+    )?;
+    for name in read.query_map([], |r| r.get::<_, String>(0))? {
+        found.push(format!(
+            "the timeline {}: the date it branches off at can't be read",
+            name?
+        ));
+    }
     let mut read = conn.prepare("SELECT seq, state FROM revision ORDER BY seq")?;
     let mut rows = read.query([])?;
     while let Some(row) = rows.next()? {

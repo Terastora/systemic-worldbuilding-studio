@@ -4,7 +4,7 @@
 //! 2. Each logical record resolves to its row in the nearest timeline that has one.
 //! 3. A tombstone hides the record.
 //! 4. A row inherited from an ancestor is visible only if it may have started before the divergence
-//!    cutoff (`start_lo < cutoff`; the cutoff is the smallest divergence point on the way down).
+//!    cutoff (`start_lo < cutoff`; the cutoff is the smallest divergence point on the way down). One whose dates are damaged has no time to compare.
 //! 5. Inherited facts keep their recorded end dates.
 //! 6. If the nearest version starts after the cutoff it is not visible, and older versions do not reappear.
 //! 7. A relationship is visible only if both participants resolve in the timeline.
@@ -56,6 +56,7 @@ pub(crate) fn versions(extra: &str) -> String {
 
 /// Rules 1-6 for one table (`chain_*` aliases are reserved; the plan guard exempts only them). `key` is the logical id; `start` the lower bound of the earliest start.
 fn visible(table: &str, key: &str, start: &str, extra: &str) -> String {
+    let of = start.trim_end_matches("_from_lo");
     format!(
         "WITH RECURSIVE chain(id, depth, cutoff) AS (
   SELECT id, 0, NULL FROM timeline WHERE id = :tl
@@ -70,7 +71,8 @@ WHERE ({extra})
   AND NOT EXISTS (SELECT 1 FROM {table} o JOIN chain chain_c2 ON o.timeline_id = chain_c2.id
                   WHERE o.{key} = x.{key} AND chain_c2.depth < chain_c.depth)
   AND x.tombstone = 0
-  AND (chain_c.cutoff IS NULL OR x.{start} < chain_c.cutoff)"
+  AND (chain_c.cutoff IS NULL OR (x.{start} < chain_c.cutoff
+       AND typeof(x.{start}) || typeof(x.{of}_from_hi) || typeof(x.{of}_to_lo) || typeof(x.{of}_to_hi) = 'integerintegerintegerinteger'))"
     )
 }
 

@@ -511,3 +511,34 @@ fn the_same_words_in_another_calendar_are_another_date() {
     w.u.update_entry("canon", &w.ada, &patch).unwrap();
     assert_eq!(w.ends()[0], [(500 * DAY, 600 * DAY - 1), to]);
 }
+
+/// Its dates stayed in days, which mean another time in a branch, where the parent's rows end at a second.
+#[test]
+fn a_record_with_damaged_dates_is_not_in_a_branch_and_harms_nothing_there() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    w.db()
+        .execute_batch(
+            "PRAGMA ignore_check_constraints = ON;
+             INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 172800000);
+             UPDATE relationship SET valid_from_lo = 1825, valid_from_hi = 1825, valid_to_lo = 3285, valid_to_hi = 'zz';",
+        )
+        .unwrap();
+    let ties = |w: &Old| w.u.relationships("alt", &w.ada).map(|all| all.len());
+    assert_eq!(ties(&w).unwrap(), 0);
+    w.db()
+        .execute_batch("PRAGMA ignore_check_constraints = ON; UPDATE entity_version SET exists_from_hi = 'zz' WHERE dates_meta <> '{}'")
+        .unwrap();
+    assert!(w.u.entry("alt", &w.ada).unwrap().is_none());
+    // A branch point that is no number is named by the check.
+    let dir = w.tmp.path().join("u");
+    let named = || {
+        validate(&dir)
+            .unwrap()
+            .damage
+            .iter()
+            .any(|d| d.contains("timeline Soon"))
+    };
+    assert!(!named());
+    w.db().execute_batch("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('soon', 'Soon', 'alternate', 'canon', 'soon')").unwrap();
+    assert!(named());
+}
