@@ -44,7 +44,10 @@ In one transaction, after the usual backup. The number is multiplied by 86,400 a
 - **Old and new years beside each other give no hints:** tested with every mixture for three reigns that follow each other.
 - **The hint "couldn't be read" comes with the save**, because the page can't read dates any more. Step 3 brings an answer while typing.
 - **In the chronology (#19) a plain year isn't "unsure":** "year 412" says all the author wanted to say, so it has a full dot and stands where the year begins. "circa", "between", "412-415", "before" and "after" have the hollow one. The words decide; without words (from an import) a whole year or month counts as one date.
-- **An upgraded universe tells the same chronology as before**, recorded with the last version that stored days (`told.json` in `tests/fixtures/before-calendars`). One difference is wanted: a date without words says its day ("year 3 day 1", not "year 3"), since "year 3" now means all of it.
+- **An upgraded universe tells the same chronology as before**, recorded with the last version that stored days (`told.json` in `tests/fixtures/before-calendars`). Two differences are wanted: a date without words says its day ("year 3 day 1", not "year 3"), since "year 3" now means all of it; and what starts later in the very year it ends in ("year 5 day 40" until an old "year 5") is no longer told as the wrong way round.
+- **Typing in one end never touches the other.** An old year at the end closes with its last day when the start is compared with it, so a start within that year is accepted.
+- **An upgrade has the universe for itself.** An older app that has it open would go on writing days where seconds belong, so the upgrade is refused until it is closed there. The database leaves WAL mode for that, which only the last connection can do, and returns to it afterwards. This holds for every migration. Not noticed: a connection to a universe that isn't in WAL mode, as long as that connection does nothing.
+- **A damaged record doesn't stop an upgrade.** What can't be read stays as it was, days included, and `sws validate` names it. A failed upgrade that changed nothing takes its backup away again.
 - **Days per year at creation** changes the main calendar only while it is a plain count.
 - **A damaged calendar in an export doesn't stop the import**; a main calendar that isn't there does.
 
@@ -53,7 +56,7 @@ The migration makes one calendar, "Plain count", with the universe's own days pe
 
 **One difference to settle.** From now on a year without a day means **some time in that year** (first to last day). That is what authors mean, and it ends the false hints of KI-037. Dates stored before keep their first day, because that is what the app told the author it was. 116 of the 196 dates in the test worlds are such years. They look unchanged on the page. The date box says "Counts as the first day of 961" with "Count the whole year", and the calendar's page offers it once for all of them.
 
-**The idea behind this, used three times:** a date whose stored bounds differ from what its words mean now is a **kept date**. It is found by comparing, no mark is stored. Old years, dates kept after a calendar change, and imported dates are all the same case. Consequence for `set_dates`: an end is read again only if its words or calendar changed, or if start and end were the wrong way round before. Words that couldn't be read until now ("circa 412") also stay an open end and join the offer above; nothing is filled in unasked.
+**The idea behind this, used three times:** a date whose stored bounds differ from what its words mean now is a **kept date**. It is found by comparing, no mark is stored. Old years, dates kept after a calendar change, and imported dates are all the same case. Consequence for `set_dates`: an end is read again only if its words or calendar changed, or if its words couldn't be read before and can be now ("circa 412"). Until such dates are saved again they stay an open end and join the offer above.
 
 ## Calendars as data
 ```sql
