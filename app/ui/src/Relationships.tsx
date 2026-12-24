@@ -1,6 +1,6 @@
 import { Network, Pencil, Trash2, Unlink } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { type Category, errorMessage, inheritRelationship, type Moment, type Related, type RelationshipPatch, type RelationshipType, relationships, removeRelationship } from "./api";
+import { type Category, errorMessage, inheritRelationship, type Position, type Related, type RelationshipPatch, type RelationshipType, relationships, removeRelationship } from "./api";
 import AddRelationship, { type Phrase } from "./AddRelationship";
 import { type Editor, parse } from "./EntryEditor";
 import { Sentence } from "./RelationshipEdit";
@@ -58,7 +58,7 @@ const dated = (r: Related) => r.from_lo !== null || r.from_hi !== null || r.to_l
 
 /** A line's dates in years, as the core places them, and in full, as the author typed them. */
 function dates(r: Related): { short: string; full: string } {
-  const years = (lo: Moment | null, hi: Moment | null, typed: string) => {
+  const years = (lo: Position | null, hi: Position | null, typed: string) => {
     if (lo === null || hi === null) return typed;
     return lo.year === hi.year ? lo.year : T.relationships.either(lo.year, hi.year);
   };

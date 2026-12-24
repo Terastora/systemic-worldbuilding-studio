@@ -36,7 +36,7 @@ const ilse: Entry = {
   attributes: '{"title": "Queen"}',
   dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}', dates_unread: [],
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }],
-  archived_links: [], box_caption: "", links: [],
+  archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
   archived: false,
   own_version: true,
   aliases: [],

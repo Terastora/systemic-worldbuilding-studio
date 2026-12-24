@@ -106,6 +106,16 @@ impl Calendars {
         Some((read.lo, read.hi))
     }
 
+    /// How words are understood now, and whether they say one date ("year 412") and not a stretch in which it lies
+    /// ("circa 412", "between 412 and 415"). Without a calendar the main one reads them.
+    pub fn understood(&self, calendar: Option<&str>, text: &str) -> Option<(Bounds, bool)> {
+        let read = match calendar {
+            Some(id) => self.all.get(id)?.as_ref()?.read(text),
+            None => self.main.read(text),
+        };
+        read.ok().map(|read| ((read.lo, read.hi), read.one))
+    }
+
     /// `new` as it is to be stored. Of its ends only the words and the calendar count: with the same ones as in
     /// `old` an end stays as it was, any other is read. If the start was after the end, a change to one of them
     /// reads both again: one was waiting for the other.

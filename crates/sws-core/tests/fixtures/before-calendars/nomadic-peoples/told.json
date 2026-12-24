@@ -1,0 +1,122 @@
+{
+  "canon/01900000-0004-7000-8000-000000000013": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 40 day 1 | \"begins\" | grazes Lambing Ground (01900000-0004-7000-8000-000000000021) | [] |  | []",
+    "year 40 day 92 | \"ends\" | grazes Lambing Ground (01900000-0004-7000-8000-000000000021) | [] |  | []",
+    "year 40 day 92 | \"begins\" | grazes High Säul (01900000-0004-7000-8000-000000000022) | [] |  | []",
+    "year 40 day 183 | \"ends\" | grazes High Säul (01900000-0004-7000-8000-000000000022) | [] |  | []",
+    "year 40 day 183 | \"begins\" | grazes The Red Slope (01900000-0004-7000-8000-000000000023) | [] |  | []",
+    "year 40 day 274 | \"ends\" | grazes The Red Slope (01900000-0004-7000-8000-000000000023) | [] |  | []",
+    "year 40 day 274 | \"begins\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000024) | [] |  | []",
+    "year 41 day 1 | \"ends\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000024) | [] |  | []",
+    "year 41 day 1 | \"begins\" | grazes Lambing Ground (01900000-0004-7000-8000-000000000025) | [] |  | []",
+    "year 41 day 92 | \"ends\" | grazes Lambing Ground (01900000-0004-7000-8000-000000000025) | [] |  | []",
+    "year 41 day 92 | \"begins\" | grazes High Säul (01900000-0004-7000-8000-000000000026) | [] |  | []",
+    "year 41 day 183 | \"ends\" | grazes High Säul (01900000-0004-7000-8000-000000000026) | [] |  | []",
+    "year 41 day 183 | \"begins\" | grazes The Red Slope (01900000-0004-7000-8000-000000000027) | [] |  | []",
+    "year 41 day 260 | \"begins\" | travels with Nine Kettles (01900000-0004-7000-8000-000000000032) | [] |  | []",
+    "year 41 day 274 | \"ends\" | grazes The Red Slope (01900000-0004-7000-8000-000000000027) | [] |  | []",
+    "year 41 day 274 | \"begins\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000028) | [] |  | []",
+    "year 42 day 1 | \"ends\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000028) | [] |  | []",
+    "year 42 day 1 | \"begins\" | grazes Lambing Ground (01900000-0004-7000-8000-000000000029) | [] |  | []",
+    "year 42 day 20 | \"ends\" | travels with Nine Kettles (01900000-0004-7000-8000-000000000032) | [] |  | []",
+    "year 42 day 92 | \"ends\" | grazes Lambing Ground (01900000-0004-7000-8000-000000000029) | [] |  | []",
+    "year 42 day 92 | \"begins\" | grazes High Säul (01900000-0004-7000-8000-00000000002a) | [] |  | []",
+    "year 42 day 183 | \"ends\" | grazes High Säul (01900000-0004-7000-8000-00000000002a) | [] |  | []",
+    "year 42 day 183 | \"begins\" | grazes The Red Slope (01900000-0004-7000-8000-00000000002b) | [] |  | []",
+    "year 42 day 274 | \"ends\" | grazes The Red Slope (01900000-0004-7000-8000-00000000002b) | [] |  | []",
+    "year 42 day 274 | \"begins\" | grazes Lee of the Stones (01900000-0004-7000-8000-00000000002c) | [] |  | []",
+    "year 43 day 1 | \"ends\" | grazes Lee of the Stones (01900000-0004-7000-8000-00000000002c) | [] |  | []",
+    "year 43 day 1 | \"begins\" | grazes Lambing Ground (01900000-0004-7000-8000-00000000002d) | [] |  | []",
+    "year 43 day 92 | \"ends\" | grazes Lambing Ground (01900000-0004-7000-8000-00000000002d) | [] |  | []",
+    "year 43 day 92 | \"begins\" | grazes High Säul (01900000-0004-7000-8000-00000000002e) | [] |  | []",
+    "year 43 day 183 | \"ends\" | grazes High Säul (01900000-0004-7000-8000-00000000002e) | [] |  | []",
+    "year 43 day 183 | \"begins\" | grazes The Red Slope (01900000-0004-7000-8000-00000000002f) | [] |  | []",
+    "year 43 day 260 | \"begins\" | travels with Nine Kettles (01900000-0004-7000-8000-000000000034) | [] |  | []",
+    "year 43 day 274 | \"ends\" | grazes The Red Slope (01900000-0004-7000-8000-00000000002f) | [] |  | []",
+    "year 43 day 274 | \"begins\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000030) | [] |  | []",
+    "year 44 day 1 | \"ends\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000030) | [] |  | []",
+    "year 44 day 20 | \"ends\" | travels with Nine Kettles (01900000-0004-7000-8000-000000000034) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-000000000014": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 41 day 260 | \"begins\" | travels with The Grey Felt (01900000-0004-7000-8000-000000000032) | [] |  | []",
+    "year 41 day 274 | \"begins\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000031) | [] |  | []",
+    "year 42 day 1 | \"ends\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000031) | [] |  | []",
+    "year 42 day 20 | \"ends\" | travels with The Grey Felt (01900000-0004-7000-8000-000000000032) | [] |  | []",
+    "year 43 day 260 | \"begins\" | travels with The Grey Felt (01900000-0004-7000-8000-000000000034) | [] |  | []",
+    "year 43 day 274 | \"begins\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000033) | [] |  | []",
+    "year 44 day 1 | \"ends\" | grazes Lee of the Stones (01900000-0004-7000-8000-000000000033) | [] |  | []",
+    "year 44 day 20 | \"ends\" | travels with The Grey Felt (01900000-0004-7000-8000-000000000034) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-000000000016": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-000000000018": [
+    "between year 42 and year 43 | \"begins\" | taught Udval's granddaughter (01900000-0004-7000-8000-000000000039) | [] |  | [\"unsure\"]"
+  ],
+  "canon/01900000-0004-7000-8000-000000000019": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "between year 42 and year 43 | \"begins\" | learned from Удвал (01900000-0004-7000-8000-000000000039) | [] |  | [\"unsure\"]",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-00000000001a": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 40 day 1 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000021) | [] |  | []",
+    "year 40 day 92 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000021) | [] |  | []",
+    "year 41 day 1 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000025) | [] |  | []",
+    "year 41 day 92 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000025) | [] |  | []",
+    "year 42 day 1 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000029) | [] |  | []",
+    "year 42 day 92 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000029) | [] |  | []",
+    "year 43 day 1 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002d) | [] |  | []",
+    "year 43 day 92 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002d) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-00000000001b": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 40 day 92 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000022) | [] |  | []",
+    "year 40 day 183 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000022) | [] |  | []",
+    "year 41 day 92 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000026) | [] |  | []",
+    "year 41 day 183 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000026) | [] |  | []",
+    "year 42 day 92 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002a) | [] |  | []",
+    "year 42 day 183 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002a) | [] |  | []",
+    "year 43 day 92 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002e) | [] |  | []",
+    "year 43 day 183 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002e) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-00000000001c": [
+    "year 40 day 183 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000023) | [] |  | []",
+    "year 40 day 274 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000023) | [] |  | []",
+    "year 41 day 183 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000027) | [] |  | []",
+    "year 41 day 274 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000027) | [] |  | []",
+    "year 42 day 183 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002b) | [] |  | []",
+    "year 42 day 274 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002b) | [] |  | []",
+    "year 43 day 183 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002f) | [] |  | []",
+    "year 43 day 274 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002f) | [] |  | []"
+  ],
+  "canon/01900000-0004-7000-8000-00000000001d": [
+    "year 40 day 274 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000024) | [] |  | []",
+    "year 41 day 1 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000024) | [] |  | []",
+    "year 41 day 274 | \"begins\" | grazed by Nine Kettles (01900000-0004-7000-8000-000000000031) | [] |  | []",
+    "year 41 day 274 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000028) | [] |  | []",
+    "year 42 day 1 | \"ends\" | grazed by Nine Kettles (01900000-0004-7000-8000-000000000031) | [] |  | []",
+    "year 42 day 1 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000028) | [] |  | []",
+    "year 42 day 274 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002c) | [] |  | []",
+    "year 43 day 1 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-00000000002c) | [] |  | []",
+    "year 43 day 274 | \"begins\" | grazed by Nine Kettles (01900000-0004-7000-8000-000000000033) | [] |  | []",
+    "year 43 day 274 | \"begins\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000030) | [] |  | []",
+    "year 44 day 1 | \"ends\" | grazed by Nine Kettles (01900000-0004-7000-8000-000000000033) | [] |  | []",
+    "year 44 day 1 | \"ends\" | grazed by The Grey Felt (01900000-0004-7000-8000-000000000030) | [] |  | []"
+  ],
+  "canon/01900000-0004-7000-8000-00000000001e": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0004-7000-8000-00000000001f": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ]
+}

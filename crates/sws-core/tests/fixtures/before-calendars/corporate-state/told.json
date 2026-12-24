@@ -1,0 +1,72 @@
+{
+  "canon/01900000-0005-7000-8000-000000000017": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2031 | \"begins\" | owns shares in Dispute Resolution (01900000-0005-7000-8000-000000000026) | [] |  | []",
+    "year 2031 | \"begins\" | owns shares in Order Services (01900000-0005-7000-8000-000000000025) | [] |  | []",
+    "year 2031 | \"begins\" | runs Tower One (01900000-0005-7000-8000-00000000002f) | [] |  | []",
+    "year 2044 | \"begins\" | owns shares in Aquifer & Sons (Pty) Ltd. (01900000-0005-7000-8000-000000000027) | [] |  | []",
+    "year 2049 | \"begins\" | employs Dieter Voss (01900000-0005-7000-8000-00000000002d) | [] |  | []",
+    "year 2050 | \"begins\" | is owned by Staff Pension Fund (01900000-0005-7000-8000-000000000029) | [] |  | []",
+    "year 2061 | \"ends\" | is owned by Staff Pension Fund (01900000-0005-7000-8000-000000000029) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-000000000018": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2044 | \"begins\" | is owned by Meridian Holdings (01900000-0005-7000-8000-000000000027) | [] |  | []",
+    "year 2044 | \"begins\" | is owned by Staff Pension Fund (01900000-0005-7000-8000-000000000028) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-000000000019": [
+    "year 2044 | \"begins\" | owns shares in Aquifer & Sons (Pty) Ltd. (01900000-0005-7000-8000-000000000028) | [] |  | []",
+    "year 2050 | \"begins\" | owns shares in Meridian Holdings (01900000-0005-7000-8000-000000000029) | [] |  | []",
+    "year 2061 | \"ends\" | owns shares in Meridian Holdings (01900000-0005-7000-8000-000000000029) | [] |  | []"
+  ],
+  "canon/01900000-0005-7000-8000-00000000001a": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2031 | \"begins\" | is owned by Meridian Holdings (01900000-0005-7000-8000-000000000025) | [] |  | []",
+    "year 2060 | \"begins\" | employs Worker 88-1203 (01900000-0005-7000-8000-00000000002c) | [] |  | []",
+    "year 2064 day 360 | \"ends\" | employs Worker 88-1203 (01900000-0005-7000-8000-00000000002c) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-00000000001b": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2031 | \"begins\" | is owned by Meridian Holdings (01900000-0005-7000-8000-000000000026) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-00000000001c": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2052 | \"begins\" | manages Dieter Voss (01900000-0005-7000-8000-00000000002a) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-00000000001d": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2049 | \"begins\" | employed by Meridian Holdings (01900000-0005-7000-8000-00000000002d) | [] |  | []",
+    "year 2052 | \"begins\" | reports to Mariam Okafor (01900000-0005-7000-8000-00000000002a) | [] |  | []",
+    "year 2060 | \"begins\" | manages Worker 88-1203 (01900000-0005-7000-8000-00000000002b) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-00000000001e": [
+    "year 2060 | \"begins\" | reports to Dieter Voss (01900000-0005-7000-8000-00000000002b) | [] |  | []",
+    "year 2060 | \"begins\" | employed by Order Services (01900000-0005-7000-8000-00000000002c) | [] |  | []",
+    "year 2064 day 360 | \"ends\" | employed by Order Services (01900000-0005-7000-8000-00000000002c) | [] |  | []"
+  ],
+  "canon/01900000-0005-7000-8000-00000000001f": [
+    "year 3 day 1 | \"begins\" | term | [] |  | []",
+    "year 4 | \"ends\" | term | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-000000000020": [
+    "year 2055 | \"begins\" |  | [] |  | []",
+    "year 2060 | \"ends\" |  | [] |  | []"
+  ],
+  "canon/01900000-0005-7000-8000-000000000021": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2031 | \"begins\" | is run by Meridian Holdings (01900000-0005-7000-8000-00000000002f) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0005-7000-8000-000000000022": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ]
+}

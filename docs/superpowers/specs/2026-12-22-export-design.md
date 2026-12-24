@@ -30,3 +30,5 @@ Published in [docs/formats/universe-export.schema.json](../../formats/universe-e
 
 ## Not included
 Markdown and CSV exports, a button to import.
+
+This export moves a whole universe, so it has the author's notes (`author_notes`), and the page says so. An export made for readers must name the columns it takes and never take `author_notes`; the readable copies in `Entries/` already keep to that.

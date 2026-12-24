@@ -35,8 +35,9 @@ import type { GraphPreset } from "./bindings/GraphPreset";
 import type { GraphQuery } from "./bindings/GraphQuery";
 import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
-import type { PastAttachment } from "./bindings/PastAttachment";
 import type { Moment } from "./bindings/Moment";
+import type { PastAttachment } from "./bindings/PastAttachment";
+import type { Position } from "./bindings/Position";
 import type { PastEntry } from "./bindings/PastEntry";
 import type { Related } from "./bindings/Related";
 import type { RelatedPair } from "./bindings/RelatedPair";
@@ -54,7 +55,7 @@ import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, Moment, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, Moment, PastEntry, Position, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { Attachment, AttachmentEdit, Framing, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphPreset, GraphQuery };
@@ -178,6 +179,8 @@ export const previewRelationshipType = (kind: RelationshipType) => invoke<Change
 export const deleteRelationshipType = (id: string) => write<void>("delete_relationship_type", { id });
 // Relationships as they read from one entry's page. Changes go to one timeline.
 export const relationships = (timeline: string, entry: string) => invoke<Related[]>("relationships", { timeline, entry });
+/** What happened to an entry in its world, earliest first. */
+export const chronology = (timeline: string, entry: string) => invoke<Moment[]>("chronology", { timeline, entry });
 /** Up to `limit` real pairs of a kind, as examples of how it reads. */
 export const relationshipsOfKind = (timeline: string, kind: string, limit: number) => invoke<RelatedPair[]>("relationships_of_kind", { timeline, kind, limit });
 /** `inverse`: the other entry is the source ("ruled by"). */

@@ -18,6 +18,7 @@ use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
 use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe};
 
+pub(crate) mod chronology;
 pub(crate) mod graph;
 pub(crate) mod presets;
 
@@ -109,7 +110,7 @@ pub struct RelatedEntry {
 /// Where a date stands in the main calendar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub struct Moment {
+pub struct Position {
     /// The year, and how much of it has gone by. Only for drawing: it is rounded.
     pub at: f64,
     /// The year as it is written, without the word "year".
@@ -134,10 +135,10 @@ pub struct Related {
     pub from: String,
     pub to: String,
     /// The earliest and latest each end can be; `None` is open. A whole year counts as its beginning here.
-    pub from_lo: Option<Moment>,
-    pub from_hi: Option<Moment>,
-    pub to_lo: Option<Moment>,
-    pub to_hi: Option<Moment>,
+    pub from_lo: Option<Position>,
+    pub from_hi: Option<Position>,
+    pub to_lo: Option<Position>,
+    pub to_hi: Option<Position>,
     pub strength: Option<f64>,
     pub status: String,
     pub canon_status: String,
@@ -587,7 +588,7 @@ impl<'a> Look<'a> {
             [lo, if whole_year { lo } else { hi }].map(|at| {
                 let exact = format!("{:016x}", at.abs_diff(i64::MIN));
                 let (at, year) = calendar.place(at)?;
-                Some(Moment { at, year, exact })
+                Some(Position { at, year, exact })
             })
         };
         let ([from_lo, from_hi], [to_lo, to_hi]) = (moments(row.from), moments(row.to));
@@ -1260,13 +1261,20 @@ impl Universe {
         Ok(())
     }
 
-    /// An entry's relationships as they read from its page, those taken out of this timeline included.
-    pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
-        self.shown_entry(timeline, entry)?;
+    /// An entry's relationships in a timeline; one from an entry to itself comes up once.
+    fn shown_rows(&self, timeline: &str, entry: &str) -> Result<Vec<Row>, CoreError> {
         let of = named_params! {":tl": timeline, ":id": entry};
         let mut rows = self.rows(&resolved_from("source_id", "x.source_id = :id"), of)?;
         let filter = format!("x.target_id = :id{OTHERS}");
         rows.extend(self.rows(&resolved_from("target_id", &filter), of)?);
+        Ok(rows)
+    }
+
+    /// An entry's relationships as they read from its page, those taken out of this timeline included.
+    pub fn relationships(&self, timeline: &str, entry: &str) -> Result<Vec<Related>, CoreError> {
+        self.shown_entry(timeline, entry)?;
+        let of = named_params! {":tl": timeline, ":id": entry};
+        let mut rows = self.shown_rows(timeline, entry)?;
         for row in self.rows(REMOVED_SQL, of)? {
             if self.is_inherited(timeline, &row.lineage)? {
                 rows.push(row);

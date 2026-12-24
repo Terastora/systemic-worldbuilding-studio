@@ -21,14 +21,14 @@ const ilse = {
   id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "Queen", canon_status: "canon", canon_label: "Canon", archived: false, own_version: true, aliases: ["Owl"], tags: ["coast"],
   body_md: "## Youth\n\nBorn in [Saltmarch](swu://entity/salt).\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] one",
   calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"calendar":"plain","entered":"soon"}}', dates_unread: ["from"],
-  linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], archived_links: [], box_caption: "", links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
+  linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
   attachments: [
     { sha256: "aa", name: "harbour.png", caption: "The harbour", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {} },
     { sha256: "bb", name: "arms.png", caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 340, height: 380, in_box: false, framing: {} },
     { sha256: "cc", name: "ledger.pdf", caption: "Tolls", picture: false, kind: "PDF", bytes: 3e6, width: 0, height: 0, in_box: false, framing: {} },
   ],
 };
-const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], archived_links: [], box_caption: "", links: [], attachments: [], calculated: [] };
+const salt = { ...ilse, id: "salt", name: "Saltmarch", body_md: "", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], attachments: [], calculated: [] };
 const kinds = [{
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "", inverse_past: "", by_field: { field: "f-rank", words: {} } },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,

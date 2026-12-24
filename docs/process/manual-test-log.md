@@ -729,3 +729,40 @@ A release build of `3e25965` and a universe of schema version 12, dark mode, 140
 | 8 | Open the other entry | Pass: its page shows the relationship |
 
 Found and fixed after the run, not run again by hand: kinds without a verb read "Who married to it" in the type editor, and in the narrow panel the line for someone new opened under the last side instead of its own. The corrections from the review came after this run too.
+
+After the review, a release build of `ac56e0f`:
+
+| # | Step | Result |
+|---|---|---|
+| 9 | Add someone to a side by "who?" | Pass: the line opens under its side |
+| 10 | Look for someone who is on it | Pass: "already on this side" stands at Maud of Vail |
+| 11 | Type a new name | Pass: only "New Noble" is offered |
+| 12 | Switch to Facts while someone is being added | Pass: the person waits under "Not on a side yet" and shows under Relationships |
+
+## 2026-12-24: chronology, Windows 11 Pro 10.0.26300
+
+A release build of `f857f7c` and a scratch universe, dark mode, 1400×900, with real mouse and key events through the web view's debugging port.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Open the facts of a noble with four dates and a relationship | Pass: in the right order |
+| 2 | Open a holding with five holders, one with an uncertain start and one disputed | Pass: the uncertain one has a hollow dot and stands first; the disputed one is marked, "Claimed by House Vail" |
+| 3 | Right-click an own date, "Edit this date" | Pass: editing opens with the focus in the From box |
+| 4 | Change it, then Ctrl+Z | Pass: the line moves at once, one undo puts it back |
+| 5 | Right-click own dates and relationship lines, on the date and on the name | Pass: the full menu each time |
+
+Changed after this run, not run again by hand: "Begins:" and "Ends:" stand first, the kind is named only where the sentence doesn't say it, and From and "Born" on one day are one line. Not tried: more than 12 lines, unreadable dates, another timeline, keyboard only, a narrow window, the light theme, Linux, a screen reader.
+
+## 2026-12-24: sources and author's notes, Windows 11 Pro 10.0.26300
+
+A release build of `c151029`, otherwise as for the chronology.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Right-click the page, "Add sources…" | Pass: the full menu; editing opens with the focus in the box |
+| 2 | Write two sources, one to a line; write notes and go to the overview at once | Pass: both are there on coming back |
+| 3 | Right-click a source, and the notes | Pass: editing and copying first, then the page's menu |
+| 4 | Ctrl+Z, then Ctrl+Y | Pass: takes back the notes ("Undone: Author's notes") and brings them back |
+| 5 | Look into `Entries/` | Pass: `Osric.md` has the sources; the notes are in no file |
+
+Not tried: export, another timeline, an archived entry, a narrow window, the light theme, Linux, a screen reader.

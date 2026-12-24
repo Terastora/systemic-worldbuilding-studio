@@ -43,6 +43,8 @@ In one transaction, after the usual backup. The number is multiplied by 86,400 a
 - **The page sorts by text, not by numbers:** where a date stands comes with `exact`, a text that sorts as the date does. The sides of a war order people by it (#19).
 - **Old and new years beside each other give no hints:** tested with every mixture for three reigns that follow each other.
 - **The hint "couldn't be read" comes with the save**, because the page can't read dates any more. Step 3 brings an answer while typing.
+- **In the chronology (#19) a plain year isn't "unsure":** "year 412" says all the author wanted to say, so it has a full dot and stands where the year begins. "circa", "between", "412-415", "before" and "after" have the hollow one. The words decide; without words (from an import) a whole year or month counts as one date.
+- **An upgraded universe tells the same chronology as before**, recorded with the last version that stored days (`told.json` in `tests/fixtures/before-calendars`). One difference is wanted: a date without words says its day ("year 3 day 1", not "year 3"), since "year 3" now means all of it.
 - **Days per year at creation** changes the main calendar only while it is a plain count.
 - **A damaged calendar in an export doesn't stop the import**; a main calendar that isn't there does.
 

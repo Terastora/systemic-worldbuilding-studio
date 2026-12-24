@@ -19,7 +19,7 @@ beforeEach(() => {
   saved = [];
   maud = {
     id: "maud", type_id: "noble", type_name: "Noble", name: "Maud", summary: "Queen for twenty years", body_md: "She rode north.", canon_status: "canon", canon_label: "Canon",
-    attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968"}}', dates_unread: [], linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], archived_links: [], box_caption: "", links: [], archived: false, own_version: true,
+    attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968"}}', dates_unread: [], linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true,
     aliases: ["Owl"], tags: ["coast"], calculated: [], attachments: [{ sha256: "aa", name: "maud.png", caption: "", picture: true, kind: "PNG", bytes: 9, width: 10, height: 10, in_box: false, framing: {} }],
   };
   invoke.mockReset();
@@ -79,6 +79,11 @@ const refuses = vi.spyOn(MarkdownSerializer.prototype, "serialize").mockImplemen
   });
   act(() => void editor.commands.insertContentAt(0, "<p>Lost?</p>"));
   refuses.mockRestore();
+  // A save of something else doesn't have it either.
+  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Regent" } });
+  fireEvent.blur(screen.getByRole("textbox", { name: "Summary" }));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  expect(maud.summary).toBe("Regent");
   await click(button("Facts"));
   expect(button("Article").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getAllByText(/can't be written/).length).toBeGreaterThan(0);

@@ -14,6 +14,8 @@ use sws_core::{Universe, import};
 mod before;
 #[path = "common/shown.rs"]
 mod shown;
+#[path = "common/told.rs"]
+mod told;
 use before::{make_v12, recorded};
 use shown::{Seams, shown};
 
@@ -37,6 +39,12 @@ fn compare(dir: &Path, world: &Path) {
     let was: BTreeMap<String, Value> = serde_json::from_str(&was).unwrap();
     let mut now = shown(dir, &Seams { unread, place });
     for (place, page) in &mut now {
+        // Sources and notes are younger than the recordings.
+        for new in ["sources", "author_notes"] {
+            if page[new] == "" {
+                page.as_object_mut().unwrap().remove(new);
+            }
+        }
         if place.ends_with("/page") {
             // How the page now learns of the hints that are compared above.
             page.as_object_mut()
@@ -122,4 +130,37 @@ fn an_old_export_shows_the_same_as_before() {
     for world in recorded() {
         compare(Path::new(&import(&world, tmp.path()).unwrap().path), &world);
     }
+}
+
+/// Recorded by the version before this one too, with its migrations up to 0013.
+#[test]
+fn the_chronology_tells_the_same_as_before() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut differ = vec![];
+    for world in recorded() {
+        let was = std::fs::read_to_string(world.join("told.json")).unwrap();
+        let was: BTreeMap<String, Vec<String>> = serde_json::from_str(&was).unwrap();
+        let dir = tmp.path().join(world.file_name().unwrap());
+        drop(make_v12(&world, &dir));
+        let imported = import(&world, &tmp.path().join("imported")).unwrap().path;
+        for dir in [&dir, Path::new(&imported)] {
+            let now = told::told(dir);
+            assert!(was.keys().eq(now.keys()));
+            for (place, was) in &was {
+                if *was != now[place] {
+                    let (was, now) = (was.join("\n    "), now[place].join("\n    "));
+                    differ.push(format!(
+                        "{} {place}\n  was\n    {was}\n  now\n    {now}",
+                        dir.display()
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        differ.is_empty(),
+        "{} differ\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
 }

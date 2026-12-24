@@ -104,6 +104,12 @@ fn days_of(text: &str, days: u32) -> Option<Bounds> {
     (a <= b).then_some((a, b))
 }
 
+/// What the chronology made of words before version 14, in seconds. It also placed an entry's "between A and B" and
+/// a date kept as plain text, which nothing else could read, so that no bounds were stored for them.
+pub(crate) fn read_before(text: &str, year_days: u32) -> Option<Bounds> {
+    days_of(text, year_days).and_then(both)
+}
+
 /// One end of a date, as it was: its parts, and the day its words were read as.
 struct End<'a> {
     parts: Parts<'a>,

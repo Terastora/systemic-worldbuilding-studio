@@ -15,7 +15,15 @@ dates_unread: Array<string>,
 /**
  * The text under the pictures of the fact box, in Markdown.
  */
-box_caption: string, linked_from: Array<EntrySummary>, 
+box_caption: string, 
+/**
+ * One to a line, as typed.
+ */
+sources: string, 
+/**
+ * What the author notes for themselves: only for the entry's own page, never for anything made for readers.
+ */
+author_notes: string, linked_from: Array<EntrySummary>, 
 /**
  * The entries its texts and fields link to that are live in this timeline.
  */

@@ -23,6 +23,8 @@ pub struct Reading {
     pub width: Option<String>,
     /// The same year in the era that had begun by then.
     pub also: Option<String>,
+    /// What it says is one date, or one name.
+    pub(crate) one: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -410,7 +412,10 @@ impl Counted {
             _ if pieces.iter().any(|p| is_to(&p.item)) => self.range(text, pieces, false),
             _ => {
                 let said = self.said(&self.parts(pieces)?)?;
-                Ok(self.reading((said.lo, said.latest()), said.text.clone(), &[&said]))
+                Ok(Reading {
+                    one: true,
+                    ..self.reading((said.lo, said.latest()), said.text.clone(), &[&said])
+                })
             }
         }
     }
@@ -424,6 +429,7 @@ impl Counted {
             era: assumed.then(|| self.rules.eras[0].short.clone()),
             width: None,
             also: said.iter().rev().find_map(|s| s.also.clone()),
+            one: false,
         }
     }
 
@@ -1387,6 +1393,7 @@ pub(super) fn read_name(names: &[Named], text: &str) -> Result<Reading, Refusal>
             era: None,
             width: None,
             also: None,
+            one: true,
         });
     }
     let text = text.trim();

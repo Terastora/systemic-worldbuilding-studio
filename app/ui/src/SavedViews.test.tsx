@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 9, created_at: "2026-12-21T00:00:00Z", archived: false };
 const page = (id: string) => ({
   id, type_id: "house", type_name: "House", name: "The Crown", summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}",
-  dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
+  dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
 });
 const kind = (id: string, name: string) => ({
   id, key: id, name, forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null }, directed: true, acyclic: false,
