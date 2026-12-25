@@ -217,3 +217,21 @@ fn help_works_after_a_command_and_a_closed_pipe_is_no_failure() {
     drop(child.stdout.take());
     assert_eq!(child.wait().unwrap().code(), Some(0));
 }
+
+#[test]
+fn migrate_is_refused_while_the_universe_is_open_elsewhere() {
+    let tmp = vael();
+    let conn = db(&tmp.path().join("Vael"));
+    conn.execute(
+        "UPDATE universe_meta SET value = '13' WHERE key = 'schema_version'",
+        [],
+    )
+    .unwrap();
+    let (_, stderr, code) = sws(tmp.path(), &["migrate", "Vael"]);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.contains("open in another window or program"),
+        "{stderr}"
+    );
+    assert!(!tmp.path().join("Vael/backups").exists());
+}

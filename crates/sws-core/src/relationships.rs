@@ -10,10 +10,11 @@ use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
 use crate::browse::BY_IDS;
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, bounds, crossed, unread, whole};
 use crate::entries::{json_object, refused};
 use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
-use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe, plain_count_ticks};
+use crate::{ChangeOp, CoreError, FieldDef, FieldError, FieldKind, Universe};
 
 pub(crate) mod chronology;
 pub(crate) mod graph;
@@ -104,6 +105,18 @@ pub struct RelatedEntry {
     pub archived: bool,
 }
 
+/// Where a date stands in the main calendar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Position {
+    /// The year, and how much of it has gone by. Only for drawing: it is rounded.
+    pub at: f64,
+    /// The year as it is written, without the word "year".
+    pub year: String,
+    /// For sorting, as text: the earlier one comes first. A page would round the number.
+    pub exact: String,
+}
+
 /// A relationship as it reads from one entry's page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -119,15 +132,11 @@ pub struct Related {
     /// As typed; empty if nothing was.
     pub from: String,
     pub to: String,
-    /// The earliest and latest each end can be; `None` is open.
-    #[ts(type = "number | null")]
-    pub from_lo: Option<i64>,
-    #[ts(type = "number | null")]
-    pub from_hi: Option<i64>,
-    #[ts(type = "number | null")]
-    pub to_lo: Option<i64>,
-    #[ts(type = "number | null")]
-    pub to_hi: Option<i64>,
+    /// The earliest and latest each end can be; `None` is open. A whole year counts as its beginning here.
+    pub from_lo: Option<Position>,
+    pub from_hi: Option<Position>,
+    pub to_lo: Option<Position>,
+    pub to_hi: Option<Position>,
     pub strength: Option<f64>,
     pub status: String,
     pub canon_status: String,
@@ -155,6 +164,10 @@ pub struct RelationshipPatch {
     pub from: Option<String>,
     #[ts(optional)]
     pub to: Option<String>,
+    /// The ends whose words are to be read again although they stay the same; see `DateLook::anew`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub anew: Vec<String>,
     /// `null` clears it.
     #[serde(deserialize_with = "given")]
     #[ts(optional, type = "number | null")]
@@ -177,9 +190,6 @@ fn given<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<f64>>, D::Erro
     Option::deserialize(d).map(Some)
 }
 
-const OPEN_START: (i64, i64) = (i64::MIN, i64::MIN);
-const OPEN_END: (i64, i64) = (i64::MAX, i64::MAX);
-
 /// A row of `relationship`.
 #[derive(Debug, Clone, PartialEq)]
 struct Row {
@@ -188,8 +198,8 @@ struct Row {
     kind: String,
     source: String,
     target: String,
-    from: (i64, i64),
-    to: (i64, i64),
+    from: Bounds,
+    to: Bounds,
     dates: String,
     strength: Option<f64>,
     canon_status: String,
@@ -224,37 +234,19 @@ impl Row {
         })
     }
 
+    fn whole_dates(&self) -> Map<String, Value> {
+        whole(&self.dates, self.from, self.to)
+    }
+
     /// The time it certainly lasted: `None` for a claim, no time at all, or dates that can't be read or make no
     /// sense.
-    fn certain(&self, days: u32) -> Option<(i64, i64)> {
+    fn certain(&self) -> Option<Bounds> {
         let (from, to) = (self.from.1, self.to.0);
-        let fact = self.perspective.is_none() && from < to;
-        (fact && self.unread(days).is_empty() && !self.backwards(days)).then_some((from, to))
-    }
-
-    /// Whether the start, as typed, is after the end. The bounds are older then, or open.
-    fn backwards(&self, days: u32) -> bool {
-        let dates = object(&self.dates);
-        let typed = |end| span(entered(&dates, end), days);
-        matches!((typed("from"), typed("to")), (Some(from), Some(to)) if from.0 > to.1)
-    }
-
-    /// The ends that hold a text that can't be read, and are open because of it. (An import may have dates in
-    /// words this app doesn't know, with bounds: those are fine.)
-    fn unread(&self, days: u32) -> Vec<&'static str> {
-        if self.from != OPEN_START && self.to != OPEN_END {
-            return vec![];
+        if self.perspective.is_some() || from >= to {
+            return None;
         }
-        let dates = object(&self.dates);
-        let ends = [
-            ("from", self.from == OPEN_START),
-            ("to", self.to == OPEN_END),
-        ];
-        let unread = ends.into_iter().filter(|(end, open)| {
-            let text = entered(&dates, end);
-            *open && !text.trim().is_empty() && span(text, days).is_none()
-        });
-        unread.map(|(end, _)| end).collect()
+        let dates = self.whole_dates();
+        (unread(&dates).is_empty() && !crossed(&dates)).then_some((from, to))
     }
 }
 
@@ -268,21 +260,9 @@ pub(crate) fn entered<'a>(dates: &'a Map<String, Value>, end: &str) -> &'a str {
     text.and_then(Value::as_str).unwrap_or_default()
 }
 
-/// The earliest and latest a typed date can be: one moment, or "between A and B".
-fn span(text: &str, days: u32) -> Option<(i64, i64)> {
-    let words = text.to_lowercase();
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    let Some(both) = words.strip_prefix("between ") else {
-        return plain_count_ticks(&words, days).map(|t| (t, t));
-    };
-    let (a, b) = both.split_once(" and ")?;
-    let (a, b) = (plain_count_ticks(a, days)?, plain_count_ticks(b, days)?);
-    (a <= b).then_some((a, b))
-}
-
 /// The stretches in which more than `limit` of `spans` hold at once. An end is the first moment after.
-fn crowded(spans: &[(i64, i64)], limit: u32) -> Vec<(i64, i64)> {
-    let mut steps: Vec<(i64, i64)> = spans
+fn crowded(spans: &[Bounds], limit: u32) -> Vec<Bounds> {
+    let mut steps: Vec<Bounds> = spans
         .iter()
         .flat_map(|(from, to)| [(*from, 1), (*to, -1)])
         .collect();
@@ -377,8 +357,8 @@ struct Life {
     type_id: String,
     type_name: String,
     archived: bool,
-    from: (i64, i64),
-    to: (i64, i64),
+    from: Bounds,
+    to: Bounds,
     dates: String,
     canon_status: String,
     attributes: String,
@@ -388,10 +368,10 @@ struct Life {
 struct Look<'a> {
     u: &'a Universe,
     timeline: &'a str,
-    days: u32,
+    calendars: Calendars,
     rules: HashMap<String, Rules>,
     lives: HashMap<String, Life>,
-    crowds: HashMap<Place, Vec<(i64, i64)>>,
+    crowds: HashMap<Place, Vec<Bounds>>,
 }
 
 impl<'a> Look<'a> {
@@ -399,7 +379,7 @@ impl<'a> Look<'a> {
         Ok(Look {
             u,
             timeline,
-            days: u.calendar_year_days()?,
+            calendars: u.calendars()?,
             rules: HashMap::new(),
             lives: HashMap::new(),
             crowds: HashMap::new(),
@@ -500,12 +480,12 @@ impl<'a> Look<'a> {
 
     /// The same, if `rows` are all there are of their kind here.
     fn prepare_limits(&mut self, rows: &[Row]) {
-        let mut spans: HashMap<Place, (u32, Vec<(i64, i64)>)> = HashMap::new();
+        let mut spans: HashMap<Place, (u32, Vec<Bounds>)> = HashMap::new();
         for row in rows {
             for (end, id, limit) in self.rules[&row.kind].limits(row) {
                 let of = spans.entry((row.kind.clone(), end, id.into()));
                 let of = of.or_insert((limit, vec![]));
-                of.1.extend(row.certain(self.days));
+                of.1.extend(row.certain());
             }
         }
         let crowds = spans
@@ -517,7 +497,7 @@ impl<'a> Look<'a> {
     /// Whether `row` holds at a moment when its entry `id` has more than allowed.
     fn is_crowded(&self, row: &Row, end: End, id: &str) -> bool {
         let crowds = self.crowds.get(&(row.kind.clone(), end, id.to_string()));
-        let Some((from, to)) = row.certain(self.days) else {
+        let Some((from, to)) = row.certain() else {
             return false;
         };
         crowds.is_some_and(|c| c.iter().any(|c| c.0 < to && from < c.1))
@@ -546,13 +526,14 @@ impl<'a> Look<'a> {
                 );
             }
         }
-        for end in row.unread(self.days) {
+        let dates = row.whole_dates();
+        for end in unread(&dates) {
             add(
                 end,
                 "This date couldn't be read; use \"year N\", \"year N day D\" or \"between A and B\"".into(),
             );
         }
-        let backwards = row.backwards(self.days);
+        let backwards = self.calendars.backwards(&dates);
         if backwards {
             add("dates", "The start is after the end".into());
         }
@@ -562,7 +543,7 @@ impl<'a> Look<'a> {
         ];
         for (_, id) in must.into_iter().filter(|(must, _)| *must && !backwards) {
             if let Some(life) = self.lives.get(id) {
-                for message in outside(row, life) {
+                for message in outside(row, life, &self.calendars) {
                     add("dates", message);
                 }
             }
@@ -603,7 +584,16 @@ impl<'a> Look<'a> {
             .and_then(|by| fields.iter().find(|f| f.id == by.field))
             .and_then(|f| values.get(&f.key)?.as_str());
         let dates = object(&row.dates);
-        let bound = |at: i64, open: i64| (at != open).then_some(at);
+        let calendar = &self.calendars.main;
+        let moments = |(lo, hi): Bounds| {
+            let whole_year = calendar.year_at(lo) == Some((lo, hi));
+            [lo, if whole_year { lo } else { hi }].map(|at| {
+                let exact = format!("{:016x}", at.abs_diff(i64::MIN));
+                let (at, year) = calendar.place(at)?;
+                Some(Position { at, year, exact })
+            })
+        };
+        let ([from_lo, from_hi], [to_lo, to_hi]) = (moments(row.from), moments(row.to));
         Ok(Related {
             kind: row.kind.clone(),
             inverse,
@@ -611,10 +601,10 @@ impl<'a> Look<'a> {
             other: self.entry(other)?,
             from: entered(&dates, "from").into(),
             to: entered(&dates, "to").into(),
-            from_lo: bound(row.from.0, i64::MIN),
-            from_hi: bound(row.from.1, i64::MIN),
-            to_lo: bound(row.to.0, i64::MAX),
-            to_hi: bound(row.to.1, i64::MAX),
+            from_lo,
+            from_hi,
+            to_lo,
+            to_hi,
             claimed_by: row
                 .perspective
                 .as_ref()
@@ -634,17 +624,17 @@ impl<'a> Look<'a> {
     }
 
     /// The order on a page: by the kind's name, the side, the words, the start and the other entry.
-    fn in_order(&self, mut lines: Vec<Related>) -> Vec<Related> {
-        lines.sort_by_cached_key(|r| {
+    fn in_order(&self, mut lines: Vec<(i64, Related)>) -> Vec<Related> {
+        lines.sort_by_cached_key(|(start, r)| {
             (
                 self.rules[&r.kind].kind.name.to_lowercase(),
                 r.kind.clone(),
                 r.inverse,
                 r.phrase.clone(),
-                (r.from_lo, r.other.name.to_lowercase(), r.id.clone()),
+                (*start, r.other.name.to_lowercase(), r.id.clone()),
             )
         });
-        lines
+        lines.into_iter().map(|(_, r)| r).collect()
     }
 
     /// An entry a page names. One that isn't in this timeline goes by the name it has elsewhere.
@@ -696,8 +686,11 @@ impl EveryRelationship<'_> {
         values: &Map<String, Value>,
     ) -> Result<Vec<Related>, CoreError> {
         let rows = self.of.get(entry).into_iter().flatten();
-        let lines = rows.map(|i| self.look.line(entry, fields, values, self.rows[*i].clone()));
-        Ok(self.look.in_order(lines.collect::<Result<_, _>>()?))
+        let lines = rows.map(|i| {
+            let row = self.rows[*i].clone();
+            Ok((row.from.0, self.look.line(entry, fields, values, row)?))
+        });
+        Ok(self.look.in_order(lines.collect::<Result<_, CoreError>>()?))
     }
 }
 
@@ -714,8 +707,16 @@ fn not_allowed(kind: &RelationshipType, name: &str, type_name: &str) -> String {
 }
 
 /// How a relationship certainly goes beyond the life of an entry. An open end isn't compared (KI-010).
-fn outside(row: &Row, life: &Life) -> Vec<String> {
-    let dates = object(&life.dates);
+fn outside(row: &Row, life: &Life, calendars: &Calendars) -> Vec<String> {
+    let dates = whole(&life.dates, life.from, life.to);
+    // A year from before that is stored as its first day ends with its last one. An end that lies before its start
+    // isn't in force: `to` is another one then.
+    let closes = |dates: &Map<String, Value>, to: Bounds| {
+        let own = bounds(dates, "to") == Some(to);
+        let meant = own.then(|| calendars.meant(dates, "to")).flatten();
+        meant.unwrap_or(to).1
+    };
+    let (row_ends, life_ends) = (closes(&row.whole_dates(), row.to), closes(&dates, life.to));
     let who = |end: &str| match entered(&dates, end) {
         "" => named(&life.name).to_string(),
         date => format!("{} ({end} {date})", named(&life.name)),
@@ -724,12 +725,12 @@ fn outside(row: &Row, life: &Life) -> Vec<String> {
     let mut out = vec![];
     if starts && row.from.1 < life.from.0 {
         out.push(format!("This starts before {}", who("from")));
-    } else if ends && row.to.1 < life.from.0 {
+    } else if ends && row_ends < life.from.0 {
         out.push(format!("This ends before {}", who("from")));
     }
-    if starts && row.from.0 > life.to.1 {
+    if starts && row.from.0 > life_ends {
         out.push(format!("This starts after {}", who("to")));
-    } else if ends && row.to.0 > life.to.1 {
+    } else if ends && row.to.0 > life_ends {
         out.push(format!("This lasts longer than {}", who("to")));
     }
     out
@@ -1196,6 +1197,17 @@ impl Universe {
         Ok(shown.into_iter().next())
     }
 
+    /// The kind's own values and the dates of a relationship as the timeline shows it; nothing if it doesn't.
+    pub(crate) fn relationship_dates(
+        &self,
+        timeline: &str,
+        id: &str,
+    ) -> Result<[Map<String, Value>; 2], CoreError> {
+        let row = self.shown_row(timeline, id)?;
+        let dates = row.map(|r| [object(&r.metadata), r.whole_dates()]);
+        Ok(dates.unwrap_or_default())
+    }
+
     /// Whether the timelines above have it, so that this one must say if it doesn't.
     fn is_inherited(&self, timeline: &str, id: &str) -> Result<bool, CoreError> {
         let above = self.rows(ABOVE_SQL, [id, timeline])?;
@@ -1362,9 +1374,10 @@ impl Universe {
                 true => vec![],
                 false => look.problems(&row)?,
             };
+            let start = row.from.0;
             let mut related = look.line(entry, &fields, &page.attributes, row)?;
             related.problems = problems;
-            out.push(related);
+            out.push((start, related));
         }
         Ok(look.in_order(out))
     }
@@ -1475,8 +1488,15 @@ impl Universe {
             row.strength = strength;
         }
         if let Some(metadata) = &patch.metadata {
-            json_object(metadata, "the kind's own values")?;
-            row.metadata = metadata.clone();
+            let mut values = json_object(metadata, "the kind's own values")?;
+            let calendars = self.calendars()?;
+            let sent = values.clone();
+            calendars.settle_values(&mut values, &object(&row.metadata));
+            // Without a new date it stays as it was sent, to the letter.
+            row.metadata = match values == sent {
+                true => metadata.clone(),
+                false => Value::Object(values).to_string(),
+            };
         }
         if let Some(source) = &patch.source {
             row.source_ref = Some(source.clone()).filter(|s| !s.is_empty());
@@ -1513,34 +1533,24 @@ impl Universe {
     /// The typed text is always kept. An end that can't be read is open; a start after the end leaves the
     /// last dates that made sense.
     fn set_dates(&self, row: &mut Row, patch: &RelationshipPatch) -> Result<(), CoreError> {
-        let days = self.calendar_year_days()?;
-        let mut dates = object(&row.dates);
-        // The same words again change nothing: an import may have bounds for words this app can't read.
-        let new =
-            |end: &str, text: &Option<String>| text.clone().filter(|t| t != entered(&dates, end));
-        let (new_from, new_to) = (new("from", &patch.from), new("to", &patch.to));
-        if new_from.is_none() && new_to.is_none() {
-            return Ok(());
+        let old = row.whole_dates();
+        let mut new = old.clone();
+        for (end, text) in [("from", &patch.from), ("to", &patch.to)] {
+            if let Some(text) = text.as_ref().filter(|t| *t != entered(&old, end)) {
+                new.insert(end.into(), json!({"entered": text}));
+            }
+            if let Some(Value::Object(of_end)) = new.get_mut(end)
+                && patch.anew.iter().any(|e| e == end)
+            {
+                of_end.insert("anew".into(), true.into());
+            }
         }
-        let mut read = |end: &str, new: &Option<String>, stored, open| {
-            match new.as_deref() {
-                Some(text) if text.trim().is_empty() => _ = dates.remove(end),
-                Some(text) => _ = dates.insert(end.into(), json!({"entered": text})),
-                None => {}
-            }
-            // Read again even if only the other end changed: this one may have been waiting for it.
-            match span(entered(&dates, end), days) {
-                Some(span) => span,
-                None if new.is_some() => open,
-                None => stored,
-            }
-        };
-        let from = read("from", &new_from, row.from, OPEN_START);
-        let to = read("to", &new_to, row.to, OPEN_END);
-        row.dates = Value::Object(dates).to_string();
-        if from.0 <= to.1 {
-            // It can't have started after the latest end.
-            (row.from, row.to) = ((from.0, from.1.min(to.1)), to);
+        if new != old {
+            let calendars = self.calendars()?;
+            let dates = calendars.settle(&new, &old);
+            let meta;
+            (row.from, row.to, meta) = calendars.part(dates, (row.from, row.to));
+            row.dates = Value::Object(meta).to_string();
         }
         Ok(())
     }

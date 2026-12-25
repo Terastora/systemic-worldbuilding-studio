@@ -9,6 +9,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::calculated::Source;
+use crate::dates::{unread, whole};
 use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
 use crate::{Attachment, Calculated, CoreError, Universe, links};
@@ -60,6 +61,8 @@ pub struct Entry {
     pub canon_label: String,
     pub attributes: String,
     pub dates_meta: String,
+    /// Which of "from" and "to" have words that couldn't be read. Those ends are open.
+    pub dates_unread: Vec<String>,
     /// The text under the pictures of the fact box, in Markdown.
     pub box_caption: String,
     /// One to a line, as typed.
@@ -181,7 +184,8 @@ impl Universe {
         let sql = format!(
             "SELECT x.entity_id, e.type_id, t.name, x.name, x.summary, x.body_md, x.canon_status, s.label,
                     x.attributes, x.dates_meta, e.archived_at IS NOT NULL, x.timeline_id = :tl, x.box_caption,
-                    x.timeline_id, x.vid, coalesce(x.source_ref, ''), x.author_notes
+                    x.timeline_id, x.vid, x.exists_from_lo, x.exists_from_hi, x.exists_to_lo, x.exists_to_hi,
+                    coalesce(x.source_ref, ''), x.author_notes
              FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
              JOIN canon_status s ON s.key = x.canon_status",
             resolved(Fact::Entity, "x.entity_id = :id")
@@ -200,9 +204,10 @@ impl Universe {
                     canon_label: r.get(7)?,
                     attributes: r.get(8)?,
                     dates_meta: r.get(9)?,
+                    dates_unread: Vec::new(),
                     box_caption: r.get(12)?,
-                    sources: r.get(15)?,
-                    author_notes: r.get(16)?,
+                    sources: r.get(19)?,
+                    author_notes: r.get(20)?,
                     linked_from: Vec::new(),
                     links: Vec::new(),
                     archived_links: Vec::new(),
@@ -213,10 +218,12 @@ impl Universe {
                     attachments: Vec::new(),
                     calculated: Vec::new(),
                 };
-                Ok((entry, r.get::<_, String>(13)?, r.get::<_, i64>(14)?))
+                let (from, to) = ((r.get(15)?, r.get(16)?), (r.get(17)?, r.get(18)?));
+                let dates = whole(&entry.dates_meta, from, to);
+                Ok((entry, r.get::<_, String>(13)?, r.get::<_, i64>(14)?, dates))
             })
             .optional()?;
-        let Some((mut entry, stored_in, vid)) = entry else {
+        let Some((mut entry, stored_in, vid, dates)) = entry else {
             return Ok(None);
         };
         // The links of its fields and of the caption, by the field they are in.
@@ -281,9 +288,10 @@ impl Universe {
             type_id: &entry.type_id,
             name: &entry.name,
             values: &object(&entry.attributes),
-            dates: &object(&entry.dates_meta),
+            dates: &dates,
         };
         entry.calculated = self.calculated(timeline, of)?;
+        entry.dates_unread = unread(&dates).into_iter().map(String::from).collect();
         Ok(Some(entry))
     }
 

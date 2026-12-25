@@ -19,7 +19,7 @@ beforeEach(() => {
   saved = [];
   maud = {
     id: "maud", type_id: "noble", type_name: "Noble", name: "Maud", summary: "Queen for twenty years", body_md: "She rode north.", canon_status: "canon", canon_label: "Canon",
-    attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968","ticks":353320}}', linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true,
+    attributes: '{"epithet":"the Owl","old":"kept"}', dates_meta: '{"from":{"entered":"year 968"}}', dates_unread: [], linked_from: [{ id: "x", name: "Osric", summary: "", aliases: [] }], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true,
     aliases: ["Owl"], tags: ["coast"], calculated: [], attachments: [{ sha256: "aa", name: "maud.png", caption: "", picture: true, kind: "PNG", bytes: 9, width: 10, height: 10, in_box: false, framing: {} }],
   };
   invoke.mockReset();
@@ -33,7 +33,7 @@ beforeEach(() => {
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }],
       list_categories: [category("being", "Being", null), category("noble", "Noble", "person"), category("person", "Person", "being")],
       list_entries: [{ id: "maud", name: "Maud", summary: "", aliases: [] }], get_entry: maud, get_type: { id: "noble", key: "noble", name: "Noble", parent_type_id: "person", schema_version: 1, fields: [field("epithet", "Epithet")], inherited: [], entry_count: 1, child_count: 0 },
-      list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "draft", label: "Draft" }], calendar_year_days: 365, list_pictures: {}, relationships: [], relationship_types: [],
+      list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "draft", label: "Draft" }], list_pictures: {}, relationships: [], relationship_types: [],
     }[cmd];
   });
 });

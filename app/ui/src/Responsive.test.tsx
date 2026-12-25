@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
-const ilse = { id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: ["coast"] };
+const ilse = { id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: ["coast"] };
 let width = 1280;
 const watching = new Set<() => void>();
 const resize = (to: number) => act(async () => ((width = to), watching.forEach((changed) => changed())));
@@ -18,7 +18,7 @@ beforeEach(() => {
   window.matchMedia = ((query: string) => ({ get matches() { return width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1); }, addEventListener: (_: string, f: () => void) => watching.add(f), removeEventListener: (_: string, f: () => void) => watching.delete(f) })) as unknown as typeof window.matchMedia;
   invoke.mockReset();
   invoke.mockImplementation(async (cmd: string) =>
-    ({ list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "person", key: "person", name: "People", count: 1 }], list_entries: [ilse], get_entry: ilse, list_pictures: {}, calendar_year_days: 365 })[cmd],
+    ({ list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "person", key: "person", name: "People", count: 1 }], list_entries: [ilse], get_entry: ilse, list_pictures: {} })[cmd],
   );
 });
 afterEach(() => {

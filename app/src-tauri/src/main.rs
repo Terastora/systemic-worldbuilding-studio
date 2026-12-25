@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 
 use sws_core::{
     Attached, Attachment, AttachmentEdit, BackupInfo, CanonStatus, Category, ChangeOp, Checked,
-    Copier, CoreError, CoreEvent, DeleteOutcome, Entry, EntryFiles, EntryPatch, EntrySummary,
-    EventSink, Explained, ExportInfo, FieldDef, FiledMatches, Filing, Folders, Framing, Graph,
-    GraphPreset, GraphQuery, HistoryInfo, LinkTarget, Moment, PastEntry, Picture, Related,
-    RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry, SearchQuery,
-    SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary, UnusedFiles,
-    Upload,
+    Copier, CoreError, CoreEvent, DateLook, DatePlace, DeleteOutcome, Entry, EntryFiles,
+    EntryPatch, EntrySummary, EventSink, Explained, ExportInfo, FieldDef, FiledMatches, Filing,
+    Folders, Framing, Graph, GraphPreset, GraphQuery, HistoryInfo, LinkTarget, Moment, PastEntry,
+    Picture, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SavedEntry,
+    SearchQuery, SearchResults, Session, TimelineInfo, TypeInfo, UniverseInfo, UniverseSummary,
+    UnusedFiles, Upload,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -481,9 +481,14 @@ fn list_canon_statuses(state: State<'_, AppState>) -> Result<Vec<CanonStatus>, C
     session(&state).with_current(|u| u.canon_statuses())
 }
 
+/// How words typed as a date are understood, for the box they are typed in.
 #[tauri::command(async)]
-fn calendar_year_days(state: State<'_, AppState>) -> Result<u32, CoreError> {
-    session(&state).with_current(|u| u.calendar_year_days())
+fn look_at_date(
+    state: State<'_, AppState>,
+    text: String,
+    place: DatePlace,
+) -> Result<DateLook, CoreError> {
+    session(&state).with_current(|u| u.look_at_date(&text, &place))
 }
 
 // Revision history (#10).
@@ -1003,7 +1008,7 @@ fn main() {
             set_history_days,
             entry_files,
             set_entry_files,
-            calendar_year_days,
+            look_at_date,
             list_canon_statuses,
             list_pictures,
             list_framings,

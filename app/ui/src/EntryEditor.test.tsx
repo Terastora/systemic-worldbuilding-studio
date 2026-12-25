@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { DateLook } from "./bindings/DateLook";
 import type { Entry } from "./bindings/Entry";
 import type { FieldDef } from "./bindings/FieldDef";
 import type { UniverseInfo } from "./bindings/UniverseInfo";
@@ -49,7 +50,7 @@ beforeEach(() => {
     canon_status: "canon",
     canon_label: "Canon",
     attributes: '{"title": "Queen", "house": "varn"}',
-    dates_meta: "{}",
+    dates_meta: "{}", dates_unread: [],
     linked_from: [],
     archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
     archived: false,
@@ -71,6 +72,12 @@ beforeEach(() => {
       const patch = args.patch as Record<string, string>;
       saved.push(patch);
       ilse = { ...ilse, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v != null)) };
+      const dates = asRead(JSON.parse(ilse.dates_meta));
+      ilse.dates_unread = Object.keys(dates).filter((end) => !dates[end].lo);
+      ilse.dates_meta = JSON.stringify(dates);
+      const values = JSON.parse(ilse.attributes);
+      if (values.born?.from || values.born?.to) values.born = asRead(values.born);
+      ilse.attributes = JSON.stringify(values);
       const problems = patch.attributes?.includes("-1") ? [{ key: "age", message: "Age must be at least 0" }] : [];
       return Promise.resolve({ entry: ilse, problems });
     }
@@ -88,7 +95,7 @@ beforeEach(() => {
         { id: "varn", name: "House Varn", summary: "", aliases: [] },
         { id: "holt", name: "House Holt", summary: "", aliases: [] },
       ],
-      calendar_year_days: 365,
+      look_at_date: lookAt(String(args?.text)),
       list_archived: [],
       create_entry: { ...ilse, id: "new1", name: "Untitled entry", attributes: "{}" },
       delete_entry: { deleted: false, referrers: [{ id: "oren", name: "Oren the Elder", via: "field house" }] },
@@ -98,6 +105,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const lookAt = (text: string): DateLook =>
+  text === "year 961" && ilse.dates_meta.includes("961") && !ilse.dates_meta.includes('"lo"')
+    ? { line: "Counts as year 961 day 1, as before", read: true, offers: [], anew: "Count the whole year", lasted: null }
+    : /^year \d+$/.test(text) ? { line: `Some time in ${text}`, read: true, offers: [], anew: null, lasted: null }
+      : { line: `“${text}” isn't understood.`, read: false, offers: [], anew: null, lasted: null };
+/** The core says how it read each end of a date: here "year N" and nothing else. */
+const asRead = (dates: Record<string, { entered: string; lo?: number }>) =>
+  Object.fromEntries(Object.entries(dates).map(([end, { entered }]) => [end, { calendar: "plain", entered, ...(/^year \d+$/.test(entered) && { lo: 1, hi: 2 }) }]));
 const sidebar = () => screen.getByRole("navigation", { name: "Encyclopedia" });
 const details = () => screen.getByRole("complementary", { name: "Details" });
 async function openIlse() {
@@ -152,11 +167,17 @@ test("field_controls_save_typed_values_and_show_problems", async () => {
 test("dates_take_year_and_day_and_flag_what_they_cannot_read", async () => {
   await edit();
   fireEvent.change(await within(details()).findByLabelText("From"), { target: { value: "year 389" } });
-  await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string)).toEqual({ from: { entered: "year 389", ticks: 141985 } }), { timeout: 2000 });
+  await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string)).toEqual({ from: { entered: "year 389" } }), { timeout: 2000 });
+  // The core's answer has to be there first.
+  await screen.findByText("Saved");
   fireEvent.change(within(details()).getByLabelText("To"), { target: { value: "sometime" } });
-  expect(within(details()).getByText(/Use "year N" or "year N day D"/)).toBeTruthy();
-  // Kept as typed, never thrown away; the core flags it.
-  await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string).to).toEqual({ entered: "sometime", ticks: null }), { timeout: 2000 });
+  // Kept as typed, never thrown away; the core says that it couldn't read it.
+  await vi.waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string).to).toEqual({ entered: "sometime" }), { timeout: 2000 });
+  // The date that wasn't touched goes back as the core sent it, calendar and all.
+  expect(JSON.parse(lastPatch().dates_meta as string).from).toEqual({ calendar: "plain", entered: "year 389", lo: 1, hi: 2 });
+  expect(await within(details()).findByText("Not understood")).toBeTruthy();
+  fireEvent.change(within(details()).getByLabelText("To"), { target: { value: "year 4" } });
+  await waitFor(() => expect(within(details()).queryByText("Not understood")).toBeNull());
 });
 
 test("aliases_and_tags_are_added_as_chips", async () => {
@@ -468,7 +489,7 @@ test("undo_while_editing_puts_the_date_box_back_too", async () => {
   const plain = invoke.getMockImplementation()!;
   invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
     if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Dates"] })));
-    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, dates_meta: '{"from":{"entered":"year 389","ticks":1}}' }), problems: [] });
+    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, dates_meta: '{"from":{"entered":"year 389"}}' }), problems: [] });
     return plain(cmd, args);
   });
   await edit();
@@ -500,6 +521,39 @@ test("undo_leaves_an_inherited_entry_alone", async () => {
   expect(invoke.mock.calls.some((c) => c[0] === "restore_revision")).toBe(false);
 });
 
+test("a_year_from_before_can_be_counted_whole_and_keeps_its_words", async () => {
+  ilse.dates_meta = '{"from":{"calendar":"plain","entered":"year 961"}}';
+  await edit();
+  const from = await within(details()).findByLabelText<HTMLInputElement>("From");
+  act(() => from.focus());
+  fireEvent.click(await within(details()).findByRole("button", { name: "Count the whole year" }));
+  await waitFor(() => expect(JSON.parse(lastPatch().dates_meta as string)).toEqual({ from: { calendar: "plain", entered: "year 961", anew: true } }), { timeout: 2000 });
+  // Asked again after the save.
+  expect(await within(details()).findByText("Some time in year 961", { selector: "p" })).toBeTruthy();
+  expect(from.value).toBe("year 961");
+});
+
+test("undo_of_counting_the_whole_year_says_again_how_the_date_counts", async () => {
+  const before = '{"from":{"calendar":"plain","entered":"year 961"}}';
+  ilse.dates_meta = before;
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Dates"] })));
+    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, dates_meta: before }), problems: [] });
+    return plain(cmd, args);
+  });
+  await edit();
+  const from = await within(details()).findByLabelText<HTMLInputElement>("From");
+  act(() => from.focus());
+  fireEvent.click(await within(details()).findByRole("button", { name: "Count the whole year" }));
+  await within(details()).findByText("Some time in year 961", { selector: "p" });
+  // Leaving the box asks once more by itself.
+  await act(async () => (from.blur(), void (await new Promise((r) => setTimeout(r, 50)))));
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByText("Undone: Dates");
+  expect(await within(details()).findByText("Counts as year 961 day 1, as before", { selector: "p" })).toBeTruthy();
+});
+
 const born = (value: unknown) => {
   personType.fields = [f("born", { kind: "date" })];
   ilse.attributes = JSON.stringify(value === undefined ? {} : { born: value });
@@ -513,12 +567,12 @@ test("a_date_field_has_a_start_and_an_end_and_emptying_both_removes_it", async (
   const [from, to] = [await dateBox("Born From"), await dateBox("Born To")];
   expect(within(details()).getByRole("group", { name: "Born" }).contains(from)).toBe(true);
   fireEvent.change(from, { target: { value: "year 961" } });
-  await vi.waitFor(() => expect(bornSaved()).toEqual({ born: { from: { entered: "year 961", ticks: 350765 } } }), { timeout: 2000 });
+  await vi.waitFor(() => expect(bornSaved()).toEqual({ born: { from: { entered: "year 961" } } }), { timeout: 2000 });
   fireEvent.change(to, { target: { value: "sometime" } });
-  expect(to.getAttribute("aria-invalid")).toBe("true");
-  expect(document.getElementById(to.getAttribute("aria-describedby")!)!.textContent).toMatch(/Use "year N"/);
+  await waitFor(() => expect(to.getAttribute("aria-invalid")).toBe("true"), { timeout: 2000 });
+  expect(document.getElementById(to.getAttribute("aria-describedby")!)!.textContent).toBe("“sometime” isn't understood. Your words are kept.");
   expect(from.getAttribute("aria-invalid")).toBeNull();
-  await vi.waitFor(() => expect(bornSaved().born.to).toEqual({ entered: "sometime", ticks: null }), { timeout: 2000 });
+  await vi.waitFor(() => expect(bornSaved().born.to).toEqual({ entered: "sometime" }), { timeout: 2000 });
   fireEvent.change(from, { target: { value: "" } });
   fireEvent.change(to, { target: { value: "" } });
   await vi.waitFor(() => expect(bornSaved()).toEqual({}), { timeout: 2000 });
@@ -536,8 +590,25 @@ test("what_the_core_says_about_a_date_field_is_tied_to_both_boxes", async () => 
   for (const name of ["Born From", "Born To"]) {
     const box = await dateBox(name);
     expect(box.getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe("Born: the start is after the end");
+    expect(box.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent)).toContain("Born: the start is after the end");
   }
+});
+
+test("an_unread_date_field_is_spoken_of_only_at_its_box_also_while_typing", async () => {
+  born(undefined);
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: unknown) => {
+    const answer = await plain(cmd, args);
+    return cmd === "update_entry" ? { ...answer, problems: [{ key: "born", message: "Born: a date needs a readable year" }] } : answer;
+  });
+  await edit();
+  const from = await dateBox("Born From");
+  fireEvent.change(from, { target: { value: "some" } });
+  await waitFor(() => expect(JSON.parse(ilse.attributes).born?.from.calendar).toBe("plain"), { timeout: 2000 });
+  await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  expect(within(details()).queryByText(/readable year/)).toBeNull();
+  fireEvent.change(from, { target: { value: "somet" } });
+  expect(within(details()).queryByText(/readable year/)).toBeNull();
 });
 
 test("a_date_field_kept_as_text_shows_as_the_start_and_becomes_a_date", async () => {
@@ -546,7 +617,7 @@ test("a_date_field_kept_as_text_shows_as_the_start_and_becomes_a_date", async ()
   expect((await dateBox("Born From")).value).toBe("year 1040");
   fireEvent.change(await dateBox("Born To"), { target: { value: "year 1041" } });
   await vi.waitFor(
-    () => expect(bornSaved()).toEqual({ born: { from: { entered: "year 1040", ticks: 379600 }, to: { entered: "year 1041", ticks: 379965 } } }),
+    () => expect(bornSaved()).toEqual({ born: { from: { entered: "year 1040" }, to: { entered: "year 1041" } } }),
     { timeout: 2000 },
   );
 });
@@ -556,7 +627,7 @@ test("undo_while_editing_puts_a_date_fields_box_back_too", async () => {
   const plain = invoke.getMockImplementation()!;
   invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
     if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Born"] })));
-    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, attributes: '{"born":{"from":{"entered":"year 389","ticks":141985}}}' }), problems: [] });
+    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, attributes: '{"born":{"from":{"entered":"year 389"}}}' }), problems: [] });
     return plain(cmd, args);
   });
   await edit();
@@ -569,11 +640,11 @@ test("undo_while_editing_puts_a_date_fields_box_back_too", async () => {
 });
 
 test.each([
-  [{ from: { entered: "year 961", ticks: 350765 } }, "year 961"],
-  [{ to: { entered: "year 970", ticks: 354050 } }, "until year 970"],
+  [{ from: { entered: "year 961" } }, "year 961"],
+  [{ to: { entered: "year 970" } }, "until year 970"],
   [{ from: null, to: null }, "—"],
-  [{ from: { entered: "year 961", ticks: 350765 }, to: { entered: "year 970", ticks: 354050 } }, "year 961 – year 970"],
-  [{ from: { ticks: 5 } }, "—"],
+  [{ from: { entered: "year 961" }, to: { entered: "year 970" } }, "year 961 – year 970"],
+  [{ from: { lo: 5, hi: 6 } }, "—"],
   [{}, "—"],
   ["year 1040", "year 1040"],
 ])("a_date_field_reads_as_words_%j", async (value, words) => {

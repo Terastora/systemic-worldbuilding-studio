@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: (_: string, t: (typeof tell)[n
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 11, created_at: "2026-12-21T00:00:00Z", archived: false };
 const type = (type_id: string, name: string, parent_type_id: string | null = null) => ({ type_id, key: type_id, name, parent_type_id, count: 1 });
 const ford = {
-  id: "ford", type_id: "war", type_name: "War", name: "Two Fords", summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
+  id: "ford", type_id: "war", type_name: "War", name: "Two Fords", summary: "", body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [],
   linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [{ sha256: "weir", name: "weir.png", caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {} }],
 };
 let warName: string;
@@ -46,7 +46,7 @@ beforeEach(() => {
     if (cmd === "get_entry") await holdEntry;
     return {
       list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [type("conflict", "Conflict"), type("war", warName, "conflict")],
-      list_entries: [ford], get_entry: ford, list_pictures: { ...stored }, calendar_year_days: 365, picture_data: new ArrayBuffer(1), unused_files: { count: 0, bytes: 0, files: [] },
+      list_entries: [ford], get_entry: ford, list_pictures: { ...stored }, picture_data: new ArrayBuffer(1), unused_files: { count: 0, bytes: 0, files: [] },
     }[cmd];
   });
 });

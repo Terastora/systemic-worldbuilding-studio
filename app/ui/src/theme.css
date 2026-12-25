@@ -1308,6 +1308,69 @@ textarea.edit:focus,
   font-size: 12px;
   color: var(--error);
 }
+/* Typing a date (DateBox.tsx): a line under the box says how it is understood. It has its room before there is anything
+   to say, and what needs more lies over what follows, so that nothing moves. */
+.date-box {
+  position: relative;
+}
+.date-room {
+  position: relative;
+  height: 1.6rem;
+}
+.date-help {
+  position: absolute;
+  top: 0.15rem;
+  left: 0;
+  width: 100%;
+  font: 13px/1.35 var(--sans);
+  font-stretch: 100%;
+  color: var(--muted);
+}
+.date-help p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.date-help.waiting p {
+  opacity: 0.6;
+}
+/* It covers what follows. Only its buttons take a click; any other reaches what lies below. */
+.date-box.on .date-help {
+  pointer-events: none;
+  z-index: 5;
+  scroll-margin-bottom: 0.5rem;
+  top: 0.25rem;
+  padding: 0.12rem 0.6rem 0.2rem;
+  border-radius: 9px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--ring);
+  color: var(--strong);
+}
+.date-box.on .date-help:has(.date-offers) {
+  padding-bottom: 0.55rem;
+  box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.date-box.on .date-help p {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.date-offers {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+.date-offers button {
+  padding: 0.2rem 0.7rem;
+  font-size: 13px;
+  text-align: left;
+}
+.sentence .blank .date-box.on .date-help {
+  width: max-content;
+}
 .infobox.editing input:not([type="checkbox"]),
 .infobox.editing select,
 .infobox.editing textarea {

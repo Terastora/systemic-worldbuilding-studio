@@ -9,6 +9,10 @@ import type { LinkTarget } from "./LinkTarget";
  */
 export type Entry = { id: string, type_id: string, type_name: string, name: string, summary: string, body_md: string, canon_status: string, canon_label: string, attributes: string, dates_meta: string, 
 /**
+ * Which of "from" and "to" have words that couldn't be read. Those ends are open.
+ */
+dates_unread: Array<string>, 
+/**
  * The text under the pictures of the fact box, in Markdown.
  */
 box_caption: string, 

@@ -20,7 +20,7 @@ const person = {
 const ilse = {
   id: "ilse", type_id: "person", type_name: "People", name: "Ilse Varn", summary: "Queen", canon_status: "canon", canon_label: "Canon", archived: false, own_version: true, aliases: ["Owl"], tags: ["coast"],
   body_md: "## Youth\n\nBorn in [Saltmarch](swu://entity/salt).\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] one",
-  calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"entered":"soon","ticks":null}}',
+  calculated: [], attributes: '{"age":3,"alive":true,"rank":"k","home":"salt","friends":["salt"]}', dates_meta: '{"from":{"calendar":"plain","entered":"soon"}}', dates_unread: ["from"],
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [{ id: "salt", name: "Saltmarch", type_name: "People", summary: "", aliases: [] }],
   attachments: [
     { sha256: "aa", name: "harbour.png", caption: "The harbour", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {} },
@@ -34,9 +34,11 @@ const kinds = [{
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: ["person"], allowed_target_types: [], max_sources: 1, max_targets: null,
   fields: [field("seat", "text")], used: 4,
 }];
+/** As the core places a day of a year of 365 days. */
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year), exact: String(year * 365 + day).padStart(9, "0") });
 const reigns = [1, 2, 3, 4].map((n) => ({
   id: `r${n}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id: "salt", name: "Saltmarch", type_name: "People", archived: n === 1 },
-  from: `year ${n}`, to: `year ${n + 1}`, from_lo: n * 365, from_hi: n * 365, to_lo: (n + 1) * 365, to_hi: (n + 1) * 365, strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",
+  from: `year ${n}`, to: `year ${n + 1}`, from_lo: at(n), from_hi: at(n), to_lo: at(n + 1), to_hi: at(n + 1), strength: null, status: "", canon_status: "canon", source: "", notes: "Note", metadata: "{}",
   claimed_by: null, own_version: true, removed: n === 4, problems: n === 2 ? [{ key: "dates", message: "Too long" }] : [],
 }));
 const tied = (id: string, name: string, step: number, via: string | null) => ({ id, name, type_id: "person", type_name: "People", step, via, archived: step === 1, canon_status: "canon", from: "", to: "", more: step });
@@ -66,7 +68,7 @@ beforeEach(() => {
       folders: { folders: withFolders ? [{ id: "crown", name: "Crown", parent_id: null, count: 1 }] : [], unfiled: 1 }, folder_entries: [salt],
       list_entries: [ilse, salt], list_archived: [{ ...salt, id: "old", name: "Oren" }],
       get_entry: entry && { ...entry, body_md: entry.body_md && entry.body_md + chapters }, get_type: person, list_canon_statuses: [{ key: "canon", label: "Canon" }], list_link_targets: [salt], list_tags: ["coast"],
-      calendar_year_days: 365, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
+      look_at_date: { line: "No month is called that.", read: false, offers: ["3 Thaw 412"], anew: null, lasted: null }, list_pictures: {}, backups_kept: 3, unused_files: { count: 3, bytes: 9e6, files: [
         { file: "dd.png", name: "blurred.png", kind: "PNG", bytes: 2e6, last_used_in: "Saltmarch", used_until: "2026-12-09T10:00:00Z" },
         { file: "ee.bin", name: "draft.pdf", kind: "PDF", bytes: 5e6, last_used_in: null, used_until: null },
         { file: "ff.tmp", name: "ff.tmp", kind: "", bytes: 2e6, last_used_in: null, used_until: null },
@@ -378,7 +380,7 @@ test("a_box_with_a_problem_says_so", async () => {
   expect(document.getElementById(box.getAttribute("aria-describedby")!)!.textContent).toBe("motto is required");
   expect(box.getAttribute("aria-required")).toBe("true");
   const from = screen.getByLabelText("From");
-  expect(document.getElementById(from.getAttribute("aria-describedby")!)!.textContent).toMatch(/year N/);
+  expect(document.getElementById(from.getAttribute("aria-describedby")!)!.textContent).toMatch(/Your words are kept/);
 });
 
 test("home_and_end_reach_the_ends_of_the_menu", async () => {

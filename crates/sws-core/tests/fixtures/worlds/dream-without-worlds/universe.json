@@ -1,7 +1,10 @@
 {
 "format": "sws-universe",
-"format_version": 9,
-"universe": {"calendar_year_days":"1","created_at":"2026-12-22T00:00:00Z","id":"01900000-0006-7000-8000-000000000001","name":"What the Sleeper Keeps"},
+"format_version": 10,
+"universe": {"created_at":"2026-12-22T00:00:00Z","default_calendar":"plain","id":"01900000-0006-7000-8000-000000000001","name":"What the Sleeper Keeps"},
+"calendars": [
+{"id": "plain", "name": "Plain count", "definition": {"kind":"counted","day":{"hours":24,"minutes":60,"seconds":86400},"months":[],"days":1,"leap":[],"eras":[],"before":null,"week":[],"place":{"on":{"year":0,"month":0,"day":1},"at":0,"weekday":0},"writing":{"order":"day_month_year","day":true,"short":false,"era":true}}}
+],
 "canon_statuses": [
 {"key": "canon", "label": "Canon", "counts_as_fact": true, "builtin": true} ,
 {"key": "disputed", "label": "Disputed", "counts_as_fact": false, "builtin": true} ,

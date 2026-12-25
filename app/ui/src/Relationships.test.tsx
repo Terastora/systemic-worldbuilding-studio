@@ -10,23 +10,25 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
-const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
+const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
 const reign: RelationshipType = {
   id: "reign", key: "reign", name: "Reign", forward_label: "rules", inverse_label: "ruled by", wording: { forward_past: "ruled", inverse_past: "ruled by", by_field: null },
   directed: true, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: 1, max_targets: null,
   fields: [{ id: "f1", key: "seat", label: "Seat", kind: "text", required: false, indexed: false, min: null, max: null, pattern: null, options: [], target_type: null }], used: 5,
 };
+/** As the core places a day of a year of 365 days. */
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year), exact: String(year * 365 + day).padStart(9, "0") });
 const line = (id: string, name: string, more: Partial<Related> = {}): Related => ({
   id: `r-${id}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id, name, type_name: "Noble", archived: false },
   from: "", to: "", from_lo: null, from_hi: null, to_lo: null, to_hi: null, strength: null, status: "", canon_status: "canon", source: "", notes: "", metadata: "{}",
   claimed_by: null, own_version: true, removed: false, problems: [], ...more,
 });
-const dated = (a: number, b: number) => ({ from: `year ${a}`, to: `year ${b}`, from_lo: a * 365, from_hi: a * 365, to_lo: b * 365, to_hi: b * 365 });
+const dated = (a: number, b: number) => ({ from: `year ${a}`, to: `year ${b}`, from_lo: at(a), from_hi: at(a), to_lo: at(b), to_hi: at(b) });
 let related: Related[];
 beforeEach(() => {
   localStorage.clear();
   related = [
-    line("a", "Aldric I", { ...dated(987, 1019), from: "between year 987 and year 988", from_hi: 988 * 365 }),
+    line("a", "Aldric I", { ...dated(987, 1019), from: "between year 987 and year 988", from_hi: at(988) }),
     line("b", "Osric", dated(1019, 1042)),
     line("c", "Edda", { ...dated(1042, 1101), metadata: '{"seat":"Orrenkeep"}', problems: [{ key: "dates", message: "This lasts longer than Edda" }] }),
     line("d", "Robin Vail", { ...dated(1077, 1079), canon_status: "disputed", claimed_by: { id: "h", name: "House Vail", type_name: "House", archived: false }, notes: "Contested.", source: "Chronicle, leaf 12", status: "in name only", strength: 3 }),
@@ -41,7 +43,7 @@ beforeEach(() => {
       list_entries: [{ id: "land", name: "Orrenmark", summary: "", aliases: [] }],
       get_entry: args.id === "land" ? land : { ...land, id: args.id, name: "Aldric I" },
       list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
-      calendar_year_days: 365, list_pictures: {}, relationship_types: [reign], relationships: related,
+      list_pictures: {}, relationship_types: [reign], relationships: related,
     })[cmd],
   );
 });
@@ -145,9 +147,9 @@ test("years_are_short_and_the_full_dates_are_there_for_keyboard_and_screen_reade
 
 test("open_ends_are_said_in_words_and_dates_of_one_year_in_full", async () => {
   related = [
-    line("a", "Aldric I", { from: "year 1077", from_lo: 1077 * 365, from_hi: 1077 * 365 }),
-    line("b", "Osric", { to: "year 1019", to_lo: 1019 * 365, to_hi: 1019 * 365 }),
-    line("c", "Edda", { from: "year 1077 day 2", to: "year 1077 day 90", from_lo: 1077 * 365 + 1, from_hi: 1077 * 365 + 1, to_lo: 1077 * 365 + 89, to_hi: 1077 * 365 + 89 }),
+    line("a", "Aldric I", { from: "year 1077", from_lo: at(1077), from_hi: at(1077) }),
+    line("b", "Osric", { to: "year 1019", to_lo: at(1019), to_hi: at(1019) }),
+    line("c", "Edda", { from: "year 1077 day 2", to: "year 1077 day 90", from_lo: at(1077, 2), from_hi: at(1077, 2), to_lo: at(1077, 90), to_hi: at(1077, 90) }),
   ];
   await open();
   const short = (name: string) => years(name).querySelector("[aria-hidden]")!.textContent;

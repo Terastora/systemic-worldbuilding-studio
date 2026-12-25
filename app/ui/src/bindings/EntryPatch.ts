@@ -2,6 +2,7 @@
 
 /**
  * The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
- * `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
+ * `dates_meta` (`{"from": {"entered"}, "to": {...}}`) are JSON text, as `Entry` carries them. Of a date only the
+ * words count, and its `calendar` if it names one.
  */
 export type EntryPatch = { name?: string, summary?: string, body_md?: string, attributes?: string, canon_status?: string, dates_meta?: string, box_caption?: string, sources?: string, author_notes?: string, };

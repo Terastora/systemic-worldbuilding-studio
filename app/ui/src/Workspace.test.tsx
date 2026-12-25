@@ -34,7 +34,7 @@ const ilse: Entry = {
   canon_status: "canon",
   canon_label: "Canon",
   attributes: '{"title": "Queen"}',
-  dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}',
+  dates_meta: '{"from": {"entered": "389 AF"}, "to": {"entered": "438 AF"}}', dates_unread: [],
   linked_from: [{ id: "salt", name: "Saltmarch", summary: "", aliases: [] }],
   archived_links: [], box_caption: "", sources: "", author_notes: "", links: [],
   archived: false,
@@ -44,7 +44,7 @@ const ilse: Entry = {
   attachments: [],
   calculated: [],
 };
-const salt: Entry = { ...ilse, id: "salt", type_id: "place", type_name: "Places", name: "Saltmarch", summary: "A drowned kingdom", body_md: "", attributes: "{}", dates_meta: "{}", linked_from: [] };
+const salt: Entry = { ...ilse, id: "salt", type_id: "place", type_name: "Places", name: "Saltmarch", summary: "A drowned kingdom", body_md: "", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [] };
 
 let categories: Category[] = [];
 let entries: Record<string, EntrySummary[]> = {};

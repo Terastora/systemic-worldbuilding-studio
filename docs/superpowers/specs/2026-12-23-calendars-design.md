@@ -1,6 +1,6 @@
 # Calendars and uncertain dates (#25)
 
-**Status:** approved with every recommendation (see the end). Step 1 of 5, the arithmetic and the reading, is built (`crates/sws-core/src/calendar.rs`) and not used yet. Written 2026-12-23 against `b292f22`, whose line numbers it gives. The storing step takes migration **0013** and export format **9**; 0012 and 8 belong to the fact box. The screens (`mockup.html`) are not in the repository yet.
+**Status:** approved with every recommendation (see the end). Steps 1 to 3 of 5 are built: the arithmetic and the reading (`crates/sws-core/src/calendar.rs`), and storing it (`dates.rs`, `seconds.rs`; what was settled on the way is under "Settled while storing it"), and the date box (`DateBox.tsx`, `look_at_date`; see "Settled while building the date box"). Written 2026-12-23 against `b292f22`, whose line numbers it gives. The storing step has migration **0014** and export format **10**; 0013 and 9 belong to the sides of a war, 0012 and 8 to the fact box. The screens (`mockup.html`) are not in the repository yet.
 
 **Goal:** the author describes the calendars of their world, types dates the way they think of them, and sees how each was understood. Nothing they typed is ever changed for them.
 
@@ -34,12 +34,28 @@ In one transaction, after the usual backup. The number is multiplied by 86,400 a
 - **Triggers** come off during the conversion, as in migration 0006, so the history doesn't show changes nobody made.
 - `migrate.rs` runs SQL only; this step gets one Rust function that converts a row. **Import of formats up to 8 uses the same function**, so old exports and old backups arrive alike. The published format always said seconds while files held days, so a file made by another program after that text would be read wrongly; the changelog says so.
 
+### Settled while storing it
+- **An end keeps `lo` and `hi` in `dates_meta` where the columns don't hold them:** when the start is after the end (the columns keep the last good dates) and when a start could be later than the end (the column stops there). Otherwise the words would have to be read again on every showing.
+- **A year from before counts as the whole year in calculations**, as it always did ("about 46"): `Calendars::meant`. So does an old date whose words can't be read and don't name a day.
+- **Calculations count in whole days**; the time of day decides only between two exact dates. `year()` and `inYear()` use the calendar's own count, not its eras; step 4 has to settle that.
+- **A date without an earliest or a latest moment** ("before 412") counts as not filled in for a calculation, like an open one.
+- **For drawing, a new year stands where an old one does**, at its beginning, so the bars of old and new dates are alike.
+- **The page sorts by text, not by numbers:** where a date stands comes with `exact`, a text that sorts as the date does. The sides of a war order people by it (#19).
+- **Old and new years beside each other give no hints:** tested with every mixture for three reigns that follow each other.
+- **In the chronology (#19) a plain year isn't "unsure":** "year 412" says all the author wanted to say, so it has a full dot and stands where the year begins. "circa", "between", "412-415", "before" and "after" have the hollow one. The words decide; without words (from an import) a whole year or month counts as one date.
+- **An upgraded universe tells the same chronology as before**, recorded with the last version that stored days (`told.json` in `tests/fixtures/before-calendars`). Two differences are wanted: a date without words says its day ("year 3 day 1", not "year 3"), since "year 3" now means all of it; and what starts later in the very year it ends in ("year 5 day 40" until an old "year 5") is no longer told as the wrong way round.
+- **Typing in one end never touches the other.** An old year at the end closes with its last day when the start is compared with it, so a start within that year is accepted.
+- **An upgrade has the universe for itself.** An older app that has it open would go on writing days where seconds belong, so the upgrade is refused until it is closed there. The database leaves WAL mode for that, which only the last connection can do, and returns to it afterwards. This holds for every migration. Not noticed: a connection to a universe that isn't in WAL mode, as long as that connection does nothing.
+- **A damaged record doesn't stop an upgrade.** What can't be read stays as it was, days included, and `sws validate` names it. A failed upgrade that changed nothing takes its backup away again.
+- **Days per year at creation** changes the main calendar only while it is a plain count.
+- **A damaged calendar in an export doesn't stop the import**; a main calendar that isn't there does.
+
 ## Decision 2: existing universes get a calendar without noticing
 The migration makes one calendar, "Plain count", with the universe's own days per year, a 24-hour day, no months, and year 0 day 1 at second 0. It is the main calendar and every stored date gets its id. `calendar_year_days` disappears. "year 961" is still shown, read and typed the same way.
 
 **One difference to settle.** From now on a year without a day means **some time in that year** (first to last day). That is what authors mean, and it ends the false hints of KI-037. Dates stored before keep their first day, because that is what the app told the author it was. 116 of the 196 dates in the test worlds are such years. They look unchanged on the page. The date box says "Counts as the first day of 961" with "Count the whole year", and the calendar's page offers it once for all of them.
 
-**The idea behind this, used three times:** a date whose stored bounds differ from what its words mean now is a **kept date**. It is found by comparing, no mark is stored. Old years, dates kept after a calendar change, and imported dates are all the same case. Consequence for `set_dates`: an end is read again only if its words or calendar changed, or if start and end were the wrong way round before. Words that couldn't be read until now ("circa 412") also stay an open end and join the offer above; nothing is filled in unasked.
+**The idea behind this, used three times:** a date whose stored bounds differ from what its words mean now is a **kept date**. It is found by comparing, no mark is stored. Old years, dates kept after a calendar change, and imported dates are all the same case. Consequence for `set_dates`: an end is read again only if its words or calendar changed, or if the author says so at its box, also if its words couldn't be read before and can be now ("circa 412"). Until then such dates stay an open end and join the offer above.
 
 ## Calendars as data
 ```sql
@@ -121,6 +137,15 @@ Dates that could no longer be read ("28 Frostfall" when it loses a day) always k
 - **Right-click** gives the full list on a calendar and on a month; moving months works with Alt+↑/↓.
 - **Narrow:** wheel, months, dates, eras and rules in one column; lines are 44 pixels high. The wheel is never the only way: the list beside it holds the same months.
 - A date stored without words is shown in the main calendar's writing (first half of KI-036).
+
+### Settled while building the date box
+- **Nothing moves:** the line has its room under every box from the start. What needs more (a long line, the offers) lies over what follows, only while the box is used. Left, the box says at most one short line, and nothing if the words say it already.
+- **The core is asked with the place** (entry or relationship, field, end), not with bounds: it compares the words with what is stored there, so it alone knows a kept date.
+- **"Count the whole year" sends the same words with `anew`**, which is never stored. For other kept dates it says "Count it: ...", with what they would mean.
+- **A range offers "It lasted from 412 to 415"** only while the other end is empty, and not for "between".
+- **A year is "Some time in 412 AF"**; a day also says its day of the week.
+- **Left for step 4**, when there can be a second calendar: the calendar of a date in its box, with Alt+↓, the same date in the other calendars, and "It is only words".
+- **Timelines have no dates in the app yet**; the box takes them when branches come (#28).
 
 ## Order of work
 | Pull request | Tests, including the nasty ones |

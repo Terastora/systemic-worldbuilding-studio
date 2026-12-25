@@ -17,7 +17,7 @@ fn meta_value(conn: &Connection, key: &str) -> Result<String, CoreError> {
     .ok_or_else(|| CoreError::Db(format!("universe_meta is missing '{key}'")))
 }
 
-fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
+pub(crate) fn schema_version(conn: &Connection) -> Result<u32, CoreError> {
     meta_value(conn, "schema_version")?
         .parse()
         .map_err(|_| CoreError::Db("schema_version is not a number".into()))
@@ -189,6 +189,16 @@ impl Universe {
     }
 
     fn open_inner(dir: &Path, sink: &dyn EventSink, upgrade: bool) -> Result<Self, CoreError> {
+        // Somebody else upgrades it just now, or has it to themselves for another reason.
+        Self::open_once(dir, sink, upgrade).map_err(|e| match e {
+            CoreError::Db(why) if why == "database is locked" => {
+                CoreError::Refused(migrate::OPEN_ELSEWHERE.into())
+            }
+            e => e,
+        })
+    }
+
+    fn open_once(dir: &Path, sink: &dyn EventSink, upgrade: bool) -> Result<Self, CoreError> {
         let db = dir.join(DB_FILE);
         if !db.is_file() {
             return Err(CoreError::NotAUniverse(dir.display().to_string()));
@@ -209,9 +219,11 @@ impl Universe {
             });
         }
         if version < SCHEMA_VERSION {
-            migrate::backup(dir, &conn, version)?;
-            migrate::upgrade(&mut conn, version)?;
+            migrate::upgrade_alone(dir, &mut conn, version)?;
         }
+        // Only in this mode is it seen at the next upgrade that somebody has the universe open. A copied backup, or
+        // an upgrade that was cut off, has another.
+        let _ = conn.pragma_update(None, "journal_mode", "WAL");
         Self::finish_open(dir, conn, sink)
     }
 
@@ -315,8 +327,8 @@ impl Universe {
         copied
     }
 
-    /// Like `create_in`, then copies the template universe's structure (entity types, relationship
-    /// types, canon statuses, saved views), never its entries. The template is only read.
+    /// Like `create_in`, then copies the template universe's structure (calendars, entity types,
+    /// relationship types, canon statuses, saved views), never its entries. The template is only read.
     pub fn create_in_from(parent: &Path, name: &str, template: &Path) -> Result<Self, CoreError> {
         let tpl = Self::peek(template)?;
         if tpl.schema_version > SCHEMA_VERSION {
@@ -351,6 +363,10 @@ impl Universe {
             let tx = self.conn.transaction()?;
             tx.execute_batch(
                 "PRAGMA defer_foreign_keys = ON;
+                 DELETE FROM calendar;
+                 INSERT INTO calendar(id, name, definition) SELECT id, name, definition FROM tpl.calendar;
+                 UPDATE universe_meta SET value = t.value FROM tpl.universe_meta t
+                   WHERE universe_meta.key = 'default_calendar' AND t.key = universe_meta.key;
                  INSERT INTO canon_status(key, label, counts_as_fact, builtin)
                    SELECT key, label, counts_as_fact, builtin FROM tpl.canon_status WHERE true
                    ON CONFLICT(key) DO UPDATE SET label = excluded.label,

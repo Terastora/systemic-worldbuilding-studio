@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 const PARTS = ["summary", "sources", "author_notes", "body_md", "box_caption"] as const;
 type Part = (typeof PARTS)[number];
 const blank = (id: string) => ({
-  id, type_id: "t", type_name: "T", name: id.toUpperCase(), summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", attributes: "{}", linked_from: [], links: [],
+  id, type_id: "t", type_name: "T", name: id.toUpperCase(), summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", dates_unread: [], attributes: "{}", linked_from: [], links: [],
   archived_links: [], box_caption: "", sources: "", author_notes: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
 }) as Entry;
 /** What the core has stored, by entry. */
@@ -81,7 +81,7 @@ test("whatever_the_core_answers_what_was_typed_last_is_stored_and_shown", async 
           typed[here].attributes = JSON.stringify({ ...JSON.parse(typed[here].attributes ?? "{}"), [part]: text });
           act(() => ed().setField(part, text));
         } else if (part === "dates") {
-          const dates = { from: { entered: text, ticks: i } };
+          const dates = { from: { entered: text } };
           typed[here].dates_meta = JSON.stringify(dates);
           act(() => ed().setDates(dates));
         } else {
@@ -229,4 +229,27 @@ test("refused_fields_follow_a_change_to_their_type", async () => {
   await pass(1000);
   expect(JSON.parse(stored.a.attributes)).toEqual({ rank: "Queen", own: "Kept" });
   expect(stored.a.sources).toBe("A roll");
+});
+
+test("how_a_date_was_understood_is_shown_also_while_something_else_stays_refused", async () => {
+  answer = (patch) => ["summary" in patch ? "Invalid" : "ok", 10];
+  const { ed, type } = start();
+  type("summary", "refused");
+  await pass(1000);
+  // What the core will say of the date that comes next.
+  stored.a = { ...stored.a, dates_unread: ["to"] };
+  act(() => ed().setDates({ to: { entered: "sometime" } }));
+  await pass(1000);
+  expect(ed().draft).toMatchObject({ summary: "refused", dates_meta: '{"to":{"entered":"sometime"}}', dates_unread: ["to"] });
+});
+
+test("a_refused_date_stays_on_the_page_after_another_save", async () => {
+  answer = (patch) => ["dates_meta" in patch ? "Invalid" : "ok", 10];
+  const { ed, type } = start();
+  act(() => ed().setDates({ from: { entered: "year 4" } }));
+  await pass(1000);
+  type("summary", "fine");
+  await pass(1000);
+  expect(stored.a).toMatchObject({ summary: "fine", dates_meta: "{}" });
+  expect([ed().draft!.dates_meta, ed().saveError, ed().unsaved()]).toEqual(['{"from":{"entered":"year 4"}}', "Invalid", true]);
 });

@@ -34,7 +34,7 @@ beforeEach(() => {
     moment("soon", "ends", { unread: true }),
   ];
   entry = {
-    id: "aldric", type_id: "noble", type_name: "Noble", name: "Aldric I", summary: "", body_md: "He ruled.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", attributes: "{}",
+    id: "aldric", type_id: "noble", type_name: "Noble", name: "Aldric I", summary: "", body_md: "He ruled.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", dates_unread: [], attributes: "{}",
     linked_from: [], links: [], archived_links: [], box_caption: "", sources: "", author_notes: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
   };
   invoke.mockReset();
@@ -42,7 +42,7 @@ beforeEach(() => {
     if (cmd === "update_entry") return { entry: (entry = { ...entry, ...(args.patch as object) }), problems: [] };
     return {
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "noble", key: "noble", name: "Nobles", count: 1, parent_type_id: null }],
-      list_entries: [{ id: "aldric", name: "Aldric I", summary: "", aliases: [] }], get_entry: entry, list_pictures: {}, relationship_types: kinds, calendar_year_days: 365,
+      list_entries: [{ id: "aldric", name: "Aldric I", summary: "", aliases: [] }], get_entry: entry, list_pictures: {}, relationship_types: kinds,
       list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }], relationships: [], chronology: told,
       get_type: { id: "noble", key: "noble", name: "Noble", parent_type_id: null, schema_version: 1, fields: [born], inherited: [], entry_count: 1, child_count: 0 },
     }[cmd];

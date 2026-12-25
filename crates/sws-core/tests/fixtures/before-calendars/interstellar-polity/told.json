@@ -1,0 +1,71 @@
+{
+  "canon/01900000-0002-7000-8000-000000000014": [
+    "year -4600000000 | \"begins\" |  | [] |  | []",
+    "year 2201 | \"begins\" | linked by lane to Kesh-7 (01900000-0002-7000-8000-000000000026) | [] |  | []"
+  ],
+  "canon/01900000-0002-7000-8000-000000000015": [
+    "year -9000000 | \"begins\" | linked by lane to Ember (01900000-0002-7000-8000-000000000027) | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 1890 | \"ends\" | linked by lane to Ember (01900000-0002-7000-8000-000000000027) | [] |  | []",
+    "year 2201 | \"begins\" | linked by lane to Tamsin (01900000-0002-7000-8000-000000000026) | [] |  | []",
+    "year 2204 | \"begins\" | is orbited by The Needle (01900000-0002-7000-8000-000000000025) | [] |  | []",
+    "year 2391 day 17 | \"ends\" | is orbited by The Needle (01900000-0002-7000-8000-000000000025) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-000000000016": [
+    "year -9000000 | \"begins\" | linked by lane to Kesh-7 (01900000-0002-7000-8000-000000000027) | [] |  | []",
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 1890 | \"ends\" | linked by lane to Kesh-7 (01900000-0002-7000-8000-000000000027) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-000000000017": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2188 | \"begins\" | administered by The Concord (01900000-0002-7000-8000-000000000028) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-000000000018": [
+    "year 2110 | \"begins\" | is orbited by Anchorage (01900000-0002-7000-8000-000000000024) | [] |  | []"
+  ],
+  "canon/01900000-0002-7000-8000-000000000019": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2188 | \"begins\" | administered by The Concord (01900000-0002-7000-8000-000000000029) | [] |  | []",
+    "year 2290 | \"ends\" | administered by The Concord (01900000-0002-7000-8000-000000000029) | [] |  | []",
+    "year 2290 | \"begins\" | administered by Kesh Compact (01900000-0002-7000-8000-00000000002a) | [] |  | []",
+    "year 2391 | \"ends\" | administered by Kesh Compact (01900000-0002-7000-8000-00000000002a) | [] |  | []",
+    "year 2391 | \"begins\" | administered by The Concord (01900000-0002-7000-8000-00000000002b) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-00000000001a": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2110 | \"begins\" | orbits Redoubt (01900000-0002-7000-8000-000000000024) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-00000000001b": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2204 | \"begins\" | orbits Kesh-7 (01900000-0002-7000-8000-000000000025) | [] |  | []",
+    "year 2391 day 17 | \"ends\" | orbits Kesh-7 (01900000-0002-7000-8000-000000000025) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-00000000001c": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2188 | \"begins\" | administers Hollow (01900000-0002-7000-8000-000000000028) | [] |  | []",
+    "year 2188 | \"begins\" | administers Kesh-7 b (01900000-0002-7000-8000-000000000029) | [] |  | []",
+    "year 2290 | \"ends\" | administers Kesh-7 b (01900000-0002-7000-8000-000000000029) | [] |  | []",
+    "year 2391 | \"begins\" | administers Kesh-7 b (01900000-0002-7000-8000-00000000002b) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-00000000001d": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "year 2290 | \"begins\" | administers Kesh-7 b (01900000-0002-7000-8000-00000000002a) | [] |  | []",
+    "year 2391 | \"ends\" | administers Kesh-7 b (01900000-0002-7000-8000-00000000002a) | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-00000000001e": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ],
+  "canon/01900000-0002-7000-8000-00000000001f": [
+    "year 11 | \"ends\" |  | [] |  | []",
+    "some time | \"begins\" |  | [] |  | [\"unread\"]"
+  ]
+}

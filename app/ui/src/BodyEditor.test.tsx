@@ -25,7 +25,7 @@ let n = 0;
 async function open(body: string, links: LinkTarget[] = [salt]) {
   ilse = {
     id: `ilse${n++}`, type_id: "person", type_name: "Characters", name: "Ilse Varn", summary: "", body_md: body, canon_status: "canon", canon_label: "Canon",
-    attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links, archived: false, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
+    attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links, archived: false, own_version: true, aliases: [], tags: [], attachments: [], calculated: [],
   };
   render(<Workspace universe={vael} onClose={() => {}} />);
   const sidebar = screen.getByRole("navigation", { name: "Encyclopedia" });
@@ -64,7 +64,7 @@ beforeEach(() => {
       get_entry: args?.id === ilse.id ? ilse : { ...ilse, id: args?.id, name: "Saltmarch", body_md: "", archived_links: [], box_caption: "", sources: "", author_notes: "", links: [] },
       list_link_targets: [],
       list_canon_statuses: [],
-      calendar_year_days: 365,
+     
     };
     return answers[cmd];
   });

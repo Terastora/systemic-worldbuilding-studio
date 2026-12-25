@@ -7,12 +7,14 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::browse::{LIVE, SUMMARY_COLUMNS};
+use crate::dates::{Bounds, unread, whole};
 use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, Entry, EntrySummary, FieldDef, FieldError, FieldKind, Universe, links};
 
 /// The parts of an entry to change; `None` leaves a part as it is. `attributes` (the whole object) and
-/// `dates_meta` (`{"from": {"entered", "ticks"}, "to": {...}}`) are JSON text, as `Entry` carries them.
+/// `dates_meta` (`{"from": {"entered"}, "to": {...}}`) are JSON text, as `Entry` carries them. Of a date only the
+/// words count, and its `calendar` if it names one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct EntryPatch {
@@ -97,10 +99,6 @@ pub(crate) fn json_object(
         Ok(Value::Object(m)) => Ok(m),
         _ => Err(refused(format!("{what} must be a JSON object"))),
     }
-}
-
-fn ticks(dates: &serde_json::Map<String, Value>, end: &str) -> Option<i64> {
-    dates.get(end)?.get("ticks")?.as_i64()
 }
 
 /// Distinct, trimmed, non-empty names in their given order.
@@ -302,17 +300,19 @@ impl Universe {
         patch: &EntryPatch,
     ) -> Result<SavedEntry, CoreError> {
         let tx = self.conn.unchecked_transaction()?;
-        let saved = self.write_entry(timeline, id, patch)?;
+        let saved = self.write_entry(timeline, id, patch, None)?;
         tx.commit()?;
         Ok(saved)
     }
 
-    /// `update_entry` inside the caller's transaction.
+    /// `update_entry` inside the caller's transaction. With `put_back`, the date columns of an earlier state, the
+    /// dates in `patch` are that state's own and are stored as they are.
     pub(crate) fn write_entry(
         &self,
         timeline: &str,
         id: &str,
         patch: &EntryPatch,
+        put_back: Option<(Bounds, Bounds)>,
     ) -> Result<SavedEntry, CoreError> {
         let tx = &self.conn;
         let sql = format!(
@@ -357,6 +357,9 @@ impl Universe {
                     Some(value) => _ = values.insert(f.key.clone(), value.clone()),
                     None => _ = values.remove(&f.key),
                 }
+            }
+            if put_back.is_none() {
+                self.calendars()?.settle_values(values, &stored);
             }
         }
         let mut problems = Vec::new();
@@ -414,39 +417,42 @@ impl Universe {
                 patch.author_notes,
             ],
         )?;
-        if let (Some(text), Some(d)) = (&patch.dates_meta, &dates) {
-            let (from, to) = (
-                ticks(d, "from").unwrap_or(i64::MIN),
-                ticks(d, "to").unwrap_or(i64::MAX),
+        if let Some(new) = &dates {
+            let (from, to, meta): (Bounds, Bounds, String) = tx.query_row(
+                "SELECT exists_from_lo, exists_from_hi, exists_to_lo, exists_to_hi, dates_meta
+                 FROM entity_version WHERE vid = ?1",
+                [vid],
+                |r| Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?), r.get(4)?)),
+            )?;
+            let calendars = self.calendars()?;
+            let dates = match put_back {
+                Some((from, to)) => whole(&Value::Object(new.clone()).to_string(), from, to),
+                None => calendars.settle(new, &whole(&meta, from, to)),
+            };
+            // What couldn't be read is kept as typed; that end stays open.
+            let hints = [
+                (
+                    !unread(&dates).is_empty(),
+                    "A date couldn't be read; use \"year N\" or \"year N day D\"",
+                ),
+                // The interval waits until the dates make sense.
+                (calendars.backwards(&dates), "The start is after the end"),
+            ];
+            problems.extend(
+                hints
+                    .iter()
+                    .filter(|(wrong, _)| *wrong)
+                    .map(|(_, message)| FieldError {
+                        key: "dates".into(),
+                        message: (*message).into(),
+                    }),
             );
-            // Text entered without readable ticks is kept as typed and flagged; that end stays open.
-            let unread = ["from", "to"].iter().any(|end| {
-                d.get(*end)
-                    .is_some_and(|v| v.get("entered").is_some() && ticks(d, end).is_none())
-            });
-            if unread {
-                problems.push(FieldError {
-                    key: "dates".into(),
-                    message: "A date couldn't be read; use \"year N\" or \"year N day D\"".into(),
-                });
-            }
-            if from > to {
-                // The entered text is kept; the interval waits until the dates make sense.
-                problems.push(FieldError {
-                    key: "dates".into(),
-                    message: "The start is after the end".into(),
-                });
-                tx.execute(
-                    "UPDATE entity_version SET dates_meta = ?2 WHERE vid = ?1",
-                    params![vid, text],
-                )?;
-            } else {
-                tx.execute(
-                    "UPDATE entity_version SET dates_meta = ?2, exists_from_lo = ?3, exists_from_hi = ?3,
-                       exists_to_lo = ?4, exists_to_hi = ?4 WHERE vid = ?1",
-                    params![vid, text, from, to],
-                )?;
-            }
+            let (from, to, meta) = calendars.part(dates, put_back.unwrap_or((from, to)));
+            tx.execute(
+                "UPDATE entity_version SET dates_meta = ?2, exists_from_lo = ?3, exists_from_hi = ?4,
+                   exists_to_lo = ?5, exists_to_hi = ?6 WHERE vid = ?1",
+                params![vid, Value::Object(meta).to_string(), from.0, from.1, to.0, to.1],
+            )?;
         }
         // Links in the text are found again whenever the text changes.
         if let Some(body) = &patch.body_md {

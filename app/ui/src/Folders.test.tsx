@@ -52,7 +52,7 @@ function answer(cmd: string, a: any): unknown {
     case "list_entries":
       return lives(timeline).map(summary);
     case "get_entry":
-      return names[a.id] ? { ...summary(a.id), type_id: "person", type_name: "People", calculated: [], body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, tags: [] } : null;
+      return names[a.id] ? { ...summary(a.id), type_id: "person", type_name: "People", calculated: [], body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, tags: [] } : null;
     case "create_entry":
       names.new = a.name;
       return { ...(answer("get_entry", { id: "new" }) as object) };

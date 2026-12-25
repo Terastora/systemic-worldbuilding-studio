@@ -11,7 +11,10 @@ use sws_core::{
     export, import, validate,
 };
 
-const YEAR: i64 = 365;
+/// The years of a line's four bounds, and how much of each has gone by.
+fn years(r: &Related) -> [Option<f64>; 4] {
+    [&r.from_lo, &r.from_hi, &r.to_lo, &r.to_hi].map(|m| m.as_ref().map(|m| m.at))
+}
 
 struct World {
     u: Universe,
@@ -42,7 +45,7 @@ fn world() -> World {
     };
     w.sql(
         "INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES
-           ('alt', 'The claimant wins', 'alternate', 'canon', 36500), ('alt2', 'Later', 'alternate', 'alt', 73000)",
+           ('alt', 'The claimant wins', 'alternate', 'canon', 36500 * 86400), ('alt2', 'Later', 'alternate', 'alt', 73000 * 86400)",
     );
     w
 }
@@ -342,7 +345,7 @@ fn a_preview_tells_what_would_be_pointed_out_in_any_timeline_and_changes_nothing
         "canon",
         &a,
         &EntryPatch {
-            dates_meta: Some(json!({"to": {"entered": "year 30", "ticks": 30 * YEAR}}).to_string()),
+            dates_meta: Some(json!({"to": {"entered": "year 30"}}).to_string()),
             ..Default::default()
         },
     )
@@ -397,7 +400,7 @@ fn every_value_is_saved_and_reads_from_both_sides() {
         ("canon", true),
         "as the open entry"
     );
-    assert_eq!((new.from_lo, new.to_hi, new.strength), (None, None, None));
+    assert_eq!((years(&new), new.strength), ([None; 4], None));
     let patch = json!({"from": "year 5", "to": "between year 7 and Year 9  day 2", "strength": -1.5,
         "status": "secret", "canon_status": "disputed", "source": "Leaf 12", "notes": "A \"note\"\n",
         "metadata": "{\"a\": 1.10}"});
@@ -419,8 +422,9 @@ fn every_value_is_saved_and_reads_from_both_sides() {
             (r.from.as_str(), r.to.as_str()),
             ("year 5", "between year 7 and Year 9  day 2")
         );
-        assert_eq!((r.from_lo, r.from_hi), (Some(5 * YEAR), Some(5 * YEAR)));
-        assert_eq!((r.to_lo, r.to_hi), (Some(7 * YEAR), Some(9 * YEAR + 1)));
+        let day_2 = 9.0 + 1.0 / 365.0;
+        assert_eq!(years(r), [5.0, 5.0, 7.0, day_2].map(Some));
+        assert_eq!(r.to_hi.as_ref().unwrap().year, "9");
         assert_eq!(
             (r.strength, r.status.as_str(), r.canon_status.as_str()),
             (Some(-1.5), "secret", "disputed")
@@ -445,8 +449,8 @@ fn every_value_is_saved_and_reads_from_both_sides() {
         json!({"strength": null, "to": " "}),
     );
     assert_eq!(
-        (r.strength, r.to.as_str(), r.to_lo, r.from_lo),
-        (None, "", None, Some(5 * YEAR))
+        (r.strength, r.to.as_str(), years(&r)),
+        (None, "", [Some(5.0), Some(5.0), None, None])
     );
     assert_eq!(
         (r.status.as_str(), r.source.as_str()),
@@ -598,11 +602,11 @@ fn a_date_that_cannot_be_read_is_kept_and_a_start_after_the_end_keeps_the_last_g
         "year 3 day 400",
         "between year 9 and year 3",
         "between year 1",
-        "between 1 and 2",
+        "between 9 and 2",
     ] {
         let now = w.patch("canon", &a, &r, json!({"from": text}));
         assert_eq!(
-            (now.from.as_str(), now.from_lo, keys(&now)),
+            (now.from.as_str(), years(&now)[0], keys(&now)),
             (text, None, vec!["from".to_string()])
         );
     }
@@ -610,15 +614,15 @@ fn a_date_that_cannot_be_read_is_kept_and_a_start_after_the_end_keeps_the_last_g
     assert!(now.problems.is_empty());
     let now = w.patch("canon", &a, &r, json!({"from": "year 30"}));
     assert_eq!(
-        (now.from.as_str(), now.from_lo, now.to_lo),
-        ("year 30", Some(10 * YEAR), Some(20 * YEAR))
+        (now.from.as_str(), years(&now)[0], years(&now)[2]),
+        ("year 30", Some(10.0), Some(20.0))
     );
     assert_eq!(keys(&now), ["dates"]);
     // Changing only the other end is enough to make sense of it.
     let now = w.patch("canon", &a, &r, json!({"to": "year 40"}));
     assert_eq!(
-        (now.from_lo, now.to_lo, keys(&now)),
-        (Some(30 * YEAR), Some(40 * YEAR), vec![])
+        (years(&now)[0], years(&now)[2], keys(&now)),
+        (Some(30.0), Some(40.0), vec![])
     );
     // It may have started in year 45 or later, but not after it ended.
     let now = w.patch(
@@ -628,11 +632,11 @@ fn a_date_that_cannot_be_read_is_kept_and_a_start_after_the_end_keeps_the_last_g
         json!({"from": "between year 35 and year 45"}),
     );
     assert_eq!(
-        (now.from_lo, now.from_hi, keys(&now)),
-        (Some(35 * YEAR), Some(40 * YEAR), vec![])
+        (years(&now)[0], years(&now)[1], keys(&now)),
+        (Some(35.0), Some(40.0 + 364.0 / 365.0), vec![])
     );
     let now = w.patch("canon", &a, &r, json!({"to": "year 60"}));
-    assert_eq!(now.from_hi, Some(45 * YEAR));
+    assert_eq!(years(&now)[1], Some(45.0 + 364.0 / 365.0));
 }
 
 #[test]
@@ -641,11 +645,11 @@ fn dates_from_an_import_that_the_app_cannot_read_are_left_alone() {
     let id = w.kind(|_| {});
     let [a, b] = w.nobles(["Ada", "Bo"]);
     let r = w.add("canon", &a, &id, &b).unwrap().id;
-    w.sql("UPDATE relationship SET valid_from_lo = 700, valid_from_hi = 900, dates_meta = '{\"from\": {\"calendar\": \"x\", \"entered\": \"c. 2 AE\"}}'");
+    w.sql("UPDATE relationship SET valid_from_lo = 0, valid_from_hi = 63072000, dates_meta = '{\"from\": {\"calendar\": \"x\", \"entered\": \"c. 2 AE\"}}'");
     let now = w.patch("canon", &a, &r, json!({"to": "year 9"}));
     assert_eq!(
-        (now.from.as_str(), now.from_lo, now.from_hi),
-        ("c. 2 AE", Some(700), Some(900))
+        (now.from.as_str(), years(&now)[0], years(&now)[1]),
+        ("c. 2 AE", Some(0.0), Some(2.0))
     );
     assert!(now.problems.is_empty());
 }
@@ -701,8 +705,7 @@ fn going_beyond_the_life_of_an_entry_that_must_exist_is_pointed_out() {
     let id = w.kind(|k| k.source_must_exist = true);
     let ([edda], vael) = (w.nobles(["Edda"]), w.entry(&w.place, "Vael"));
     let r = w.add("canon", &edda, &id, &vael).unwrap().id;
-    let (born, died) = (55 * YEAR, 101 * YEAR + 2);
-    let dates = json!({"from": {"entered": "year 55", "ticks": born}, "to": {"entered": "year 101 day 3", "ticks": died}});
+    let dates = json!({"from": {"entered": "year 55"}, "to": {"entered": "year 101 day 3"}});
     let dates_meta = Some(dates.to_string());
     w.u.update_entry(
         "canon",
@@ -1639,7 +1642,7 @@ proptest! {
         w.pass();
         let page = || {
             let all = w.u.relationships(t, &a).unwrap().into_iter();
-            let all = all.map(|r| (r.id, r.notes, r.to_lo, r.own_version, r.removed));
+            let all = all.map(|r| (r.id, r.notes, r.to, r.own_version, r.removed));
             (w.u.entry(t, &a).unwrap().unwrap().name, all.collect::<BTreeSet<_>>())
         };
         let mut then = BTreeMap::from([(w.saves(t, &a)[0].0, page())]);

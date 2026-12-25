@@ -24,7 +24,7 @@ document.elementFromPoint = () => null;
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 8, created_at: "2026-12-21T00:00:00Z", archived: false };
 const file = (sha256: string, name: string, more: Partial<Attachment> = {}): Attachment => ({ sha256, name, caption: "", picture: true, kind: "PNG", bytes: 2e6, width: 640, height: 380, in_box: false, framing: {}, ...more });
 const entry = (id: string, name: string, attachments: Attachment[] = []) => ({
-  id, type_id: "place", type_name: "Places", name, summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}",
+  id, type_id: "place", type_name: "Places", name, summary: "", calculated: [], body_md: "Text.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [],
   linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], attachments,
 });
 const HARBOUR = () => [file("h", "harbour.png", { caption: "The harbour" }), file("p", "ledger.pdf", { picture: false, kind: "PDF", caption: "Tolls" }), file("m", "arms.png")];
@@ -74,7 +74,7 @@ beforeEach(() => {
     }
     return {
       list_universes: [], list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "place", key: "place", name: "Places", count: 2 }],
-      list_entries: Object.values(world), get_entry: world[a.id], list_pictures: {}, calendar_year_days: 365, save_copy: "C:/Downloads/harbour.png",
+      list_entries: Object.values(world), get_entry: world[a.id], list_pictures: {}, save_copy: "C:/Downloads/harbour.png",
       entry_history: saves, past_entry: { ...saves[0].state, attachments: [{ sha256: "h", name: "harbour.png", caption: "Old words", in_box: false, framing: {}, gone: false }, { sha256: "z", name: "lost.png", caption: "", in_box: false, framing: {}, gone: true }] },
       unused_files: { count: unused.length, bytes: 7e6, files: unused },
     }[cmd];

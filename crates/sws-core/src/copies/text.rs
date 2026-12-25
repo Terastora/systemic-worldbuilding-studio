@@ -10,6 +10,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::calculated::{Plan, Source};
+use crate::dates::{Calendars, whole};
 use crate::links::{escape, parser, readdress, without_pictures};
 use crate::relationships::{EveryRelationship, Related, entered, named, object};
 use crate::resolve::{Fact, resolved};
@@ -57,7 +58,8 @@ pub(super) fn pages(
                  WHERE entity_id = x.entity_id),
                 (SELECT json_group_array(g.name ORDER BY g.name COLLATE NOCASE, g.name)
                  FROM entity_tag et JOIN tag g ON g.id = et.tag_id WHERE et.entity_id = x.entity_id),
-                e.archived_at IS NOT NULL, x.box_caption, coalesce(x.source_ref, '')
+                e.archived_at IS NOT NULL, x.box_caption,
+                x.exists_from_lo, x.exists_from_hi, x.exists_to_lo, x.exists_to_hi, coalesce(x.source_ref, '')
          FROM ({}) x JOIN entity e ON e.id = x.entity_id JOIN entity_type t ON t.id = e.type_id
          ORDER BY x.entity_id",
         resolved(Fact::Entity, "1")
@@ -79,9 +81,13 @@ pub(super) fn pages(
             summary: text(2)?,
             body: text(3)?,
             values: object(&text(4)?),
-            dates: object(&text(5)?),
+            dates: whole(
+                &text(5)?,
+                (r.get(14)?, r.get(15)?),
+                (r.get(16)?, r.get(17)?),
+            ),
             caption: text(13)?,
-            sources: text(14)?,
+            sources: text(18)?,
             status: text(6)?,
             type_id: text(7)?,
             type_name: text(8)?,
@@ -105,7 +111,7 @@ pub(super) struct Writer<'a> {
     plans: HashMap<String, Plan>,
     /// By id.
     pages: HashMap<&'a str, &'a Page>,
-    year_days: u32,
+    calendars: Calendars,
     /// When the time for calculations is used up.
     until: Instant,
 }
@@ -167,7 +173,7 @@ impl<'a> Writer<'a> {
             places,
             plans,
             pages: pages.iter().map(|p| (p.id.as_str(), p)).collect(),
-            year_days: u.calendar_year_days()?,
+            calendars: u.calendars()?,
             until,
         })
     }
@@ -271,7 +277,7 @@ impl<'a> Writer<'a> {
     fn calculated(&self, page: &Page, old: &dyn Fn() -> String) -> String {
         let linked = |id: &str| self.pages.get(id).map(|p| p.source());
         let plan = &self.plans[&page.type_id];
-        let mut all = plan.work_out(page.source(), &linked, self.year_days, Some(self.until));
+        let mut all = plan.work_out(page.source(), &linked, &self.calendars, Some(self.until));
         if all.iter().any(|c| c.out_of_time()) {
             let old = worked_out(&old());
             for c in all.iter_mut().filter(|c| c.out_of_time()) {

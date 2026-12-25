@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 7, created_at: "2026-12-21T00:00:00Z", archived: false };
 const names: Record<string, string> = { crown: "The Crown", aldric: "Aldric", maud: "Maud", vail: "House Vail" };
-const page = (id: string) => ({ id, type_id: "house", type_name: "House", name: names[id], summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], calculated: [] });
+const page = (id: string) => ({ id, type_id: "house", type_name: "House", name: names[id], summary: "", body_md: "", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [], calculated: [] });
 const kind = (id: string, name: string, directed = true) => ({ id, key: id, name, forward_label: "", inverse_label: "", wording: { forward_past: "", inverse_past: "", by_field: null }, directed, acyclic: false, source_must_exist: false, target_must_exist: false, allowed_source_types: [], allowed_target_types: [], max_sources: null, max_targets: null, fields: [], used: 1 });
 const node = (id: string, step: number, via: string | null, more: Partial<GraphNode> = {}): GraphNode => ({ id, name: names[id], type_id: "house", type_name: "House", step, via, archived: false, canon_status: "canon", from: "", to: "", more: 0, ...more });
 const edge = (id: string, of: string, source: string, target: string, phrase: string, inverse_phrase: string, more: Partial<GraphEdge> = {}): GraphEdge => ({ id, kind: of, source, target, phrase, inverse_phrase, from: "", to: "", canon_status: "canon", fact: true, unsure: false, claimed_by: null, ...more });
@@ -41,7 +41,7 @@ beforeEach(() => {
       list_categories: [{ type_id: "house", key: "house", name: "House", count: 1 }],
       list_entries: [{ id: "crown", name: "The Crown", summary: "", aliases: [] }],
       get_entry: page(args.id as string), list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
-      calendar_year_days: 365, list_pictures: {}, relationship_types: [kind("blood", "Blood"), kind("oath", "Oath"), kind("reign", "Reign")], relationships: related,
+      list_pictures: {}, relationship_types: [kind("blood", "Blood"), kind("oath", "Oath"), kind("reign", "Reign")], relationships: related,
       entry_history: [], history_info: { changes: 0, bytes: 0, keep_days: 90 },
     }[cmd];
   });

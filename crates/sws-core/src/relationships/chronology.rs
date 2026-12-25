@@ -7,9 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
-use super::{Look, OPEN_END, OPEN_START, Related, Row, entered, object, span};
+use super::{Look, Related, entered, object};
+use crate::calendar::{Counted, Unit};
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, bounds, crossed, whole};
+use crate::seconds::read_before;
 use crate::sides::Standing;
-use crate::types::{year_of, year_start};
 use crate::{CoreError, FieldDef, FieldKind, Universe};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -18,7 +20,7 @@ use crate::{CoreError, FieldDef, FieldKind, Universe};
 pub enum MomentEnd {
     Begins,
     Ends,
-    /// It has one date only, or begins and ends on the same day.
+    /// It has one date only, or the same for its beginning and its end.
     At,
 }
 
@@ -29,7 +31,8 @@ pub struct Moment {
     /// As typed.
     pub when: String,
     pub end: MomentEnd,
-    /// Somewhere between two dates; it stands where the first is.
+    /// The words give a stretch in which the date lies: "circa", "between". It stands where that begins. A plain
+    /// "year 412" isn't unsure: it says all the author wanted to say.
     pub unsure: bool,
     /// Can't be read as a date, so it stands last.
     pub unread: bool,
@@ -45,7 +48,7 @@ pub struct Moment {
     pub side: String,
 }
 
-/// Where a date stands among others.
+/// Where a date stands among others, in seconds.
 #[derive(Clone, Copy, PartialEq)]
 struct Place {
     /// `i64::MIN`: any time before `last`.
@@ -56,61 +59,69 @@ struct Place {
 }
 
 impl Place {
-    /// The day it stands at: the first it can be, if that is known.
-    fn day(self) -> i64 {
+    /// The second it stands at: the first it can be, if that is known.
+    fn at(self) -> i64 {
         match self.first {
             i64::MIN => self.last,
             first => first,
         }
     }
+}
 
-    /// For a date without its words, which only an import can have.
-    fn words(self, days: u32) -> String {
-        let day = |at: i64| {
-            let year = year_of(at, days);
-            match year_start(year, days).map_or(0, |start| at - start) {
-                0 => format!("year {year}"),
-                day => format!("year {year} day {}", day + 1),
-            }
-        };
-        match (self.first, self.last) {
-            (first, last) if first == last => day(first),
-            (i64::MIN, last) => format!("{} or earlier", day(last)),
-            (first, i64::MAX) => format!("{} or later", day(first)),
-            (first, last) => format!("between {} and {}", day(first), day(last)),
-        }
+/// For a date without its words, which only an import can have.
+fn words(main: &Counted, (first, last): Bounds) -> Option<String> {
+    let day = |at| main.written(&main.date_at(at)?.to(Unit::Day));
+    match (first, last) {
+        (i64::MIN, last) => Some(format!("{} or earlier", day(last)?)),
+        (first, i64::MAX) => Some(format!("{} or later", day(first)?)),
+        _ => (main.written_span(first, last))
+            .filter(|text| main.read(text).is_ok_and(|read| read.one))
+            .or_else(|| Some(format!("between {} and {}", day(first)?, day(last)?))),
     }
 }
 
-const ANY_TIME: (i64, i64) = (i64::MIN, i64::MAX);
-
-/// Reads one end. Only this and `Place` know how dates are counted: `stored` is what was worked out when it was
-/// saved, for words this app doesn't know, and older than the words where the dates are the wrong way round.
-fn place(typed: &str, stored: Option<(i64, i64)>, days: u32) -> Option<Place> {
-    let known = stored.filter(|s| ![OPEN_START, OPEN_END, ANY_TIME].contains(s));
-    let (first, last) = span(typed, days).or(known)?;
-    Some(Place {
-        first,
-        last,
-        unsure: first != last,
-    })
-}
+const ANY_TIME: Bounds = (i64::MIN, i64::MAX);
 
 /// One end of a thing: the words, and where it stands if they can be read.
 type Dated = (String, Option<Place>);
 
-fn day_of(end: &Option<Dated>) -> Option<i64> {
-    end.as_ref()?.1.map(Place::day)
+/// One end as it is stored. Other words that couldn't be read when they were saved stay unread, as on the page.
+fn dated(calendars: &Calendars, days: u32, dates: &Map<String, Value>, end: &str) -> Option<Dated> {
+    // A year from before that the start lies in ends with its last day.
+    let stored = match end == "to" && crossed(dates) && !calendars.backwards(dates) {
+        true => calendars.meant(dates, end),
+        false => bounds(dates, end),
+    };
+    let stored = stored.filter(|b| ![OPEN_START, OPEN_END, ANY_TIME].contains(b));
+    let calendar = dates.get(end).and_then(|d| d.get("calendar")?.as_str());
+    match entered(dates, end).trim() {
+        "" => {
+            let words = words(&calendars.main, stored?)?;
+            place(calendars, days, None, words, stored)
+        }
+        typed => place(calendars, days, calendar, typed.into(), stored),
+    }
 }
 
-fn dated(typed: &str, stored: Option<(i64, i64)>, days: u32) -> Option<Dated> {
-    let at = place(typed, stored, days);
-    let words = match (typed.trim(), at) {
-        ("", None) => return None,
-        ("", Some(at)) => at.words(days),
-        (words, _) => words.into(),
-    };
+fn place(
+    calendars: &Calendars,
+    days: u32,
+    calendar: Option<&str>,
+    words: String,
+    stored: Option<Bounds>,
+) -> Option<Dated> {
+    let read = calendars.understood(calendar, &words);
+    let at = stored.or_else(|| read_before(&words, days));
+    let at = at.map(|(first, last)| Place {
+        first,
+        last,
+        unsure: first != last && !read.is_some_and(|(_, one)| one),
+    });
     Some((words, at))
+}
+
+fn day_of(end: &Option<Dated>) -> Option<i64> {
+    end.as_ref()?.1.map(Place::at)
 }
 
 /// On one day: the entry begins, its date fields, what ends, what begins, date fields that end, a
@@ -137,6 +148,11 @@ fn tell(
     let both = start.zip(stop);
     let same = both.is_some_and(|(a, b)| a == b && !a.unsure);
     let backwards = both.is_some_and(|(a, b)| a.first > b.last);
+    // Known only as before a date, it was before the end too.
+    let begun = start.map(|start| match (start.first, stop.filter(|_| !backwards)) {
+        (i64::MIN, Some(stop)) => start.last.min(stop.last),
+        _ => start.at(),
+    });
     let single = same || (alone && to.is_none());
     let ends = [
         (from, MomentEnd::Begins, ranks[0]),
@@ -144,13 +160,15 @@ fn tell(
     ];
     for (dated, end, rank) in ends {
         let Some((when, at)) = dated else { continue };
-        let (mut day, last) = at.map_or((0, 0), |p| (p.day(), p.last));
+        let (mut day, last) = at.map_or((0, 0), |p| (p.at(), p.last));
         let mut rank = rank;
         // An end that may lie before its start stands after it all the same.
-        if let Some((start, _)) = both.filter(|_| end == MomentEnd::Ends && !backwards)
-            && day <= start.day()
-        {
-            (day, rank) = (start.day(), rank.max(AFTER_ITS_START));
+        match (end, begun) {
+            (MomentEnd::Begins, Some(begun)) => day = begun,
+            (MomentEnd::Ends, Some(begun)) if at.is_some() && !backwards && day <= begun => {
+                (day, rank) = (begun, rank.max(AFTER_ITS_START));
+            }
+            _ => {}
         }
         let name = blank.line.as_ref().map_or(&blank.label, |r| &r.other.name);
         let order = (at.is_none(), day, rank, last, name.to_lowercase());
@@ -166,28 +184,14 @@ fn tell(
     }
 }
 
-/// The ends of dates stored as `{from: {entered, ticks}, to: …}`; older versions kept plain text. `bounds`: what
-/// is stored beside them, for an end without `ticks`.
-fn ends_of(value: &Value, bounds: [(i64, i64); 2], days: u32) -> [Option<Dated>; 2] {
-    if let Value::String(text) = value {
-        return [dated(text, None, days), None];
+/// Both ends of a date. Older versions kept that of a field as plain text, which is only a start.
+fn ends_of(calendars: &Calendars, days: u32, value: &Value) -> [Option<Dated>; 2] {
+    match value {
+        Value::String(text) if text.trim().is_empty() => [None, None],
+        Value::String(text) => [place(calendars, days, None, text.trim().into(), None), None],
+        Value::Object(dates) => ["from", "to"].map(|end| dated(calendars, days, dates, end)),
+        _ => [None, None],
     }
-    let empty = Map::new();
-    let dates = value.as_object().unwrap_or(&empty);
-    [("from", bounds[0]), ("to", bounds[1])].map(|(end, bounds)| {
-        let day = dates.get(end).and_then(|d| d.get("ticks")?.as_i64());
-        dated(
-            entered(dates, end),
-            Some(day.map_or(bounds, |d| (d, d))),
-            days,
-        )
-    })
-}
-
-fn ends_of_row(row: &Row, days: u32) -> [Option<Dated>; 2] {
-    let dates = object(&row.dates);
-    [("from", row.from), ("to", row.to)]
-        .map(|(end, stored)| dated(entered(&dates, end), Some(stored), days))
 }
 
 impl Universe {
@@ -199,7 +203,8 @@ impl Universe {
         let mut look = Look::new(self, timeline)?;
         look.prepare(&rows)?;
         look.read_lives([&entry.to_string()].into())?;
-        let days = look.days;
+        let calendars = self.calendars()?;
+        let days = self.calendar_year_days()?;
         let mut out = vec![];
         let blank = Moment {
             when: String::new(),
@@ -215,8 +220,8 @@ impl Universe {
         };
 
         let life = &look.lives[entry];
-        let dates = Value::Object(object(&life.dates));
-        let own = ends_of(&dates, [life.from, life.to], days);
+        let own = Value::Object(whole(&life.dates, life.from, life.to));
+        let own = ends_of(&calendars, days, &own);
         // Fields that only say again when the entry begins or ends.
         let mut also = [vec![], vec![]];
         let [first_day, last_day] = own.each_ref().map(day_of);
@@ -224,10 +229,13 @@ impl Universe {
             let Some(value) = page.attributes.get(&f.key) else {
                 continue;
             };
-            let ends = ends_of(value, [OPEN_START, OPEN_END], days);
+            let ends = ends_of(&calendars, days, value);
+            // One of the two may still count as it did before version 14: the words and the start are the same.
             let again = |own: &Option<Dated>| {
-                let sure = own.as_ref().is_some_and(|d| d.1.is_some_and(|p| !p.unsure));
-                sure && ends[1].is_none() && ends[0] == *own
+                let (Some((words, Some(at))), Some((same, Some(field)))) = (own, &ends[0]) else {
+                    return false;
+                };
+                !at.unsure && ends[1].is_none() && words == same && at.first == field.first
             };
             if let Some(i) = own.iter().position(again) {
                 also[i].push((f.key.clone(), f.label.clone()));
@@ -254,7 +262,7 @@ impl Universe {
         let mut types: HashMap<String, Vec<FieldDef>> = HashMap::new();
         let mut standing: HashMap<String, Standing> = HashMap::new();
         for row in rows {
-            let ends = ends_of_row(&row, days);
+            let ends = ends_of(&calendars, days, &Value::Object(row.whole_dates()));
             if ends.iter().all(Option::is_none) {
                 continue;
             }

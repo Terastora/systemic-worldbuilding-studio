@@ -17,7 +17,7 @@ beforeEach(() => {
   localStorage.setItem("sws.contents", "hidden");
   refuse = null;
   entry = {
-    id: "aldric", type_id: "noble", type_name: "Noble", name: "Aldric I", summary: "", body_md: "He ruled.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", attributes: "{}",
+    id: "aldric", type_id: "noble", type_name: "Noble", name: "Aldric I", summary: "", body_md: "He ruled.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", dates_unread: [], attributes: "{}",
     linked_from: [], links: [], archived_links: [], box_caption: "", sources: "The Roll of Orrenkeep\n\n A song ", author_notes: NOTES, archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
   };
   invoke.mockReset();
@@ -30,7 +30,7 @@ beforeEach(() => {
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }], list_categories: [{ type_id: "noble", key: "noble", name: "Nobles", count: 1, parent_type_id: null }],
       list_entries: [{ id: "aldric", name: "Aldric I", summary: "", aliases: [] }, { id: "maud", name: "Maud", summary: "", aliases: [] }],
       get_entry: args.id === "maud" ? { ...entry, id: "maud", name: "Maud", sources: "", author_notes: "" } : entry,
-      list_pictures: {}, relationship_types: [], calendar_year_days: 365, list_canon_statuses: [{ key: "canon", label: "Canon" }], relationships: [], chronology: [],
+      list_pictures: {}, relationship_types: [], list_canon_statuses: [{ key: "canon", label: "Canon" }], relationships: [], chronology: [],
       get_type: { id: "noble", key: "noble", name: "Noble", parent_type_id: null, schema_version: 1, fields: [], inherited: [], entry_count: 1, child_count: 0 },
     }[cmd];
   });

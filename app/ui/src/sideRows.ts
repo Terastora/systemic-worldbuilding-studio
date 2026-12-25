@@ -1,7 +1,7 @@
 import type { FieldDef, Related, RelationshipType } from "./api";
 import type { RelationshipsOf } from "./bindings/RelationshipsOf";
 import type { SidesPart } from "./bindings/SidesPart";
-import { named, show, when } from "./shown";
+import { inTime, named, show, when } from "./shown";
 import { T } from "./texts";
 
 /** One side of an entry: `of` holds ids of relationships, `text` what was written by hand, by the id of its line. */
@@ -43,7 +43,7 @@ export function taken(from: RelationshipsOf | undefined, lines: Related[], kinds
   const both = !isDirected(kinds, from.kind);
   return lines
     .filter((r) => !r.removed && r.kind === from.kind && (both || r.inverse === from.inverse))
-    .sort((a, b) => (a.from_lo ?? -Infinity) - (b.from_lo ?? -Infinity) || (a.to_lo ?? Infinity) - (b.to_lo ?? Infinity) || a.other.name.localeCompare(b.other.name, undefined, { numeric: true }));
+    .sort((a, b) => inTime(a.from_lo, b.from_lo, -1) || inTime(a.to_lo, b.to_lo, 1) || a.other.name.localeCompare(b.other.name, undefined, { numeric: true }));
 }
 
 export type Row = { part: SidesPart; cells: Related[][]; left: Related[] };

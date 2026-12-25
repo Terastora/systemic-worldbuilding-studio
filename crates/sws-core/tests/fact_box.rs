@@ -133,6 +133,7 @@ fn links_in_fields_of_an_older_export_are_links() {
     let file = std::path::Path::new(&made.path).join("universe.json");
     let mut old: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     old["format_version"] = 7.into();
+    old.as_object_mut().unwrap().remove("calendars");
     old["references"] = json!([]);
     for row in old["entity_versions"].as_array_mut().unwrap() {
         let row = row.as_object_mut().unwrap();

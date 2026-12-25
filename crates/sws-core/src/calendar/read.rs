@@ -23,6 +23,12 @@ pub struct Reading {
     pub width: Option<String>,
     /// The same year in the era that had begun by then.
     pub also: Option<String>,
+    /// What it says is one date, or one name.
+    pub(crate) one: bool,
+    /// The date "circa" stands before, if no width was typed.
+    pub(crate) about: Option<String>,
+    /// Of a range that could also say how long something lasted: its two dates, each readable alone.
+    pub(crate) sides: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -410,7 +416,10 @@ impl Counted {
             _ if pieces.iter().any(|p| is_to(&p.item)) => self.range(text, pieces, false),
             _ => {
                 let said = self.said(&self.parts(pieces)?)?;
-                Ok(self.reading((said.lo, said.latest()), said.text.clone(), &[&said]))
+                Ok(Reading {
+                    one: true,
+                    ..self.reading((said.lo, said.latest()), said.text.clone(), &[&said])
+                })
             }
         }
     }
@@ -424,15 +433,34 @@ impl Counted {
             era: assumed.then(|| self.rules.eras[0].short.clone()),
             width: None,
             also: said.iter().rev().find_map(|s| s.also.clone()),
+            one: false,
+            about: None,
+            sides: None,
         }
     }
 
     /// An example in the calendar's own writing.
     fn like(&self) -> String {
         let begins = self.rules.eras.first().map(|e| e.begins);
-        let DayOf { year, month, day } = begins.unwrap_or(self.rules.place.on);
+        // Without eras "year 0" would be a strange first example.
+        let on = self.rules.place.on;
+        let some = DayOf {
+            year: on.year.saturating_add(412),
+            ..on
+        };
+        let DayOf { year, month, day } = begins.unwrap_or(some);
         let date = self.full(&Date::day(year, month, day));
         format!("Write it like “{}”.", date.unwrap_or_default())
+    }
+
+    /// The same, unless the message has it already.
+    pub(crate) fn with_example(&self, message: String) -> String {
+        let like = self.like();
+        let example = like.trim_start_matches("Write it ").trim_end_matches('.');
+        match message.contains(example) {
+            true => message,
+            false => format!("{message} {like}"),
+        }
     }
 
     fn unclear<T>(&self) -> Result<T, Refusal> {
@@ -699,7 +727,16 @@ impl Counted {
                 true => format!("Some time from {range}"),
                 false => format!("Some time within {range}"),
             };
-            return Ok(self.reading((first.lo, last.end()), understood, &[&first, &last]));
+            // As typed, if that says it all: "3" of "3 to 5 Frostfall 412" doesn't.
+            let alone = |typed: &str, said: &Said| match self.read_text(typed, false) {
+                Ok(read) if (read.lo, read.hi) == (said.lo, said.latest()) => Some(typed.into()),
+                _ => self.full(&said.date),
+            };
+            let sides = alone(left, &first).zip(alone(right, &last));
+            return Ok(Reading {
+                sides: sides.filter(|_| !between),
+                ..self.reading((first.lo, last.end()), understood, &[&first, &last])
+            });
         }
         let meant = shortened(left, right, false).filter(|_| years(&a) && years(&b));
         let offers = match meant {
@@ -895,6 +932,7 @@ impl Counted {
         let understood = format!("About {}: some time from {range}", said.text);
         Ok(Reading {
             width: (!typed).then(|| format!("{CIRCA} {word}s")),
+            about: (!typed).then(|| said.text.clone()),
             ..self.reading((lo, hi), understood, &[&said])
         })
     }
@@ -1387,6 +1425,9 @@ pub(super) fn read_name(names: &[Named], text: &str) -> Result<Reading, Refusal>
             era: None,
             width: None,
             also: None,
+            one: true,
+            about: None,
+            sides: None,
         });
     }
     let text = text.trim();

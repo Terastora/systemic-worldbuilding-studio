@@ -3,7 +3,7 @@ import axe from "axe-core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FieldDef, Related, RelationshipType } from "./api";
 import { blankKind } from "./readyKinds";
-import { sidesInWords } from "./sideRows";
+import { sidesInWords, taken } from "./sideRows";
 import "./testing";
 import Workspace from "./Workspace";
 
@@ -16,9 +16,11 @@ const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 1
 const field = (key: string, more: Partial<FieldDef>): FieldDef => ({ id: `f-${key}`, key, label: key, kind: "text", required: false, indexed: false, min: null, max: null, pattern: null, options: [], target_type: null, ...more });
 const kind = (id: string, forward: string, inverse: string, more: Partial<RelationshipType> = {}): RelationshipType => ({ ...blankKind, id, key: id, name: id, forward_label: forward, inverse_label: inverse, used: 1, ...more });
 const kinds = [kind("fight", "fought in", "was fought by"), kind("end", "ended", "was ended by"), kind("near", "is near", "is near", { directed: false })];
+/** As the core places the first day of a year of 365 days. */
+const at = (year: number) => ({ at: year, year: String(year), exact: String(year * 365).padStart(9, "0") });
 const tie = (id: string, name: string, years: [number, number] | null = null, more: Partial<Related> = {}): Related => ({
   id, kind: "fight", inverse: true, phrase: "was fought by", other: { id: `e-${id}`, name, type_name: "Realm", archived: false },
-  from: years ? `year ${years[0]}` : "", to: years ? `year ${years[1]}` : "", from_lo: years && years[0] * 365, from_hi: years && years[0] * 365, to_lo: years && years[1] * 365, to_hi: years && years[1] * 365,
+  from: years ? `year ${years[0]}` : "", to: years ? `year ${years[1]}` : "", from_lo: years && at(years[0]), from_hi: years && at(years[0]), to_lo: years && at(years[1]), to_hi: years && at(years[1]),
   strength: null, status: "", canon_status: "canon", source: "", notes: "", metadata: "{}", claimed_by: null, own_version: true, removed: false, problems: [], ...more,
 });
 const sidesField = field("sides", { label: "Sides", kind: "sides", parts: [{ id: "p", label: "Fighters", from: { kind: "fight", inverse: true }, by_dates: true }, { id: "s", label: "Strength", by_dates: false }] });
@@ -33,7 +35,7 @@ beforeEach(() => {
   fields = [sidesField];
   instead = () => undefined;
   war = {
-    id: "war", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: "It began.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}",
+    id: "war", type_id: "war", type_name: "War", name: "The Two Fords", summary: "", body_md: "It began.", canon_status: "canon", canon_label: "Canon", dates_meta: "{}", dates_unread: [],
     attributes: JSON.stringify({ sides: [{ name: "The Crown", of: ["crown", "salt"], text: { s: "22,000" } }, { name: "The League", of: ["vail", "gone"], text: {} }] }),
     linked_from: [], links: [], archived_links: [], box_caption: "", sources: "", author_notes: "", archived: false, own_version: true, aliases: [], tags: [], calculated: [], attachments: [],
   };
@@ -52,7 +54,7 @@ beforeEach(() => {
     return {
       list_timelines: [{ id: "canon", name: "Canon", parent_id: null }],
       list_categories: [{ type_id: "war", key: "war", name: "Wars", count: 1, parent_type_id: null }, { type_id: "realm", key: "realm", name: "Realm", count: 4, parent_type_id: null }],
-      list_entries: [{ id: "war", name: "The Two Fords", summary: "", aliases: [] }], get_entry: war, list_pictures: {}, relationship_types: kinds, calendar_year_days: 365, preview_type_change: [],
+      list_entries: [{ id: "war", name: "The Two Fords", summary: "", aliases: [] }], get_entry: war, list_pictures: {}, relationship_types: kinds, preview_type_change: [],
       find_entries: [{ id: "ferry", name: "Free Ferrymen", type_name: "Realm", summary: "", aliases: [] }, { id: "e-lantern", name: "The Lantern", type_name: "Realm", summary: "", aliases: [] }],
       list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
       get_type: { id: "war", key: "war", name: "War", parent_type_id: null, schema_version: 1, fields, inherited: [], entry_count: 1, child_count: 0 },
@@ -439,4 +441,16 @@ test("a_screen_reader_can_use_it", async () => {
   await click(button("Edit"));
   await click(button("Add to Fighters, The Crown"));
   expect(await check()).toEqual([]);
+});
+
+test("relationships stand in the order of their exact start and end, also where a number would be rounded", () => {
+  const far = (exact: string) => ({ at: 9_000_000_000, year: "9000000000", exact });
+  const lines = [
+    tie("open", "Anna", null, { from_lo: far("b") }),
+    tie("late", "Bea", null, { from_lo: far("b"), to_lo: far("d") }),
+    tie("soon", "Cid", null, { from_lo: far("b"), to_lo: far("c") }),
+    tie("first", "Dora", null, { from_lo: far("a") }),
+    tie("none", "Eve"),
+  ];
+  expect(taken({ kind: "fight", inverse: true }, lines, kinds).map((r) => r.id)).toEqual(["none", "first", "soon", "late", "open"]);
 });

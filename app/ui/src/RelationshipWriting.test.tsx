@@ -11,16 +11,18 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 const vael = { id: "u1", name: "Vael", path: "F:/Worlds/Vael", schema_version: 6, created_at: "2026-12-21T00:00:00Z", archived: false };
-const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
+const land = { id: "land", type_id: "holding", type_name: "Holding", name: "Orrenmark", summary: "", calculated: [], body_md: "A kingdom.", canon_status: "canon", canon_label: "Canon", attributes: "{}", dates_meta: "{}", dates_unread: [], linked_from: [], archived_links: [], box_caption: "", sources: "", author_notes: "", links: [], archived: false, own_version: true, aliases: [], tags: [] };
 const kind = (id: string, forward: string, inverse: string, source: string[], target: string[], more: Partial<RelationshipType> = {}): RelationshipType => ({
   id, key: id, name: id, forward_label: forward, inverse_label: inverse, wording: { forward_past: "", inverse_past: "", by_field: null }, directed: true, acyclic: false,
   source_must_exist: false, target_must_exist: false, allowed_source_types: source, allowed_target_types: target, max_sources: null, max_targets: null, fields: [], used: 1, ...more,
 });
 const seat = { id: "f1", key: "seat", label: "Seat", kind: "text" as const, required: false, indexed: false, min: null, max: null, pattern: null, options: [], target_type: null };
 const kinds = [kind("reign", "rules", "ruled by", ["noble"], ["holding"], { fields: [seat] }), kind("liege", "liege of", "vassal of", ["noble"], ["noble"])];
+/** As the core places a day of a year of 365 days. */
+const at = (year: number, day = 1) => ({ at: year + (day - 1) / 365, year: String(year), exact: String(year * 365 + day).padStart(9, "0") });
 const line = (id: string, name: string, year: number, more: Partial<Related> = {}): Related => ({
   id: `r-${id}`, kind: "reign", inverse: true, phrase: "ruled by", other: { id, name, type_name: "Noble", archived: false },
-  from: `year ${year}`, to: `year ${year + 5}`, from_lo: year * 365, from_hi: year * 365, to_lo: (year + 5) * 365, to_hi: (year + 5) * 365,
+  from: `year ${year}`, to: `year ${year + 5}`, from_lo: at(year), from_hi: at(year), to_lo: at(year + 5), to_hi: at(year + 5),
   strength: null, status: "", canon_status: "canon", source: "", notes: "", metadata: "{}", claimed_by: null, own_version: true, removed: false, problems: [], ...more,
 });
 let store: Related[];
@@ -64,7 +66,7 @@ beforeEach(() => {
             list_canon_statuses: [{ key: "canon", label: "Canon" }, { key: "disputed", label: "Disputed" }],
             entry_history: [2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Relationships"] })),
             restore_revision: { entry: land, problems: [], relationships_changed: true },
-            calendar_year_days: 365, list_pictures: {}, relationship_types: kinds,
+            list_pictures: {}, relationship_types: kinds,
           } as Record<string, unknown>
         )[cmd];
     }
@@ -200,7 +202,7 @@ test("a_line_stays_where_it_is_while_it_is_edited", async () => {
   await open();
   await openLine("Aldric");
   type("From", "year 2000");
-  store[0] = { ...store[0], from_lo: 2000 * 365, from_hi: 2000 * 365, phrase: "rules" };
+  store[0] = { ...store[0], from_lo: at(2000), from_hi: at(2000), phrase: "rules" };
   await wait(700);
   expect(names()).toEqual(["Aldric", "Osric", "Edda"]);
   expect(document.activeElement).not.toBe(document.body);
@@ -210,12 +212,71 @@ test("a_line_stays_where_it_is_while_it_is_edited", async () => {
   expect(within(section()).getByRole("heading", { name: "rules" })).toBeTruthy();
 });
 
+test("a_range_typed_as_one_date_can_fill_both_ends_and_a_date_from_before_is_read_anew", async () => {
+  instead = (cmd, args) => (cmd !== "look_at_date" ? undefined : args.text === "412-415"
+    ? { line: "Some time from 412 to 415", read: true, offers: [], anew: null, lasted: ["412", "415"] }
+    : { line: "Counts as day 1, as before", read: true, offers: [], anew: "Count the whole year", lasted: null });
+  await open();
+  await openLine("Osric");
+  type("To", "");
+  type("From", "412-415");
+  await wait(400);
+  await click("It lasted from 412 to 415");
+  await wait(700);
+  expect([box("From").value, box("To").value]).toEqual(["412", "415"]);
+  expect(calls("update_relationship").at(-1)!.patch).toMatchObject({ from: "412", to: "415" });
+  await click("Count the whole year");
+  await wait(700);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ anew: ["from"] });
+  // The second press doesn't take the place of the first, which still waits to be saved.
+  type("From", "year 400");
+  type("To", "year 412");
+  await wait(1200);
+  fireEvent.blur(box("From"));
+  for (const end of ["From", "To"]) {
+    fireEvent.focus(box(end));
+    await wait();
+    await click("Count the whole year");
+  }
+  await wait(700);
+  expect(calls("update_relationship").at(-1)!.patch).toEqual({ anew: ["from", "to"] });
+});
+
+test("an_unread_date_field_of_a_kind_is_spoken_of_only_at_its_box_also_while_typing", async () => {
+  instead = (cmd) =>
+    cmd === "relationship_types" ? [{ ...kinds[0], fields: [{ ...seat, key: "crowned", label: "Crowned", kind: "date" }] }]
+      : cmd === "look_at_date" ? { line: "It isn't understood.", read: false, offers: [], anew: null, lasted: null } : undefined;
+  store[1].metadata = '{"crowned":{"from":{"calendar":"plain","entered":"some"}}}';
+  store[1].problems = [{ key: "metadata.crowned", message: "Crowned: a date needs a readable year" }];
+  await open();
+  await openLine("Osric");
+  expect(section().textContent).not.toContain("readable year");
+  type("Crowned From", "somet");
+  expect(section().textContent).not.toContain("readable year");
+});
+
+test("undo_asks_again_how_a_lines_dates_count", async () => {
+  let line = "Some time in year 950";
+  instead = (cmd) => (cmd === "look_at_date" ? { line, read: true, offers: [], anew: null, lasted: null } : undefined);
+  await open();
+  await openLine("Osric");
+  type("Notes", "x");
+  await wait(700);
+  // Leaving the box asks once more by itself.
+  act(() => button("Done").focus());
+  await wait();
+  line = "Counts as year 950 day 1, as before";
+  await undoKey();
+  await wait();
+  expect(section().querySelector(".date-help")!.textContent).toBe("Counts as year 950 day 1, as before");
+});
+
 test("problems_stand_beside_the_box_they_are_about", async () => {
-  store[1].problems = [{ key: "from", message: "Can't be read" }, { key: "metadata.seat", message: "Too long" }, { key: "limit", message: "Two at once" }];
+  store[1].problems = [{ key: "dates", message: "Before Osric was born" }, { key: "metadata.seat", message: "Too long" }, { key: "limit", message: "Two at once" }];
   await open();
   await openLine("Osric");
   const described = (name: string) => document.getElementById(box(name).getAttribute("aria-describedby")!)!.textContent;
-  expect(described("From")).toBe("Can't be read");
+  expect([described("From"), described("To")]).toEqual(["Before Osric was born", "Before Osric was born"]);
   expect(described("Seat")).toBe("Too long");
   expect(section().textContent).toContain("Two at once");
 });

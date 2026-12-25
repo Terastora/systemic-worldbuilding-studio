@@ -11,7 +11,8 @@ export type Moment = {
  */
 when: string, end: MomentEnd, 
 /**
- * Somewhere between two dates; it stands where the first is.
+ * The words give a stretch in which the date lies: "circa", "between". It stands where that begins. A plain
+ * "year 412" isn't unsure: it says all the author wanted to say.
  */
 unsure: boolean, 
 /**

@@ -43,7 +43,7 @@ fn world() -> World {
     let holding = kind(&u, "Holding", ["holds", "held by", "held", "was held by"]);
     Connection::open(dir.path().join("universe.sqlite"))
         .unwrap()
-        .execute("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 400000)", [])
+        .execute("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 34560000000)", [])
         .unwrap();
     World {
         u,
@@ -112,16 +112,16 @@ fn words(m: &Moment) -> String {
     let marks: String = (marks.iter()).filter(|(on, _)| *on).map(|m| m.1).collect();
     format!("{}: {what}{end}{marks}{}", m.when, m.side)
 }
-/// An own date as the page stores it: the text and its day, if it can be read.
+/// An own date as the page sends it.
 fn at(year: i64) -> Value {
-    json!({"entered": format!("year {year}"), "ticks": year * 365})
+    json!({"entered": format!("year {year}")})
 }
 
 #[test]
 fn a_life_is_told_in_order() {
     let w = world();
     let [aldric, maud, orren, weir] = ["Aldric", "Maud", "Orrenmark", "Weir"].map(|n| w.add(n));
-    let last = json!({"entered": "year 1019 day 40", "ticks": 1019 * 365 + 39});
+    let last = json!({"entered": "year 1019 day 40"});
     w.dates(
         &aldric,
         json!({"from": at(961), "to": last}),
@@ -208,7 +208,7 @@ fn dates_that_do_not_fit_are_told_and_not_dropped() {
     w.dates(
         &a,
         json!({"from": at(50), "to": at(20)}),
-        json!({"born": {"from": {"entered": "soon", "ticks": null}}, "died": "year 60", "reign": {"to": {"entered": " "}}}),
+        json!({"born": {"from": {"entered": "soon"}}, "died": "year 60", "reign": {"to": {"entered": " "}}}),
     );
     w.tie(&a, &w.holding, &b, "year 40", "year 30");
     w.tie(&a, &w.marriage, &b, "year 45", "one day");
@@ -351,6 +351,30 @@ fn an_end_never_stands_above_its_own_beginning() {
     );
 }
 
+/// "before 500" can be any time before; with an end in 400 it was before that.
+#[test]
+fn a_start_known_only_as_before_a_date_does_not_push_the_end_behind_it() {
+    let w = world();
+    for (to, told) in [
+        ("year 400", "year 400: Reign ends"),
+        ("before 400", "before 400: Reign ends ~"),
+        ("circa 400", "circa 400: Reign ends ~"),
+    ] {
+        let a = w.add("A");
+        let reign = json!({"from": {"entered": "before 500"}, "to": {"entered": to}});
+        w.dates(
+            &a,
+            json!({}),
+            json!({"reign": reign, "died": {"from": at(450)}}),
+        );
+        let lines = w.tell("canon", &a);
+        assert_eq!(
+            lines,
+            ["before 500: Reign begins ~", told, "year 450: Died"]
+        );
+    }
+}
+
 #[test]
 fn one_day_told_twice_is_one_line_only_if_it_is_the_same_day() {
     let w = world();
@@ -406,15 +430,15 @@ fn bounds_without_words_are_told_whatever_is_open() {
         w.tell("canon", &a)
     };
     let (min, max) = ("-9223372036854775808", "9223372036854775807");
-    let (y3, y5) = ("1095", "1826");
+    let (y3, y5) = ("94608000", "157766400");
     assert_eq!(
         set("relationship", [y3, y5], [max, max]),
-        ["between year 3 and year 5 day 2: holds B begins ~"]
+        ["between year 3 day 1 and year 5 day 2: holds B begins ~"]
     );
     assert_eq!(
         set("relationship", [min, y3], [y5, max]),
         [
-            "year 3 or earlier: held B begins ~",
+            "year 3 day 1 or earlier: held B begins ~",
             "year 5 day 2 or later: held B ends ~"
         ]
     );
@@ -422,12 +446,80 @@ fn bounds_without_words_are_told_whatever_is_open() {
     assert_eq!(
         set("entity_version", [y3, y3], [y3, y5]),
         [
-            "year 3: self begins",
-            "between year 3 and year 5 day 2: self ends ~"
+            "year 3 day 1: self begins",
+            "between year 3 day 1 and year 5 day 2: self ends ~"
         ]
     );
     assert_eq!(
         set("entity_version", [min, y3], [min, max]),
-        ["year 3 or earlier: self begins ~"]
+        ["year 3 day 1 or earlier: self begins ~"]
+    );
+    // All of a year is that year, and not somewhere in it.
+    assert_eq!(
+        set("entity_version", [y3, "126143999"], [max, max]),
+        ["year 3: self begins"]
+    );
+}
+
+/// "year 412" is all of it, which is what the author wanted to say; "circa" and "between" leave open when.
+#[test]
+fn a_year_is_not_unsure_and_circa_is() {
+    let w = world();
+    let [a, b] = ["A", "B"].map(|n| w.add(n));
+    let says = |text: &str| json!({"entered": text});
+    w.dates(
+        &a,
+        json!({"from": says("year 412"), "to": says("year 480 day 9")}),
+        json!({"born": {"from": says("year 412")}, "died": {"from": says("year 480")}, "reign": {"from": says("circa 430"), "to": says("412-480")}}),
+    );
+    w.tie(&a, &w.holding, &b, "year 412 day 7", "year 412");
+    w.tie(&a, &w.marriage, &b, "before 412", "after 480");
+    assert_eq!(
+        w.tell("canon", &a),
+        [
+            "before 412: married to B begins ~",
+            "year 412: self + Born begins",
+            "year 412 day 7: held B begins",
+            "year 412: held B ends",
+            "circa 430: Reign begins ~",
+            "412-480: Reign ends ~",
+            "year 480: Died",
+            "year 480 day 9: self ends",
+            "after 480: married to B ends ~",
+        ]
+    );
+    // From before version 14 one of the two can still be the first day of the same words.
+    let db = Connection::open(w.dir.path().join("universe.sqlite")).unwrap();
+    db.execute(
+        "UPDATE entity_version SET exists_from_hi = exists_from_lo WHERE exists_from_lo > 0",
+        [],
+    )
+    .unwrap();
+    assert_eq!(w.tell("canon", &a)[1], "year 412: self + Born begins");
+}
+
+/// Version 13 placed them, though it said on the page that they couldn't be read, and they have no bounds.
+#[test]
+fn between_in_an_entry_from_before_is_placed_as_it_was() {
+    let w = world();
+    let a = w.add("A");
+    let kept = |text: &str| json!({"calendar": "plain", "entered": text});
+    let own = json!({"from": kept("between year 3 and year 4 day 2"), "to": kept("circa 9")});
+    let fields = json!({"born": "Between year 3 and year 3", "reign": {"from": kept("between year 5 and year 6")}});
+    Connection::open(w.dir.path().join("universe.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE entity_version SET dates_meta = ?1, attributes = ?2",
+            [own.to_string(), fields.to_string()],
+        )
+        .unwrap();
+    assert_eq!(
+        w.tell("canon", &a),
+        [
+            "between year 3 and year 4 day 2: self begins ~",
+            "Between year 3 and year 3: Born",
+            "between year 5 and year 6: Reign ~",
+            "circa 9: self ends ?",
+        ]
     );
 }

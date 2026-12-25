@@ -21,6 +21,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (11, include_str!("../migrations/0011_backgrounds.sql")),
     (12, include_str!("../migrations/0012_fact_box.sql")),
     (13, include_str!("../migrations/0013_sides.sql")),
+    (14, include_str!("../migrations/0014_calendars.sql")),
 ];
 
 /// The newest schema version this build can read and write.
@@ -36,8 +37,10 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
     for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > from) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
-        if *version == 12 {
-            crate::entries::index_text_fields(&tx)?;
+        match *version {
+            12 => crate::entries::index_text_fields(&tx)?,
+            14 => crate::seconds::convert(&tx)?,
+            _ => {}
         }
         tx.execute(
             "UPDATE universe_meta SET value = ?1 WHERE key = 'schema_version'",
@@ -45,6 +48,50 @@ pub(crate) fn upgrade(conn: &mut Connection, from: u32) -> Result<(), CoreError>
         )?;
         tx.commit()?;
     }
+    Ok(())
+}
+
+/// Backs up and upgrades a universe that nobody else has open, now or until it is done: an older version of the app
+/// would go on writing in its own way into tables that mean something else by then.
+pub(crate) fn upgrade_alone(dir: &Path, conn: &mut Connection, from: u32) -> Result<(), CoreError> {
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    let done = hold(conn).and_then(|()| {
+        let saved = backup(dir, conn, from)?;
+        upgrade(conn, from).inspect_err(|_| {
+            // Still the version that was copied: the next try makes the same copy again.
+            if crate::universe::schema_version(conn).is_ok_and(|now| now == from) {
+                let _ = std::fs::remove_file(&saved);
+            }
+        })
+    });
+    let after = if done.is_ok() { "WAL" } else { &mode };
+    let released = release(conn, after);
+    done.and(released)
+}
+
+pub(crate) const OPEN_ELSEWHERE: &str =
+    "This universe is open in another window or program. Close it there, then open it again.";
+
+/// Leaving WAL works only for the last connection there is, in this program or another.
+fn hold(conn: &Connection) -> Result<(), CoreError> {
+    let held = conn
+        .pragma_update(None, "locking_mode", "EXCLUSIVE")
+        .and_then(|()| conn.pragma_update(None, "journal_mode", "DELETE"))
+        .and_then(|()| conn.execute_batch("BEGIN EXCLUSIVE; COMMIT"));
+    held.map_err(|e| match e.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+            CoreError::Refused(OPEN_ELSEWHERE.into())
+        }
+        _ => e.into(),
+    })
+}
+
+fn release(conn: &Connection, mode: &str) -> Result<(), CoreError> {
+    conn.pragma_update(None, "locking_mode", "NORMAL")?;
+    // The lock goes with the next look at the file.
+    crate::universe::schema_version(conn)?;
+    // If somebody was quicker, the universe is only slower for now: opening it again puts that right.
+    let _ = conn.pragma_update(None, "journal_mode", mode);
     Ok(())
 }
 

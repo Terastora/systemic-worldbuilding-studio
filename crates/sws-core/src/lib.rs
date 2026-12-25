@@ -7,6 +7,7 @@ mod calculated;
 mod calendar;
 mod copier;
 mod copies;
+mod dates;
 mod entries;
 mod error;
 mod events;
@@ -21,6 +22,7 @@ mod recent;
 mod relationships;
 mod resolve;
 mod search;
+mod seconds;
 mod session;
 mod sides;
 mod types;
@@ -43,6 +45,7 @@ pub use copies::{CopyReport, SkippedFile, copy_entries};
 /// For tests/copies.rs, which stops a run at every step.
 #[doc(hidden)]
 pub use copies::{copy_entries_watched, copy_entries_within};
+pub use dates::{DateLook, DatePlace};
 pub use entries::{CanonStatus, DeleteOutcome, EntryPatch, Referrer, SavedEntry};
 pub use error::{CoreError, CoreErrorDto};
 pub use events::{CoreEvent, EventSink, NoopSink};
@@ -59,8 +62,8 @@ pub use relationships::chronology::{Moment, MomentEnd};
 pub use relationships::graph::{Graph, GraphEdge, GraphNode, GraphQuery};
 pub use relationships::presets::GraphPreset;
 pub use relationships::{
-    Related, RelatedEntry, RelatedPair, RelationshipPatch, RelationshipType, Wording, Words,
-    WordsByField,
+    Position, Related, RelatedEntry, RelatedPair, RelationshipPatch, RelationshipType, Wording,
+    Words, WordsByField,
 };
 /// For benches/scale.rs, until the relationship services (M2) ask these questions themselves.
 #[doc(hidden)]
@@ -70,7 +73,7 @@ pub use session::Session;
 pub use sides::{RelationshipsOf, SidesPart};
 pub use types::{
     ChangeOp, EnumOption, FieldDef, FieldError, FieldKind, InheritedField, TypeInfo,
-    check_year_days, plain_count_ticks,
+    check_year_days,
 };
 pub use universe::{Universe, UniverseInfo};
 pub use validate::{EntryProblem, MigrationTrial, Validation, try_migration, validate};

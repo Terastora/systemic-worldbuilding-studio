@@ -11,12 +11,14 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::browse::{BY_IDS, LIVE};
+use crate::calendar::Counted;
+use crate::dates::{Calendars, whole};
 use crate::expression::{
     Datum, Expression, Outcome, Shape, Sort, TOO_MUCH, UNOPTIMISED, has_key, mentions,
 };
-use crate::relationships::{entered, object};
+use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
-use crate::types::{Schema, bad, year_of};
+use crate::types::{Schema, bad};
 use crate::{CoreError, EntryProblem, FieldDef, FieldKind, TypeInfo, Universe};
 
 mod shown;
@@ -81,6 +83,7 @@ pub(crate) struct Source<'a> {
     pub type_id: &'a str,
     pub name: &'a str,
     pub values: &'a Map<String, Value>,
+    /// With their bounds, see `dates::whole`.
     pub dates: &'a Map<String, Value>,
 }
 
@@ -150,7 +153,11 @@ fn linked_row(r: &rusqlite::Row) -> rusqlite::Result<Linked> {
         type_id: r.get(1)?,
         name: r.get(2)?,
         values: object(&r.get::<_, String>(3)?),
-        dates: object(&r.get::<_, String>(4)?),
+        dates: whole(
+            &r.get::<_, String>(4)?,
+            (r.get(5)?, r.get(6)?),
+            (r.get(7)?, r.get(8)?),
+        ),
     })
 }
 
@@ -223,22 +230,19 @@ fn text_of(value: &str) -> Option<Datum> {
 }
 
 /// One end of a date, if it was given and could be read.
-fn date(dates: &Map<String, Value>, end: &str) -> Option<Datum> {
-    let day = dates.get(end)?.get("ticks")?.as_i64()?;
-    let entered = entered(dates, end).to_lowercase();
-    Some(Datum::Date {
-        day,
-        about: !entered.is_empty() && !entered.contains("day"),
-    })
+fn date(dates: &Map<String, Value>, end: &str, calendars: &Calendars) -> Option<Datum> {
+    let (lo, hi) = calendars.meant(dates, end)?;
+    Some(Datum::Date { lo, hi })
 }
 
-fn datum(f: &FieldDef, value: &Value) -> Option<Datum> {
+fn datum(f: &FieldDef, value: &Value, calendars: &Calendars) -> Option<Datum> {
     match (f.kind, value) {
         (FieldKind::Text | FieldKind::RichText | FieldKind::Enum, Value::String(s)) => text_of(s),
         (FieldKind::Number, Value::Number(n)) => n.as_f64().map(Datum::Number),
         (FieldKind::Boolean, Value::Bool(b)) => Some(Datum::YesNo(*b)),
         (FieldKind::Date, Value::Object(dates)) => {
-            let ends = ["from", "to"].map(|end| Some((end.to_string(), date(dates, end)?)));
+            let ends =
+                ["from", "to"].map(|end| Some((end.to_string(), date(dates, end, calendars)?)));
             Some(Datum::Entry(ends.into_iter().flatten().collect()))
         }
         _ => None,
@@ -246,15 +250,21 @@ fn datum(f: &FieldDef, value: &Value) -> Option<Datum> {
 }
 
 /// The entry's name, dates and plain values, as far as `wanted` names them.
-fn data(of: Source, fields: &[FieldDef], wanted: impl Fn(&str) -> bool) -> BTreeMap<String, Datum> {
+fn data(
+    of: Source,
+    fields: &[FieldDef],
+    calendars: &Calendars,
+    wanted: impl Fn(&str) -> bool,
+) -> BTreeMap<String, Datum> {
     let own = [
         ("_name", text_of(of.name)),
-        ("_from", date(of.dates, "from")),
-        ("_to", date(of.dates, "to")),
+        ("_from", date(of.dates, "from", calendars)),
+        ("_to", date(of.dates, "to", calendars)),
     ];
     let own = own.into_iter().filter_map(|(k, d)| Some((k.into(), d?)));
     let fields = fields.iter().filter(|f| wanted(&f.key));
-    let values = fields.filter_map(|f| Some((f.key.clone(), datum(f, of.values.get(&f.key)?)?)));
+    let values =
+        fields.filter_map(|f| Some((f.key.clone(), datum(f, of.values.get(&f.key)?, calendars)?)));
     own.chain(values).collect()
 }
 
@@ -280,7 +290,7 @@ fn number(n: f64) -> String {
 }
 
 /// A result as the page shows it.
-fn words(value: &Datum, sort: &Sort, about: bool, year_days: u32) -> String {
+fn words(value: &Datum, sort: &Sort, about: bool, calendar: &Counted) -> String {
     match (value, sort) {
         (Datum::Number(n), _) if about => format!("about {}", number(*n)),
         (Datum::Number(n), _) => number(*n),
@@ -296,16 +306,7 @@ fn words(value: &Datum, sort: &Sort, about: bool, year_days: u32) -> String {
             option.map_or(key, |o| &o.label).clone()
         }
         (Datum::Text(text), _) => text.clone(),
-        (Datum::Date { day, about }, _) => {
-            let year = year_of(*day, year_days);
-            match about {
-                true => format!("year {year}"),
-                false => format!(
-                    "year {year} day {}",
-                    day.rem_euclid(i64::from(year_days)) + 1
-                ),
-            }
-        }
+        (Datum::Date { lo, hi }, _) => calendar.written_span(*lo, *hi).unwrap_or_default(),
         // No calculation can come to these.
         (Datum::Entry(_) | Datum::List(_), _) => String::new(),
     }
@@ -341,20 +342,24 @@ impl Plan {
         &self,
         of: Source,
         linked: &dyn Fn(&str) -> Option<Source<'a>>,
-        year_days: u32,
+        calendars: &Calendars,
         until: Option<Instant>,
     ) -> Vec<Calculated> {
         let own = Instant::now() + TIME;
         let until = until.map_or(own, |until| until.min(own));
-        let mut entry = data(of, &self.fields, |key| self.uses.contains_key(key));
+        let mut entry = data(of, &self.fields, calendars, |key| {
+            self.uses.contains_key(key)
+        });
         let too_many = self.linked_ids(of.values).1;
         for (key, inner) in &self.uses {
             let Some(target) = self.targets.get(key) else {
                 continue;
             };
-            let mut there = target
-                .live(links(of.values.get(key)), linked)
-                .map(|e| Datum::Entry(data(e, &target.fields, |key| inner.contains(key))));
+            let mut there = target.live(links(of.values.get(key)), linked).map(|e| {
+                Datum::Entry(data(e, &target.fields, calendars, |key| {
+                    inner.contains(key)
+                }))
+            });
             let value = match self.shape.names.get(key) {
                 Some((_, Sort::List(_))) => Some(Datum::List(there.take(LINKED + 1).collect())),
                 _ => there.next(),
@@ -376,11 +381,11 @@ impl Plan {
                 Ok(read) => Ok(read),
                 Err(why) => Err(format!("This calculation can't be read: {why}")),
             };
-            match read.map(|read| (read, read.run(&entry, year_days))) {
+            match read.map(|read| (read, read.run(&entry, &calendars.main))) {
                 Ok((read, Outcome::Is { value, about })) => {
                     let of = |path: &Vec<String>| done.get(path[0].as_str());
                     out.about = about || read.uses().iter().filter_map(of).any(|c| c.about);
-                    out.shown = words(&value, read.result(), out.about, year_days);
+                    out.shown = words(&value, read.result(), out.about, &calendars.main);
                     // An empty text has nothing to say about.
                     if out.about && !out.shown.is_empty() {
                         out.how = ABOUT.into();
@@ -829,7 +834,7 @@ impl Universe {
         }
         let linked = self.linked(timeline, plan.linked_ids(of.values).0)?;
         let find = |id: &str| linked.get(id).map(Linked::source);
-        Ok(plan.work_out(of, &find, self.calendar_year_days()?, None))
+        Ok(plan.work_out(of, &find, &self.calendars()?, None))
     }
 
     /// Those of the entries that are live in the timeline.
@@ -869,10 +874,11 @@ impl Universe {
         if plans.is_empty() {
             return Ok((problems, all, left));
         }
-        let year_days = self.calendar_year_days()?;
+        let calendars = self.calendars()?;
         let types = Value::from_iter(plans.keys().map(String::as_str)).to_string();
         let mut stmt = self.conn.prepare(
-            "SELECT v.entity_id, e.type_id, v.name, v.attributes, v.dates_meta
+            "SELECT v.entity_id, e.type_id, v.name, v.attributes, v.dates_meta,
+               v.exists_from_lo, v.exists_from_hi, v.exists_to_lo, v.exists_to_hi
              FROM entity_version v JOIN entity e ON e.id = v.entity_id
              WHERE v.timeline_id = ?1 AND v.tombstone = 0
                AND e.type_id IN (SELECT value FROM json_each(?2)) ORDER BY v.vid",
@@ -908,7 +914,7 @@ impl Universe {
                         continue;
                     }
                     let plan = &plans[&entry.type_id];
-                    for c in plan.work_out(entry.source(), &find, year_days, None) {
+                    for c in plan.work_out(entry.source(), &find, &calendars, None) {
                         let step = plan.steps.iter().find(|s| s.field.key == c.key);
                         // One that can't be read is a fault of the type.
                         let Some(step) = step.filter(|s| s.read.is_ok()) else {
@@ -958,7 +964,8 @@ impl Universe {
 
 pub(crate) fn linked_sql() -> String {
     format!(
-        "SELECT q.entity_id, (SELECT type_id FROM entity WHERE id = q.entity_id), q.name, q.attributes, q.dates_meta
+        "SELECT q.entity_id, (SELECT type_id FROM entity WHERE id = q.entity_id), q.name, q.attributes, q.dates_meta,
+           q.exists_from_lo, q.exists_from_hi, q.exists_to_lo, q.exists_to_hi
          FROM ({}) q",
         resolved(Fact::Entity, &format!("{LIVE} AND {BY_IDS}"))
     )

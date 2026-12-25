@@ -2,7 +2,6 @@ import { Archive, Calculator as CalculatorIcon, Check, FileClock, Network, Penci
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  calendarYearDays,
   type Attachment,
   type CanonStatus,
   type DeleteOutcome,
@@ -30,6 +29,7 @@ import { KEPT } from "./Attachments";
 import type { Calculated } from "./bindings/Calculated";
 import type { Explained } from "./bindings/Explained";
 import { type ContentsActions, useContents } from "./Contents";
+import DateBox, { type DatesOf } from "./DateBox";
 import BodyEditor, { SmallText } from "./BodyEditor";
 import { Reads } from "./Calculation";
 import { keepFocus, useDialogFocus } from "./dialog";
@@ -62,16 +62,9 @@ export const linkedIn = (e: Entry | null, id: string): Linked | undefined => {
   return archived ? { ...archived, archived: true } : e?.links.find((l) => l.id === id);
 };
 
-type DateEnd = { entered: string; ticks: number | null };
+/** What was typed. The core reads it on saving and adds the calendar and, if it was understood, the bounds. */
+type DateEnd = { entered: string; calendar?: string; lo?: number; anew?: true };
 type Dates = { from?: DateEnd; to?: DateEnd };
-
-/** "year N" or "year N day D" as ticks on the universe's plain count (same rule as the core's). */
-export function plainTicks(text: string, yearDays: number): number | null {
-  const m = /^year\s+(-?\d+)(?:\s+day\s+(\d+))?$/i.exec(text.trim());
-  if (!m) return null;
-  const day = m[2] ? Number(m[2]) : 1;
-  return day < 1 || day > yearDays ? null : Number(m[1]) * yearDays + day - 1;
-}
 
 const SAVE_DELAY = 500;
 const RETRY_DELAY = 3000;
@@ -118,7 +111,6 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [type, setType] = useState<TypeInfo | null>(null);
   const [targets, setTargets] = useState<Record<string, EntrySummary[]>>({});
   const [statuses, setStatuses] = useState<CanonStatus[]>([]);
-  const [yearDays, setYearDays] = useState(365);
   const queue = useRef<Job[]>([]);
   const typedName = useRef<(Job & { of?: undefined }) | null>(null);
   const sending = useRef<Job | null>(null);
@@ -131,8 +123,10 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const [, setForgot] = useState(0);
   /** Counts saves, for what has to be read anew after one. */
   const [saves, setSaves] = useState(0);
-  /** The entries opened so far, as last saved: their names and types. */
-  const known = useRef(new Map<string, Pick<Entry, "name" | "type_id">>());
+  /** Counts how often the entry came from the core other than by a save: after an undo, a restore. */
+  const [loads, setLoads] = useState(0);
+  /** The entries opened so far, as last saved. */
+  const known = useRef(new Map<string, Entry>());
   const inFlight = useRef<Promise<void> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mounted = useRef(true);
@@ -225,9 +219,13 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           setSaveError((m) => (m === T.body.cannotWrite ? m : null));
         }
         const newer = queue.current.some((j) => sameTarget(j, job)) || bad.size > 0;
+        // How a date was understood comes with its own save, also while something else waits or was refused. Asked now:
+        // when React takes the new draft, the next save has left the queue.
+        const waits = (k: string) => bad.has(k) || queue.current.some((j) => sameTarget(j, job) && k in j.patch);
+        const [datesWait, valuesWait] = [waits("dates_meta"), waits("attributes")];
         if (mounted.current && here) {
           // The core finds the text's links, and renames this entry's links to itself.
-          const { links, archived_links, attributes, box_caption, body_md, name, calculated } = saved.entry;
+          const { links, archived_links, attributes, dates_meta, dates_unread, box_caption, body_md, name, calculated } = saved.entry;
           const label = (n: string) => `[${n}](${entityHref(job.id)}`;
           const old = known.current.get(at(job))?.name ?? "";
           const renamed = (text: string) => [old, escapeLabel(old)].reduce((t, n) => t.replaceAll(label(n), () => label(escapeLabel(name))), text);
@@ -240,7 +238,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
           }
           for (const [k, part] of bad) if (k === "attributes") part.value = inValues(part.value);
             else if (k === "body_md" || k === "box_caption") part.value = renamed(part.value);
-          setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md), box_caption: renamed(d.box_caption), attributes: inValues(d.attributes) } : { attributes, box_caption, body_md }) } : d));
+          setDraft((d) => (d && d.id === job.id ? { ...d, links, archived_links, calculated, ...(newer ? { body_md: renamed(d.body_md), box_caption: renamed(d.box_caption), attributes: valuesWait ? inValues(d.attributes) : attributes } : { attributes, box_caption, body_md }), ...(datesWait ? {} : { dates_meta, dates_unread }) } : d));
         }
         known.current.set(at(job), saved.entry);
         savedRef.current(saved.entry);
@@ -314,6 +312,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     };
   }, [key]);
   useEffect(() => {
+    setLoads((n) => n + 1);
     const waiting = typedName.current || (draft && queue.current.some((j) => j.id === draft.id && j.timeline === timeline));
     // A relationship on its way says nothing about the entry's text.
     if (entry && draft && entry.id === draft.id && !waiting && (!inFlight.current || sending.current?.of !== undefined)) {
@@ -345,7 +344,6 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   }, [entry?.type_id, timeline, editing]);
   useEffect(() => {
     listCanonStatuses().then((s) => s && setStatuses(s)).catch(() => {});
-    calendarYearDays().then((d) => d && setYearDays(d)).catch(() => {});
   }, []);
   useEffect(() => {
     mounted.current = true;
@@ -372,7 +370,9 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
   const changeRelationship = (id: string, patch: RelationshipPatch) => {
     if (!draft) return;
     gone.current.delete(`${timeline}|${id}`);
-    enqueue({ timeline, id, of: draft.id, patch: { ...failed.current.get(at({ timeline, id }))?.job.patch, ...patch } });
+    // From and To may be asked for one after the other before the first is saved.
+    const anew = patch.anew && { anew: [...new Set([...(typed(id).anew ?? []), ...patch.anew])] };
+    enqueue({ timeline, id, of: draft.id, patch: { ...failed.current.get(at({ timeline, id }))?.job.patch, ...patch, ...anew } });
     later();
   };
   /** What of a relationship is typed and not yet saved: it stands over what the core last said. */
@@ -453,7 +453,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const pages = [...jobs.filter((j) => !!j).map((j) => pageOf(j!)), ...[...kept.current].filter(([, parts]) => parts.size).map(([page]) => page)];
     return [...new Set(pages)].map((page) => known.current.get(page)?.name ?? "");
   };
-  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, yearDays, change, setField, setDates, setProblems, saves, changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
+  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, loads, stored: known.current.get(key), changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -682,56 +682,48 @@ function Chips({ words, items, onChange, editing }: { words: typeof T.entry.alia
 /** Marks a box whose value has a problem, and ties the message (`<id>-problem`) to it. */
 const flagged = (id: string, bad: unknown) => (bad ? { "aria-invalid": true, "aria-describedby": `${id}-problem` } : {});
 
-/** One end of a date: the entry's own, or of the field `of`, which it names for a screen reader. `problem`: id of the core's message about that field. */
-function DateInput({ id, label, of, end, dates, onChange, ed, required, problem }: { id: string; label: string; of?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; ed: Pick<Editor, "yearDays">; required?: boolean; problem?: string }) {
-  const entered = String(dates[end]?.entered ?? "");
-  const [text, setText] = useState(entered);
-  // Undo changes the date from outside; while typing, only spaces around it differ.
-  useEffect(() => setText((t) => (t.trim() === entered.trim() ? t : entered)), [entered]);
-  const ticks = plainTicks(text, ed.yearDays);
-  const bad = text.trim() !== "" && ticks === null;
-  const problems = [bad && `${id}-problem`, problem].filter(Boolean).join(" ");
+/** One end of a date: the entry's own, or of the field `name`, which it names for a screen reader. */
+function DateInput({ id, label, name, end, dates, onChange, required, ...rest }: { id: string; label: string; name?: string; end: "from" | "to"; dates: Dates; onChange: (d: Dates) => void; required?: boolean; of: DatesOf; field?: string; problem?: string }) {
+  const other = end === "from" ? "to" : "from";
   return (
     <div>
       <dt>
         <label htmlFor={id}>
-          {of && <span className="sr-only">{of} </span>}
+          {name && <span className="sr-only">{name} </span>}
           {label}
         </label>
       </dt>
       <dd>
-        <input
-          id={id}
-          aria-required={required || undefined}
-          aria-invalid={!!problems || undefined}
-          aria-describedby={problems || undefined}
-          placeholder={T.entry.dateExample}
-          value={text}
-          onChange={(x) => {
-            const v = x.target.value;
-            setText(v);
-            const t = plainTicks(v, ed.yearDays);
+        <DateBox
+          {...rest}
+          end={end}
+          input={{ id, "aria-required": required || undefined }}
+          value={String(dates[end]?.entered ?? "")}
+          onChange={(text) => {
             const next = { ...dates };
-            if (v.trim() === "") delete next[end];
-            // Unreadable text is kept as typed (the core leaves that end open and flags it).
-            else next[end] = { entered: v.trim(), ticks: t };
+            if (text.trim() === "") delete next[end];
+            else next[end] = { entered: text.trim() };
             onChange(next);
           }}
+          onAnew={() => onChange({ ...dates, [end]: { ...dates[end], anew: true } })}
+          onBoth={dates[other]?.entered ? undefined : (from, to) => onChange({ from: { entered: from }, to: { entered: to } })}
         />
-        {bad && <span id={`${id}-problem`} className="field-problem">{T.entry.badDate(ed.yearDays)}</span>}
       </dd>
     </div>
   );
 }
 
 /** A date field's ends. Anything else stored there (older versions kept plain text) counts as the start, as typed. */
-function datesOf(value: unknown, yearDays: number): Dates {
+function datesOf(value: unknown): Dates {
   if (value && typeof value === "object" && !Array.isArray(value)) return value;
   const entered = value == null ? "" : show(value).trim();
-  return entered ? { from: { entered, ticks: plainTicks(entered, yearDays) } } : {};
+  return entered ? { from: { entered } } : {};
 }
 
-export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDef; value: unknown; ed: Pick<Editor, "yearDays" | "setField" | "targets"> & Partial<Pick<Editor, "linked">>; bad: boolean; prefix?: string }) {
+/** Whether an end wasn't understood when it was saved. Its box says so, and nothing else has to. Asked of what is stored, where the hints come from. */
+export const hasUnread = (value: unknown) => Object.values(datesOf(value)).some((end) => !!end?.calendar && end.lo === undefined);
+
+export function FieldInput({ f, value, ed, bad, of, prefix = "field" }: { f: FieldDef; value: unknown; ed: Pick<Editor, "setField" | "targets"> & Partial<Pick<Editor, "linked">>; bad: boolean; of: DatesOf; prefix?: string }) {
   const id = `${prefix}-${f.key}`;
   const box = { id, "aria-required": f.required || undefined, ...flagged(id, bad) };
   const set = (v: unknown) => ed.setField(f.key, v);
@@ -751,11 +743,12 @@ export function FieldInput({ f, value, ed, bad, prefix = "field" }: { f: FieldDe
         />
       );
     case "date": {
-      const dates = datesOf(value, ed.yearDays);
+      const dates = datesOf(value);
       const end = {
-        of: f.label,
+        name: f.label,
+        of,
+        field: f.key,
         dates,
-        ed,
         onChange: (d: Dates) => set(d.from || d.to ? d : undefined),
         problem: bad ? `${id}-problem` : undefined,
       };
@@ -1005,9 +998,10 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
       </dd>
     </div>
   );
+  const here: DatesOf = { timeline: ed.timeline, id: e.id, relationship: false, loads: ed.loads + ed.saves };
   const write = (f: FieldDef) => {
     const id = `field-${f.key}`;
-    const bad = problem(f.key);
+    const bad = f.kind === "date" && hasUnread(parse(ed.stored?.attributes ?? "{}")[f.key]) ? undefined : problem(f.key);
     const value = attrs[f.key];
     return (
       <div key={f.key} className={wide(f)} {...ofResult(f)}>
@@ -1040,15 +1034,17 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
               onProblem={ed.setSaveError}
             />
           ) : (
-            <FieldInput f={f} value={value} ed={ed} bad={!!bad} />
+            <FieldInput f={f} value={value} ed={ed} bad={!!bad} of={here} />
           )}
           {bad && <span id={`${id}-problem`} className="field-problem">{bad}</span>}
         </dd>
       </div>
     );
   };
+  // What the core couldn't read is said at its box.
+  const wrong = ed.editing && !e.dates_unread.length ? problem("dates") : undefined;
   const end = (at: "from" | "to") => {
-    if (ed.editing) return <DateInput key={at} id={`date-${at}`} label={T.common[at]} end={at} dates={dates} onChange={ed.setDates} ed={ed} />;
+    if (ed.editing) return <DateInput key={at} id={`date-${at}`} label={T.common[at]} end={at} dates={dates} of={here} problem={wrong && "date-problem"} onChange={ed.setDates} />;
     return dates[at]?.entered && (
       <div key={at}>
         <dt>{T.common[at]}</dt>
@@ -1062,7 +1058,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
   const extra = ed.editing ? [] : Object.keys(attrs).filter((k) => !known.has(k)).map((k) => read(k, k));
   if (extra.length && groups[0]?.name !== "") groups.unshift({ name: "", rows: [] });
   if (extra.length) groups[0].rows.push(...extra);
-  const first = [end("from"), end("to"), ed.editing && problem("dates") && <p key="dates" className="field-problem">{problem("dates")}</p>].filter(Boolean);
+  const first = [end("from"), end("to"), wrong && <p key="dates" id="date-problem" className="field-problem">{wrong}</p>].filter(Boolean);
   if (first.length && !groups.length) groups.push({ name: "", rows: [] });
   if (first.length) groups[0].rows.unshift(...first);
   for (const f of ed.fields.filter((f) => f.kind === "sides")) {

@@ -10,6 +10,8 @@ import type { CoreErrorDto } from "./bindings/CoreErrorDto";
 import type { CanonStatus } from "./bindings/CanonStatus";
 import type { ChangeOp } from "./bindings/ChangeOp";
 import type { Checked } from "./bindings/Checked";
+import type { DateLook } from "./bindings/DateLook";
+import type { DatePlace } from "./bindings/DatePlace";
 import type { DeleteOutcome } from "./bindings/DeleteOutcome";
 import type { EntryPatch } from "./bindings/EntryPatch";
 import type { Explained } from "./bindings/Explained";
@@ -37,6 +39,7 @@ import type { HistoryInfo } from "./bindings/HistoryInfo";
 import type { LinkTarget } from "./bindings/LinkTarget";
 import type { Moment } from "./bindings/Moment";
 import type { PastAttachment } from "./bindings/PastAttachment";
+import type { Position } from "./bindings/Position";
 import type { PastEntry } from "./bindings/PastEntry";
 import type { Related } from "./bindings/Related";
 import type { RelatedPair } from "./bindings/RelatedPair";
@@ -54,7 +57,7 @@ import type { UnusedFiles } from "./bindings/UnusedFiles";
 import { T } from "./texts";
 
 export type { CanonStatus, ChangeOp, DeleteOutcome, EntryPatch, FieldDef, FieldError, FieldKind, SavedEntry, TypeInfo };
-export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, Moment, PastEntry, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
+export type { BackupInfo, Category, CoreErrorDto, CoreEvent, Entry, EntryFiles, EntrySummary, ExportInfo, HistoryInfo, LinkTarget, Moment, PastEntry, Position, Related, RelatedPair, RelationshipPatch, RelationshipType, Revision, SearchHit, SearchQuery, SearchResults, TimelineInfo, UniverseInfo, UniverseSummary, UnusedFiles };
 export type { Attachment, AttachmentEdit, Framing, PastAttachment, UnusedFile };
 export type { FiledMatches, Filing, Folder, Folders };
 export type { Graph, GraphEdge, GraphNode, GraphPreset, GraphQuery };
@@ -167,7 +170,8 @@ export const findEntries = (timeline: string, text: string, types: string[] = []
 /** Search (#11): every word must be found, and every filter given must hold. */
 export const search = (timeline: string, query: SearchQuery) => invoke<SearchResults>("search", { timeline, query });
 export const listTags = () => invoke<string[]>("list_tags");
-export const calendarYearDays = () => invoke<number>("calendar_year_days");
+/** How words typed as a date are understood; nothing is saved. */
+export const lookAtDate = (text: string, place: DatePlace) => invoke<DateLook>("look_at_date", { text, place });
 export const listCanonStatuses = () => invoke<CanonStatus[]>("list_canon_statuses");
 
 // Kinds of relationship (#21): shared by all timelines. An empty id saves a new one.

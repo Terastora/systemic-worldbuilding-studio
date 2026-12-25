@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::dates::{bounds, crossed};
 use crate::sides::{RelationshipsOf, SidesPart};
 use crate::{Calculation, CoreError, Universe};
 
@@ -246,36 +247,6 @@ pub(crate) fn bad(msg: impl Into<String>) -> CoreError {
     CoreError::InvalidType(msg.into())
 }
 
-/// The placeholder calendar (until M3): "year N" or "year N day D", D from 1 to `year_days`.
-pub fn plain_count_ticks(text: &str, year_days: u32) -> Option<i64> {
-    let lower = text.trim().to_lowercase();
-    let words: Vec<&str> = lower.split_whitespace().collect();
-    let (year, day) = match words.as_slice() {
-        ["year", y] => (y.parse::<i64>().ok()?, 1),
-        ["year", y, "day", d] => (y.parse::<i64>().ok()?, d.parse::<i64>().ok()?),
-        _ => return None,
-    };
-    if day < 1 || day > i64::from(year_days) {
-        return None;
-    }
-    year_start(year, year_days)?.checked_add(day - 1)
-}
-
-/// The day a year begins on.
-pub(crate) fn year_start(year: i64, year_days: u32) -> Option<i64> {
-    year.checked_mul(i64::from(year_days))
-}
-
-/// The year a day lies in.
-pub(crate) fn year_of(day: i64, year_days: u32) -> i64 {
-    day.div_euclid(i64::from(year_days))
-}
-
-/// Whole years from one day to another: negative if `to` is the earlier one.
-pub(crate) fn whole_years(from: i64, to: i64, year_days: u32) -> i64 {
-    (to - from) / i64::from(year_days)
-}
-
 /// Creates an index for every key some type marks searchable and drops the rest.
 pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError> {
     let mut wanted = HashSet::new();
@@ -310,17 +281,12 @@ pub(crate) fn sync_indexes(conn: &rusqlite::Connection) -> Result<(), CoreError>
     Ok(())
 }
 
-/// Days per year for the placeholder calendar: checked before a universe is created with it.
+/// Days per year of a plain count: checked before a universe is created with it.
 pub fn check_year_days(days: u32) -> Result<(), CoreError> {
     if days == 0 || days > 100_000 {
         return Err(bad("days per year must be between 1 and 100000"));
     }
     Ok(())
-}
-
-pub(crate) fn read_year_days(stored: &str) -> Result<u32, CoreError> {
-    let days = stored.parse().unwrap_or(0);
-    check_year_days(days).map(|_| days)
 }
 
 const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT ?1 UNION SELECT t.id FROM entity_type t JOIN sub ON t.parent_type_id = sub.id)";
@@ -786,28 +752,6 @@ impl Universe {
         Ok(errors)
     }
 
-    pub fn calendar_year_days(&self) -> Result<u32, CoreError> {
-        let v: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT value FROM universe_meta WHERE key = 'calendar_year_days'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(v.and_then(|s| read_year_days(&s).ok()).unwrap_or(365))
-    }
-
-    pub fn set_calendar_year_days(&self, days: u32) -> Result<(), CoreError> {
-        check_year_days(days)?;
-        self.conn.execute(
-            "INSERT INTO universe_meta(key, value) VALUES ('calendar_year_days', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [days.to_string()],
-        )?;
-        Ok(())
-    }
-
     fn type_row(
         &self,
         id: &str,
@@ -1005,17 +949,19 @@ impl Universe {
             (FieldKind::Enum, Value::String(s)) => (!f.options.iter().any(|o| &o.key == s))
                 .then(|| format!("{}: '{s}' isn't one of its options", f.label)),
             (FieldKind::Date, Value::Object(o)) => {
-                let tick = |end: &str| o.get(end).map(|e| e.get("ticks").and_then(Value::as_i64));
-                match (tick("from"), tick("to")) {
-                    (Some(None), _) | (_, Some(None)) => {
-                        Some(format!("{}: a date needs a readable year", f.label))
+                let given = ["from", "to"]
+                    .into_iter()
+                    .filter(|end| o.contains_key(*end));
+                let read = given.map(|end| bounds(o, end).is_some());
+                let problem = match read.reduce(|a, b| a && b) {
+                    Some(false) => "a date needs a readable year",
+                    None => "enter a start or an end",
+                    _ if crossed(o) && self.calendars()?.backwards(o) => {
+                        "the start is after the end"
                     }
-                    (Some(Some(a)), Some(Some(b))) if a > b => {
-                        Some(format!("{}: the start is after the end", f.label))
-                    }
-                    (None, None) => Some(format!("{}: enter a start or an end", f.label)),
-                    _ => None,
-                }
+                    _ => return Ok(None),
+                };
+                Some(format!("{}: {problem}", f.label))
             }
             (FieldKind::Reference, Value::String(id)) => self.reference_problem(f, id)?,
             (FieldKind::ReferenceList, Value::Array(items)) => {

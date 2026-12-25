@@ -1,10 +1,10 @@
 import { Network, Pencil, Trash2, Unlink } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { type Category, errorMessage, inheritRelationship, type Related, type RelationshipPatch, type RelationshipType, relationships, removeRelationship } from "./api";
+import { type Category, errorMessage, inheritRelationship, type Position, type Related, type RelationshipPatch, type RelationshipType, relationships, removeRelationship } from "./api";
 import AddRelationship, { type Phrase } from "./AddRelationship";
 import { type Editor, parse } from "./EntryEditor";
 import { Sentence } from "./RelationshipEdit";
-import { named, show, when } from "./shown";
+import { inTime, named, show, when } from "./shown";
 import { lineData } from "./sideRows";
 import { isStep, Marks } from "./Strength";
 import Terrain from "./Terrain";
@@ -56,15 +56,14 @@ function values(r: Related, kind: RelationshipType | undefined): string[] {
 
 const dated = (r: Related) => r.from_lo !== null || r.from_hi !== null || r.to_lo !== null || r.to_hi !== null;
 
-/** A line's dates in years, from the core's bounds, and in full, as the author typed them. */
-function dates(r: Related, yearDays: number): { short: string; full: string } {
-  const year = (t: number) => Math.floor(t / yearDays);
-  const years = (lo: number | null, hi: number | null, typed: string) => {
+/** A line's dates in years, as the core places them, and in full, as the author typed them. */
+function dates(r: Related): { short: string; full: string } {
+  const years = (lo: Position | null, hi: Position | null, typed: string) => {
     if (lo === null || hi === null) return typed;
-    return year(lo) === year(hi) ? String(year(lo)) : T.relationships.either(year(lo), year(hi));
+    return lo.year === hi.year ? lo.year : T.relationships.either(lo.year, hi.year);
   };
   // Both in one year: the years alone would not tell them apart.
-  const oneYear = r.from_hi !== null && r.to_lo !== null && year(r.from_hi) >= year(r.to_lo);
+  const oneYear = r.from_hi !== null && r.to_lo !== null && Math.floor(r.from_hi.at) >= Math.floor(r.to_lo.at);
   const from = (oneYear && r.from) || years(r.from_lo, r.from_hi, r.from);
   const to = (oneYear && r.to) || years(r.to_lo, r.to_hi, r.to);
   const short = from && to ? T.common.span(from, to) : from ? T.relationships.since(from) : to ? T.common.until(to) : "";
@@ -72,27 +71,26 @@ function dates(r: Related, yearDays: number): { short: string; full: string } {
 }
 
 /** One scale for a block's bars. An open end gets room beyond the known dates, so that its bar shows however late it starts. */
-function scaleOf(lines: Related[], yearDays: number) {
-  const bounds = lines.flatMap((r) => [r.from_lo, r.from_hi, r.to_lo, r.to_hi]).filter((t): t is number => t !== null);
-  const first = Math.min(...bounds);
-  const last = Math.max(...bounds);
+function scaleOf(lines: Related[]) {
+  const bounds = lines.flatMap((r) => [r.from_lo, r.from_hi, r.to_lo, r.to_hi]).filter((t) => t !== null).sort((a, b) => a.at - b.at);
+  const [first, last] = [bounds[0], bounds[bounds.length - 1]];
   const openStart = lines.some((r) => dated(r) && r.from_lo === null);
   const openEnd = lines.some((r) => dated(r) && r.to_hi === null);
-  const room = Math.max(yearDays, (last - first) * 0.15);
-  const min = openStart ? first - room : first;
-  const max = openEnd ? last + room : last;
+  const room = Math.max(1, (last.at - first.at) * 0.15);
+  const min = openStart ? first.at - room : first.at;
+  const max = openEnd ? last.at + room : last.at;
   const at = (t: number) => (max > min ? ((t - min) / (max - min)) * 100 : 0);
   return {
-    left: openStart ? T.relationships.earlier : String(Math.floor(first / yearDays)),
-    right: openEnd ? T.relationships.noEnd : String(Math.floor(last / yearDays)),
+    left: openStart ? T.relationships.earlier : first.year,
+    right: openEnd ? T.relationships.noEnd : last.year,
     bar: (r: Related) => {
-      const start = at(r.from_lo ?? min);
+      const start = at(r.from_lo?.at ?? min);
       return {
-        style: { left: `${start}%`, width: `${Math.max(0, at(r.to_hi ?? max) - start)}%` },
+        style: { left: `${start}%`, width: `${Math.max(0, at(r.to_hi?.at ?? max) - start)}%` },
         className: [
           (r.claimed_by || r.canon_status === "disputed") && "claim",
-          r.from_lo === null ? "open-start" : r.from_lo !== r.from_hi && "from-unsure",
-          r.to_hi === null ? "open-end" : r.to_lo !== r.to_hi && "to-unsure",
+          r.from_lo === null ? "open-start" : r.from_lo.at !== r.from_hi?.at && "from-unsure",
+          r.to_hi === null ? "open-end" : r.to_lo?.at !== r.to_hi.at && "to-unsure",
         ]
           .filter(Boolean)
           .join(" "),
@@ -104,8 +102,9 @@ function scaleOf(lines: Related[], yearDays: number) {
 /** Under an entry's article: how it belongs together with others (#21). */
 export default function Relationships({ timeline, ed, revision, canon, kinds, types, onOpen, onChanged, onRemoved, onKind, onSay, onTies, actions }: Props) {
   const entry = ed.draft!;
-  const { editing, statuses, yearDays } = ed;
+  const { editing, statuses } = ed;
   const [lines, setLines] = useState<Related[]>([]);
+  const [loads, setLoads] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** The line that is open for editing. */
   const [open, setOpen] = useState<string | null>(null);
@@ -139,7 +138,8 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
           setOpen(null);
         }
         // What is still being typed stands over what was stored.
-        setLines((r ?? []).map((l) => ({ ...l, ...ed.typed(l.id) })));
+        setLines((r ?? []).map((l) => ({ ...l, stored: l.metadata, ...ed.typed(l.id) })));
+        setLoads((n) => n + 1);
         // Opened from elsewhere before there were any lines: only now is there a box for the focus.
         if (latest.current.open && !latest.current.lines.length) want.current = "[data-first]";
         setError(null);
@@ -259,7 +259,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   // One group for each phrase; a kind that is the same from both sides comes from the core in two runs.
   const groups = new Map<string, Related[]>();
   for (const r of lines) if (!r.removed) groups.set(place(r).phrase, [...(groups.get(place(r).phrase) ?? []), r]);
-  for (const g of groups.values()) g.sort((a, b) => (place(a).from_lo ?? -Infinity) - (place(b).from_lo ?? -Infinity) || a.other.name.localeCompare(b.other.name));
+  for (const g of groups.values()) g.sort((a, b) => inTime(place(a).from_lo, place(b).from_lo, -1) || a.other.name.localeCompare(b.other.name));
   const canonLabel = (key: string) => statuses.find((s) => s.key === key)?.label ?? key;
 
   // Three or more dated lines get a block of their own, with bars; the rest share one list.
@@ -293,7 +293,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
             kind={kind}
             statuses={statuses}
             states={states}
-            yearDays={yearDays}
+            of={{ timeline, id: r.id, relationship: true, loads }}
             refusal={refused?.id === r.id ? refused.message : ed.refusal(r.id)}
             onChange={(patch) => change(r.id, patch)}
             onLeave={() => void ed.flush()}
@@ -304,7 +304,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
         </li>
       );
     const refusal = refused?.id === r.id ? refused.message : ed.refusal(r.id);
-    const { short, full } = dates(r, yearDays);
+    const { short, full } = dates(r);
     const marks = [
       r.status && <small key="status">{r.status}</small>,
       isStep(r.strength) && (
@@ -440,7 +440,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
         </div>
       )}
       {blocks.map(([phrase, group], i) => {
-        const scale = scaleOf(group, yearDays);
+        const scale = scaleOf(group);
         const types = new Set(group.map((r) => r.other.type_name));
         const many = new Set(group.map((r) => r.other.id)).size;
         return (
