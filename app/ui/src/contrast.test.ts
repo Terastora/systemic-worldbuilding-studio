@@ -48,6 +48,11 @@ const pairs: [string, string[], number][] = [
   ["fg", ["away-bg", "bg"], 4.5],
   ["error", ["away-bg", "raised"], 4.5],
 ];
+// The world as of a date (#26) has its own ground, and the colours of the theme on it.
+for (const [theme, at] of [["dark", "\n.past {"], ["light", ':root[data-theme="light"] .past {']]) {
+  const block = css.slice(css.indexOf(at)).split("}")[0];
+  themes[`${theme} sepia`] = { ...themes[theme], ...Object.fromEntries([...block.matchAll(/--([\w-]+): ([^;]+);/g)].map((m) => [m[1], m[2]])) };
+}
 for (const [theme, color] of Object.entries(themes))
   test(`the ${theme} theme's colours are far enough apart`, () => {
     const low = pairs.flatMap(([c, layers, least]) => {

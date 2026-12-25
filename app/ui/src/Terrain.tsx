@@ -27,7 +27,7 @@ export default function Terrain({ owner, seed, zoom = 250, header, beside, round
   );
   return (
     <>
-      <canvas ref={ref} className="terrain" aria-hidden="true" />
+      <canvas ref={ref} className={sha && shaded ? "terrain" : "terrain drawn"} aria-hidden="true" />
       {sha && shaded && <span className="scrim" />}
     </>
   );

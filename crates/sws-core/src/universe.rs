@@ -87,6 +87,8 @@ pub struct UniverseInfo {
 /// An open universe folder: `universe.sqlite` plus `assets/`.
 pub struct Universe {
     pub(crate) conn: Connection,
+    /// The second at which the world is looked at; only while `as_of` runs.
+    pub(crate) at: std::cell::Cell<Option<i64>>,
     info: UniverseInfo,
 }
 
@@ -233,7 +235,11 @@ impl Universe {
         conn.pragma_update(None, "cache_size", -65536)?;
         let info = read_info(dir, &conn)?;
         sink.emit(CoreEvent::UniverseOpened(info.clone()));
-        Ok(Self { conn, info })
+        Ok(Self {
+            conn,
+            at: Default::default(),
+            info,
+        })
     }
 
     pub fn info(&self) -> UniverseInfo {

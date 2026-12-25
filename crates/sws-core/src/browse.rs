@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, named_params};
+use rusqlite::{OptionalExtension, ToSql, named_params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -12,7 +12,7 @@ use crate::calculated::Source;
 use crate::dates::{unread, whole};
 use crate::relationships::object;
 use crate::resolve::{Fact, resolved};
-use crate::{Attachment, Calculated, CoreError, Universe, links};
+use crate::{Attachment, Calculated, CoreError, Then, Universe, links};
 
 /// An entity type with how many entries are visible in the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -34,6 +34,10 @@ pub struct EntrySummary {
     pub summary: String,
     /// Other names the entry goes by; the sidebar filter matches them too.
     pub aliases: Vec<String>,
+    /// Whether it was there at the moment that is looked at (see `Universe::as_of`) isn't sure.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub perhaps: bool,
 }
 
 /// An entry a link points at, or could: what the link finder and hover text show.
@@ -83,6 +87,11 @@ pub struct Entry {
     pub attachments: Vec<Attachment>,
     /// The type's calculated fields, worked out now. Never stored.
     pub calculated: Vec<Calculated>,
+    /// Only while the world is looked at as of a date. What comes after it is then left out of the dates, so such an
+    /// entry is for reading only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub then: Option<Then>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -149,16 +158,23 @@ pub(crate) fn split_aliases(joined: Option<String>) -> Vec<String> {
 
 impl Universe {
     pub fn categories(&self, timeline: &str) -> Result<Vec<Category>, CoreError> {
+        let ids = self.ids_then(timeline)?;
+        let mut of: Vec<(&str, &dyn ToSql)> = vec![(":tl", &timeline)];
+        let mut filter = LIVE.to_string();
+        if let Some(ids) = &ids {
+            of.push((":ids", ids));
+            filter = format!("{LIVE} AND {BY_IDS}");
+        }
         let sql = format!(
             "SELECT t.id, t.key, t.name, count(v.entity_id), t.parent_type_id
              FROM entity_type t
              LEFT JOIN (SELECT x.entity_id, e.type_id FROM ({}) x JOIN entity e ON e.id = x.entity_id) v
                ON v.type_id = t.id
              GROUP BY t.id ORDER BY t.name COLLATE NOCASE",
-            resolved(Fact::Entity, LIVE)
+            resolved(Fact::Entity, &filter)
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(named_params! {":tl": timeline}, |r| {
+        let rows = stmt.query_map(&of[..], |r| {
             Ok(Category {
                 type_id: r.get(0)?,
                 key: r.get(1)?,
@@ -177,7 +193,11 @@ impl Universe {
             "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
             resolved(Fact::Entity, &filter)
         );
-        self.summaries(&sql, named_params! {":tl": timeline, ":type": type_id})
+        self.summaries(
+            timeline,
+            &sql,
+            named_params! {":tl": timeline, ":type": type_id},
+        )
     }
 
     pub fn entry(&self, timeline: &str, id: &str) -> Result<Option<Entry>, CoreError> {
@@ -217,15 +237,19 @@ impl Universe {
                     tags: Vec::new(),
                     attachments: Vec::new(),
                     calculated: Vec::new(),
+                    then: None,
                 };
                 let (from, to) = ((r.get(15)?, r.get(16)?), (r.get(17)?, r.get(18)?));
                 let dates = whole(&entry.dates_meta, from, to);
                 Ok((entry, r.get::<_, String>(13)?, r.get::<_, i64>(14)?, dates))
             })
             .optional()?;
-        let Some((mut entry, stored_in, vid, dates)) = entry else {
+        let Some((mut entry, stored_in, vid, mut dates)) = entry else {
             return Ok(None);
         };
+        if let Some(at) = self.at.get() {
+            self.leave_out_later(&mut entry, &mut dates, at)?;
+        }
         // The links of its fields and of the caption, by the field they are in.
         let mut stmt = self.conn.prepare(FIELD_LINKS_SQL)?;
         let of_fields = stmt.query_map([vid.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -271,7 +295,8 @@ impl Universe {
             "SELECT {SUMMARY_COLUMNS} FROM ({}) q ORDER BY q.name COLLATE NOCASE",
             resolved(Fact::Entity, &linking)
         );
-        entry.linked_from = self.summaries(&sql, named_params! {":tl": timeline, ":id": id})?;
+        entry.linked_from =
+            self.summaries(timeline, &sql, named_params! {":tl": timeline, ":id": id})?;
         let list = |sql: &str| -> Result<Vec<String>, CoreError> {
             let mut stmt = self.conn.prepare(sql)?;
             let rows = stmt.query_map([id], |r| r.get(0))?;
@@ -338,7 +363,7 @@ impl Universe {
     fn link_list(
         &self,
         sql: &str,
-        params: &[(&str, &dyn rusqlite::ToSql)],
+        params: &[(&str, &dyn ToSql)],
     ) -> Result<Vec<LinkTarget>, CoreError> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params, |r| {
@@ -370,8 +395,9 @@ impl Universe {
 
     pub(crate) fn summaries(
         &self,
+        timeline: &str,
         sql: &str,
-        params: &[(&str, &dyn rusqlite::ToSql)],
+        params: &[(&str, &dyn ToSql)],
     ) -> Result<Vec<EntrySummary>, CoreError> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map(params, |r| {
@@ -380,8 +406,11 @@ impl Universe {
                 name: r.get(1)?,
                 summary: r.get(2)?,
                 aliases: split_aliases(r.get(3)?),
+                perhaps: false,
             })
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut list = rows.collect::<Result<_, _>>()?;
+        self.keep_then(timeline, &mut list, |entry| entry)?;
+        Ok(list)
     }
 }

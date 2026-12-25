@@ -1,7 +1,8 @@
-import { TriangleAlert, Archive, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, Lock, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Quote, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus, ListTree, TableOfContents, ZoomIn } from "lucide-react";
+import { TriangleAlert, Archive, Clock, ArrowLeft, ArrowRight, BookOpen, Calculator, Check, ChevronDown, ChevronRight, Copy, Crosshair, FileClock, Keyboard, History, Lock, LogOut, Menu, Trash2, Waypoints, Map as MapIcon, Network, Paperclip, PanelRightClose, PanelRightOpen, Pencil, Plus, Quote, Redo2, RotateCcw, Search, SquareChevronRight, SunMoon, Undo2, X, FolderPlus, ListTree, TableOfContents, ZoomIn } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
+  asOf,
   archiveEntry,
   beforeClose,
   cancelClose,
@@ -32,6 +33,9 @@ import {
   type TimelineInfo,
   type UniverseInfo,
   undoFiling,
+  viewDate,
+  type ViewDate,
+  viewDateOf,
 } from "./api";
 import Attachments, { FILE, type FileActions, useTaking } from "./Attachments";
 import Backups from "./Backups";
@@ -47,7 +51,7 @@ import { boxOf, WRITTEN, type Written } from "./Notes";
 import KindEditor from "./KindEditor";
 import Relationships, { type RelationshipActions } from "./Relationships";
 import EntryHistory, { HistorySetting } from "./History";
-import { DeleteDialog, EntryArticle, EntryBox, EntryDetails, jumpTo, RESULT, useEntryEditor } from "./EntryEditor";
+import { DeleteDialog, EntryArticle, EntryBox, EntryDetails, jumpTo, parse, RESULT, useEntryEditor } from "./EntryEditor";
 import { SIDE, type SidesMenu, type Tied } from "./Sides";
 import { type EntryView, Facts, useEntryView, ViewSwitch } from "./EntryViews";
 import { backgroundOf, type MenuItem, PageMenu, type Target, useFirst, usePicture } from "./pictures";
@@ -66,6 +70,8 @@ import UnusedFiles from "./UnusedFiles";
 import { PLACED } from "./PlacedPicture";
 import type { Placing } from "./placing";
 import { useUndo } from "./undo";
+import { AllOfTime, AskDate, Band, leaving, Perhaps, useAsOf } from "./AsOf";
+import type { DatePlace } from "./bindings/DatePlace";
 import { keepFocus } from "./dialog";
 import { named } from "./shown";
 import { T } from "./texts";
@@ -94,7 +100,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [kinds, setKinds] = useState<RelationshipType[]>([]);
   // Bumped after a type change so the sidebar and cached entry lists reload.
-  const [revision, setRevision] = useState(0);
+  const [revised, setRevision] = useState(0);
+  const past = useAsOf();
+  const turn = useSyncExternalStore(asOf.subscribe, asOf.turn);
+  // Another date changes what every page and list shows, as a change to a type does.
+  const revision = revised + turn;
+  // It isn't remembered: whoever opens the universe again sees all of time.
+  useEffect(() => asOf.leave, []);
   const [newType, setNewType] = useState<{ name: string; parent: string } | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [entries, setEntries] = useState<Record<string, EntrySummary[]>>({});
@@ -199,11 +211,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     listTimelines().then(setTimelines).catch(fail);
   }, [universe.id]);
 
+  const counted = useRef(timeline);
   // Everything shown is resolved in the selected timeline, so a switch reloads it all; a late answer for
   // the previous timeline is dropped.
   useEffect(() => {
     let live = true;
-    setCategories(null);
+    if (counted.current !== timeline) setCategories(null);
+    counted.current = timeline;
     setError(null);
     listCategories(timeline)
       .then((c) => live && setCategories(c))
@@ -229,10 +243,10 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const needle = filter.trim().toLowerCase();
   const wanted = needle && view === "types" ? (categories ?? []).map((c) => c.type_id) : expanded;
   const loading = useRef(new Set<string>());
-  const listOf = (typeId: string) => entries[`${timeline}|${typeId}`];
+  const listOf = (typeId: string) => entries[`${timeline}|${turn}|${typeId}`] ?? /* until the answer is in */ entries[`${timeline}|${turn - 1}|${typeId}`];
   useEffect(() => {
     for (const typeId of wanted) {
-      const key = `${timeline}|${typeId}`;
+      const key = `${timeline}|${turn}|${typeId}`;
       if (entries[key] || loading.current.has(key)) continue;
       loading.current.add(key);
       listEntries(timeline, typeId)
@@ -240,11 +254,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         .catch(fail)
         .finally(() => loading.current.delete(key));
     }
-  }, [wanted.join("|"), entries, timeline]);
+  }, [wanted.join("|"), entries, timeline, turn]);
 
   useEffect(() => {
     if (editOnLoad.current !== active) editOnLoad.current = null;
-    setEntry(undefined);
+    // At another date the page stays where it is until its new state is here.
+    if (loaded.current !== `${timeline}|${active}`) setEntry(undefined);
+    loaded.current = `${timeline}|${active}`;
     setError(null);
     if (onEntry.current?.id !== active) onEntry.current = null;
     if (active === OVERVIEW || active.includes(":")) return;
@@ -257,8 +273,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     return () => {
       live = false;
     };
-  }, [active, timeline]);
+  }, [active, timeline, turn]);
 
+  const loaded = useRef("");
   const renamePages = (id: string, name: string) => {
     const rename = (t: Tab) => (t.id === id ? { ...t, name } : t.id === TIES + id ? { ...t, name: T.ties.of(named(name)), of: name } : t);
     setTabs((t) => t.map(rename));
@@ -274,7 +291,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     flush: text.flush,
   });
   /** The open entry's editor, which counts its pictures and files among what is saved. */
-  const ed = { ...text, status: files.status(active, text.status), saveError: text.saveError ?? files.of(active).problem };
+  const ed = { ...text, setEditing: (on: boolean) => (on && asOf.now() ? writing(() => latest.current.setEditing(true)) : text.setEditing(on)), status: files.status(active, text.status), saveError: text.saveError ?? files.of(active).problem };
   const fileActions = useRef<FileActions>(null);
   /** The article's text, as far as its pictures go. */
   const placing = useRef<Placing>(null);
@@ -325,6 +342,33 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     onEntry.current = null;
     next.run();
   }, [ed.draft]);
+  /** At a date a page can only be read: this goes back to all of time, and on once the page is whole again. */
+  const writing = (run: () => void, id = active) => {
+    if (!asOf.now()) return run();
+    onEntry.current = { id, run: () => void setTimeout(run) };
+    asOf.leave();
+  };
+  const [askingDate, setAskingDate] = useState(false);
+  /** Shows the world at a date, once everything is saved. */
+  const lookAt = async (next: ViewDate) => {
+    latest.current.setEditing(false);
+    await saveAll();
+    if (left()) return say(T.asOf.unsaved(leftIn()));
+    // Types and kinds are for all of time.
+    if (active.startsWith(EDIT)) open({ id: TYPE + active.slice(EDIT.length), name: categories?.find((c) => EDIT + c.type_id === active)?.name ?? "" });
+    else if (isEditor(active)) open(overview);
+    asOf.enter(next);
+    setOpened(T.asOf.world(next.words));
+  };
+  const lookFrom = (place: Omit<DatePlace, "timeline">) => void viewDateOf({ ...place, timeline }).then(lookAt).catch((err) => say(errorMessage(err)));
+  const backToNow = () => {
+    asOf.leave();
+    setOpened(T.asOf.backSaid);
+    toPage();
+  };
+  useEffect(() => {
+    if (isEditor(active)) asOf.leave();
+  }, [active]);
   const [deleting, setDeleting] = useState(false);
   /** The universe's name is being written on the overview. */
   const [renaming, setRenaming] = useState(false);
@@ -335,10 +379,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   }, [active]);
   const [showHistory, setShowHistory] = useState(false);
   /** What was typed last is saved first, so it is in the history too. */
-  const historyOf = (id: string) => {
+  const historyOf = (id: string): void => {
+    if (asOf.now()) return writing(() => laterHistory.current(id), id);
     ed.setEditing(false);
     void ed.flush().then(() => files.save(id)).then(() => setShowHistory(true));
   };
+  const laterHistory = useRef(historyOf);
+  laterHistory.current = historyOf;
   const openHistory = () => historyOf(active);
   const reloadEntry = () => {
     stale();
@@ -346,7 +393,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     setRevision((r) => r + 1);
     // The answer can come when another page is open, also to a caller that still holds the old one.
     files.load(timeline, active)
-      .then((e) => shownNow.current === `${timeline}|${active}` && setEntry(e))
+      .then((e) => shownNow.current === `${timeline}|${active}` && !e?.then === !asOf.now() && setEntry(e))
       .catch(fail);
   };
 
@@ -372,6 +419,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (filingNow()) return;
     if (foldersNext(by)) return undoFolders();
     if (!entry) return;
+    asOf.leave();
     const id = entry.id;
     const words = by > 0 ? T.workspace.undo : T.workspace.redo;
     // Which change it would take back, and whether that file is in yet, nobody could tell.
@@ -431,7 +479,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const openTies = (e: { id: string; name: string }) => open({ id: TIES + e.id, name: T.ties.of(named(e.name)), of: e.name });
   /** Opens an entry and goes on there. */
   const openAnd = (e: { id: string; name: string }, run: () => void) => {
-    if (entry && e.id === entry.id && e.id === active) return run();
+    if (entry && e.id === entry.id && e.id === active) return writing(run);
+    asOf.leave();
     onEntry.current = { id: e.id, run };
     open(e);
   };
@@ -799,8 +848,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const reload = (change: Promise<unknown>) => void change.then(reloadEntry).catch(fail);
     const types = [...(categories ?? [])].sort((a, b) => Number(b.type_id === typeHere) - Number(a.type_id === typeHere));
     return [
-      ...(here || foldersNext(1) ? ([{ id: "undo", label: T.workspace.undoIt, icon: <Undo2 {...icon} />, run: () => void undo(1) }] as Command[]) : []),
-      ...(here || foldersNext(-1) ? ([{ id: "redo", label: T.workspace.redoIt, icon: <Redo2 {...icon} />, run: () => void undo(-1) }] as Command[]) : []),
+      ...(here || foldersNext(1) ? ([{ id: "undo", label: leaving(T.workspace.undoIt), icon: <Undo2 {...icon} />, run: () => void undo(1) }] as Command[]) : []),
+      ...(here || foldersNext(-1) ? ([{ id: "redo", label: leaving(T.workspace.redoIt), icon: <Redo2 {...icon} />, run: () => void undo(-1) }] as Command[]) : []),
       ...(here
         ? ([
             ...(ed.editing
@@ -808,13 +857,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
               : entry.archived
                 ? [{ label: T.workspace.unarchive, icon: <RotateCcw {...icon} />, run: () => reload(restoreEntry(entry.id)) }]
                 : [
-                    { id: "edit", label: T.workspace.editNamed(named(entry.name)), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
-                    { label: T.workspace.archiveNamed(named(entry.name)), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
+                    { id: "edit", label: leaving(T.workspace.editNamed(named(entry.name))), icon: <Pencil {...icon} />, run: () => ed.setEditing(true) },
+                    { label: leaving(T.workspace.archiveNamed(named(entry.name))), icon: <Archive {...icon} />, run: () => reload(archiveEntry(entry.id)) },
                   ]),
             ...(entry.archived ? [] : [{ label: T.files.add, icon: <Paperclip {...icon} />, run: () => inArticle(() => fileActions.current?.choose?.()) }]),
             { id: "view", label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, icon: entryView === "facts" ? <BookOpen {...icon} /> : <ListTree {...icon} />, run: turnView },
             ...(contents.current ? [{ id: "contents", label: T.contents.go, icon: <TableOfContents {...icon} />, run: contents.current.go }] : []),
-            { id: "history", label: T.workspace.historyNamed(named(entry.name)), icon: <FileClock {...icon} />, run: openHistory },
+            { id: "history", label: leaving(T.workspace.historyNamed(named(entry.name))), icon: <FileClock {...icon} />, run: openHistory },
             { label: T.ties.of(named(entry.name)), icon: <Network {...icon} />, run: () => openTies(entry) },
           ] as Command[])
         : []),
@@ -822,13 +871,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       ...saved.list.filter((v) => !v.broken).map((v): Command => ({ label: T.savedViews.use(named(v.name)), icon: <Network {...icon} />, run: () => saved.use(v) })),
       ...(active === OVERVIEW ? [{ label: T.rename.universe, icon: <Pencil {...icon} />, run: () => setRenaming(true) }] : []),
       ...(pictureActions.current?.() ?? []).map(({ label, icon, run }): Command => ({ label, icon, run })),
+      { id: "asOf", label: T.asOf.see, icon: <Clock {...icon} />, run: () => setAskingDate(true) },
+      ...(past ? [{ label: T.asOf.back, icon: <Clock {...icon} />, run: backToNow }] : []),
       { id: "search", label: T.workspace.search, icon: <Search {...icon} />, run: () => setSearching(true) },
-      ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: T.workspace.newEntryIn(t.name), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
+      ...types.map((t): Command => ({ id: t.type_id === typeHere ? "newEntry" : undefined, label: leaving(T.workspace.newEntryIn(t.name)), icon: <Plus {...icon} />, run: () => void newEntry(t.type_id) })),
       { label: T.workspace.newType, icon: <Plus {...icon} />, run: askNewType },
       { label: T.kinds.newKind, icon: <Plus {...icon} />, run: () => openKind("", "") },
-      ...kinds.map((k): Command => ({ label: T.relationships.editKind(k.name), icon: <Waypoints {...icon} />, run: () => openKind(k.id, k.name) })),
+      ...kinds.map((k): Command => ({ label: leaving(T.relationships.editKind(k.name)), icon: <Waypoints {...icon} />, run: () => openKind(k.id, k.name) })),
       ...types.map((t): Command => ({ label: T.workspace.openNamed(t.name), icon: <BookOpen {...icon} />, run: () => openCategory(t) })),
-      ...types.map((t): Command => ({ label: T.workspace.editTypeNamed(t.name), icon: <Pencil {...icon} />, run: () => editType(t.type_id, t.name) })),
+      ...types.map((t): Command => ({ label: leaving(T.workspace.editTypeNamed(t.name)), icon: <Pencil {...icon} />, run: () => editType(t.type_id, t.name) })),
       ...(active !== OVERVIEW
         ? ([
             { id: "overview", label: T.workspace.overview, icon: <BookOpen {...icon} />, run: () => open({ id: OVERVIEW, name: T.workspace.overview }) },
@@ -865,15 +916,16 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   };
 
   /** Goes to a box of the entry's page, by its id. */
-  const editBox = (box: string) => {
-    flushSync(() => ed.setEditing(true));
-    document.getElementById(box)?.focus();
-  };
+  const editBox = (box: string) =>
+    writing(() => {
+      flushSync(() => latest.current.setEditing(true));
+      document.getElementById(box)?.focus();
+    });
   /** Leads to the sources or the author's notes; both stand in the article only. */
   const toWritten = (part: Written): MenuItem => {
     const [text, edit, add] = part === "notes" ? [ed.draft?.author_notes, T.notes.edit, T.notes.add] : [ed.draft?.sources, T.sources.edit, T.sources.add];
     return {
-      label: text?.trim() ? edit : add,
+      label: leaving(text?.trim() ? edit : add),
       icon: part === "notes" ? <Lock size={15} aria-hidden="true" /> : <Quote size={15} aria-hidden="true" />,
       run: () => inArticle(() => editBox(boxOf(part))),
     };
@@ -882,8 +934,20 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   const ofDate = (boxes: string[]): MenuItem[] =>
     boxes.map((box, i) => {
       const label = i ? T.chronology.editNamed(ed.fields.find((f) => box === `field-${f.key}-from`)?.label ?? box) : T.chronology.edit;
-      return { label, icon: <Pencil size={15} aria-hidden="true" />, run: () => editBox(box) };
+      return { label: leaving(label), icon: <Pencil size={15} aria-hidden="true" />, run: () => editBox(box) };
     });
+  /** Leads from a date to the world as it was then. `boxes` as for `ofDate`: those that say the same are one date. */
+  const ofThen = (boxes: string[]): MenuItem[] => {
+    const all = boxes.flatMap((box) => {
+      const [, key, end] = /^(?:date|field-(.+))-(from|to)$/.exec(box) ?? [];
+      const dates = (key ? parse(ed.draft!.attributes)[key] : parse(ed.draft!.dates_meta)) as Record<string, { entered?: string }> | undefined;
+      const words = end && dates?.[end]?.entered;
+      return words ? [{ words, see: () => lookFrom({ id: ed.draft!.id, relationship: false, field: key ?? null, end }) }] : [];
+    });
+    return seen(all.filter((d, i) => all.findIndex((x) => x.words === d.words) === i));
+  };
+  const seen = (dates: { words: string; see: () => void }[]): MenuItem[] =>
+    dates.map(({ words, see }) => ({ label: dates.length > 1 ? T.asOf.seeAt(words) : T.asOf.seeThen, icon: <Clock size={15} aria-hidden="true" />, run: see }));
   const ofWritten = (part: Written, name: string): MenuItem[] => {
     const one = part === "sources" && name !== T.sources.heading;
     const text = one ? name : part === "notes" ? ed.draft?.author_notes : ed.draft?.sources;
@@ -912,13 +976,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     const own: MenuItem[] = [];
     if (at.owner.startsWith(FIELD)) return fieldActions.current?.(at.owner.slice(FIELD.length)) ?? [];
     if (at.owner.startsWith(RESULT) && entry) return [ofResult(at.owner.slice(RESULT.length)), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
-    if (at.owner.startsWith(MOMENT) && entry) return [entry.archived ? [] : ofDate(at.owner.slice(MOMENT.length).split(" ")), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(MOMENT) && entry) return [[...ofThen(at.owner.slice(MOMENT.length).split(" ")), ...(entry.archived ? [] : ofDate(at.owner.slice(MOMENT.length).split(" ")))], ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(WRITTEN) && entry) {
       const part = at.owner.slice(WRITTEN.length) as Written;
       const { label } = toWritten(part);
       return [ofWritten(part, at.name), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false).map((group) => group.filter((i) => i.label !== label))];
     }
-    if (at.owner.startsWith(SIDE) && entry) return [entry.archived ? [] : (sidesMenu.current?.side(Number(at.owner.slice(SIDE.length))) ?? []), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
+    if (at.owner.startsWith(SIDE) && entry) return [entry.archived || past ? [] : (sidesMenu.current?.side(Number(at.owner.slice(SIDE.length))) ?? []), ...menu({ owner: `entry:${entry.id}`, name: entry.name }, false)];
     if (at.owner.startsWith(FILE)) return fileActions.current?.menu(at.owner.slice(FILE.length)) ?? [];
     if (at.owner === PLACED) return placing.current?.menu() ?? [];
     if (at.owner.startsWith(LINE)) return [...(contents.current?.menu(at.owner.slice(LINE.length)) ?? []), ...menu({ owner, name: at.name }, false)];
@@ -936,8 +1000,8 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (at.owner.startsWith(TYPE)) {
       const type = { type_id: id, name: at.name } as Category;
       if (isCard && active !== at.owner) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openCategory(type) });
-      own.push({ label: T.workspace.newEntry, keys: id === typeHere ? shortcuts.newEntry : "", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
-      if (active !== EDIT + id) own.push({ label: T.workspace.editType, icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
+      own.push({ label: leaving(T.workspace.newEntry), keys: id === typeHere ? shortcuts.newEntry : "", icon: <Plus size={15} aria-hidden="true" />, run: () => void newEntry(id) });
+      if (active !== EDIT + id) own.push({ label: leaving(T.workspace.editType), icon: <Pencil size={15} aria-hidden="true" />, run: () => editType(id, at.name) });
     } else if (at.owner.startsWith(KIND) && isCard) {
       if (active !== at.owner) own.push({ label: T.common.open, icon: <BookOpen size={15} aria-hidden="true" />, run: () => openKind(id, at.name) });
       const like = kinds.find((k) => k.id === id && !k.damaged);
@@ -954,7 +1018,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       if (here && ed.editing) own.push({ label: T.workspace.doneEditing, keys: shortcuts.edit, icon: <Check size={15} aria-hidden="true" />, run: () => void ed.done() });
       else if (!archived)
         own.push({
-          label: who ? T.workspace.editNamed(who) : T.workspace.edit,
+          label: leaving(who ? T.workspace.editNamed(who) : T.workspace.edit),
           keys: here ? shortcuts.edit : "",
           icon: <Pencil size={15} aria-hidden="true" />,
           run: () => {
@@ -968,33 +1032,35 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
       if (here && !archived && !isCard) own.push(toWritten("sources"), toWritten("notes"));
       if (here && !isCard) own.push({ label: entryView === "facts" ? T.views.showArticle : T.views.showFacts, keys: shortcuts.view, icon: entryView === "facts" ? <BookOpen size={15} aria-hidden="true" /> : <ListTree size={15} aria-hidden="true" />, run: turnView });
       if (here && !isCard && contents.current) own.push({ label: T.contents.go, keys: shortcuts.contents, icon: <TableOfContents size={15} aria-hidden="true" />, run: contents.current.go });
-      if (here) own.push({ label: T.common.history, keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
+      if (here) own.push({ label: leaving(T.common.history), keys: shortcuts.history, icon: <FileClock size={15} aria-hidden="true" />, run: openHistory });
       if (!at.ties) own.push({ label: who ? T.ties.of(who) : T.ties.show, icon: <Network size={15} aria-hidden="true" />, run: () => openTies({ id, name: at.name }) });
       else {
         if (!here) own.push({ label: T.workspace.historyNamed(named(at.name)), icon: <FileClock size={15} aria-hidden="true" />, run: () => openAnd({ id, name: at.name }, () => historyOf(id)) });
-        if (!archived) own.push({ label: T.relationships.addAny, icon: <Plus size={15} aria-hidden="true" />, run: () => openAnd({ id, name: at.name }, () => lineActions.current?.add()) });
+        if (!archived) own.push({ label: leaving(T.relationships.addAny), icon: <Plus size={15} aria-hidden="true" />, run: () => openAnd({ id, name: at.name }, () => lineActions.current?.add()) });
       }
       if (archived) own.push({ label: T.common.restore, icon: <RotateCcw size={15} aria-hidden="true" />, run: () => shared(restoreEntry(id).then(() => wasArchived.current.set(id, false))) });
-      else if (!(here && ed.editing)) own.push({ label: who ? T.relationships.archiveNamed(who) : T.workspace.archiveCan, icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id).then(() => wasArchived.current.set(id, true))) });
+      else if (!(here && ed.editing)) own.push({ label: leaving(who ? T.relationships.archiveNamed(who) : T.workspace.archiveCan), icon: <Archive size={15} aria-hidden="true" />, run: () => shared(archiveEntry(id).then(() => wasArchived.current.set(id, true))) });
     }
     const kind = at.kind;
     const line = at.line;
-    const ofSide = line && !entry?.archived ? (sidesMenu.current?.line(line.id) ?? []) : [];
-    const ofLine: MenuItem[] = [];
+    const ofSide = line && !entry?.archived && !past ? (sidesMenu.current?.line(line.id) ?? []) : [];
+    const ofLine: MenuItem[] = line
+      ? seen((["from", "to"] as const).flatMap((end) => (line[end] ? [{ words: line[end], see: () => lookFrom({ id: line.id, relationship: true, field: null, end }) }] : [])))
+      : [];
     if (line && !entry?.archived) {
-      const does = (run: (a: RelationshipActions) => void) => () => lineActions.current && run(lineActions.current);
+      const does = (run: (a: RelationshipActions) => void) => () => writing(() => lineActions.current && run(lineActions.current));
       if (!line.fixed)
         ofLine.push(
-          { label: T.relationships.editThis, icon: <Pencil size={15} aria-hidden="true" />, run: does((a) => a.edit(line.id)) },
-          { label: T.relationships.addAnother(line.phrase), icon: <Plus size={15} aria-hidden="true" />, run: does((a) => a.addLike(line.id)) },
+          { label: leaving(T.relationships.editThis), icon: <Pencil size={15} aria-hidden="true" />, run: does((a) => a.edit(line.id)) },
+          { label: leaving(T.relationships.addAnother(line.phrase)), icon: <Plus size={15} aria-hidden="true" />, run: does((a) => a.addLike(line.id)) },
         );
       ofLine.push(
-        { label: T.relationships.addAny, icon: <Plus size={15} aria-hidden="true" />, run: does((a) => a.add()) },
-        { label: T.relationships.removeThis, icon: <Trash2 size={15} aria-hidden="true" />, run: does((a) => a.remove(line.id)) },
+        { label: leaving(T.relationships.addAny), icon: <Plus size={15} aria-hidden="true" />, run: does((a) => a.add()) },
+        { label: leaving(T.relationships.removeThis), icon: <Trash2 size={15} aria-hidden="true" />, run: does((a) => a.remove(line.id)) },
       );
-      if (line.own) ofLine.push({ label: T.relationships.backToParent, icon: <RotateCcw size={15} aria-hidden="true" />, run: does((a) => a.inherit(line.id)) });
+      if (line.own) ofLine.push({ label: leaving(T.relationships.backToParent), icon: <RotateCcw size={15} aria-hidden="true" />, run: does((a) => a.inherit(line.id)) });
     }
-    const ofKind = kind ? [{ label: T.relationships.editKind(kind.name), icon: <Waypoints size={15} aria-hidden="true" />, run: () => openKind(kind.id, kind.name) }] : [];
+    const ofKind = kind ? [{ label: leaving(T.relationships.editKind(kind.name)), icon: <Waypoints size={15} aria-hidden="true" />, run: () => openKind(kind.id, kind.name) }] : [];
     const moves: MenuItem[] = [
       ...(pos > 0 ? [{ label: T.workspace.back, keys: shortcuts.back, icon: <ArrowLeft size={15} aria-hidden="true" />, run: () => go(-1) }] : []),
       ...(pos < history.length - 1 ? [{ label: T.workspace.forward, keys: shortcuts.forward, icon: <ArrowRight size={15} aria-hidden="true" />, run: () => go(1) }] : []),
@@ -1010,15 +1076,15 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
     if (chart && tiesOf)
       own.push(
         { label: T.workspace.openNamed(named(tiesOf.name)), icon: <BookOpen size={15} aria-hidden="true" />, run: () => open(tiesOf) },
-        { label: T.relationships.addAny, icon: <Plus size={15} aria-hidden="true" />, run: () => openAnd(tiesOf, () => lineActions.current?.add()) },
+        { label: leaving(T.relationships.addAny), icon: <Plus size={15} aria-hidden="true" />, run: () => openAnd(tiesOf, () => lineActions.current?.add()) },
       );
     return [
       own,
       chart && tiesOf ? chart.chart() : [],
       [
         ...moves,
-        ...((entry && entry.id === active) || foldersNext(1) ? [{ label: T.workspace.undoIt, keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) }] : []),
-        ...((entry && entry.id === active) || foldersNext(-1) ? [{ label: T.workspace.redoIt, keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) }] : []),
+        ...((entry && entry.id === active) || foldersNext(1) ? [{ label: leaving(T.workspace.undoIt), keys: shortcuts.undo, icon: <Undo2 size={15} aria-hidden="true" />, run: () => void undo(1) }] : []),
+        ...((entry && entry.id === active) || foldersNext(-1) ? [{ label: leaving(T.workspace.redoIt), keys: shortcuts.redo, icon: <Redo2 size={15} aria-hidden="true" />, run: () => void undo(-1) }] : []),
         allCommands,
         { label: T.workspace.search, keys: shortcuts.search, icon: <Search size={15} aria-hidden="true" />, run: () => setSearching(true) },
         { label: T.workspace.newType, icon: <Plus size={15} aria-hidden="true" />, run: askNewType },
@@ -1057,12 +1123,13 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
   );
 
   return (
-    <div className={`workspace${paneled && showDetails && !narrow ? "" : " no-details"}${slim ? " slim" : ""}${drawer ? " drawer" : ""}`}>
+    <div className={`workspace${paneled && showDetails && !narrow ? "" : " no-details"}${slim ? " slim" : ""}${drawer ? " drawer" : ""}${past ? " past" : ""}`}>
       <button type="button" className="skip" onClick={toPage}>{T.workspace.skip}</button>
       <div ref={backdrop} className={`backdrop${ed.editing || isEditor(active) ? " low" : isTies(active) ? " whole" : ""}`}>
         <Terrain header={!isTies(active)} {...shownTop.current} />
       </div>
       {searching && <SearchDialog timeline={timeline} types={categories ?? []} save={ed.flush} onOpen={(e) => (open(e), setFound((n) => n + 1))} onClose={() => setSearching(false)} />}
+      {askingDate && <AskDate timeline={timeline} onLook={(at) => viewDate(at).then(lookAt)} onClose={() => setAskingDate(false)} />}
       {saved.dialog}
       {dialog === "palette" && <Palette commands={commands()} onClose={() => setDialog(null)} />}
       {dialog === "shortcuts" && <ShortcutsDialog onClose={() => setDialog(null)} />}
@@ -1102,6 +1169,9 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           <Search size={15} aria-hidden="true" /> <span className="label">{T.workspace.searchEverything}</span> {shortcuts.search && <kbd aria-hidden="true">{shortcuts.search}</kbd>}
         </button>
         <span className="spacer" />
+        <button type="button" className={`ghost clock${past ? " on" : ""}`} title={T.workspace.withKeys(T.asOf.see, shortcuts.asOf)} aria-label={past ? T.asOf.onPage(T.asOf.year(past.short), T.asOf.see) : T.asOf.see} onClick={() => setAskingDate(true)}>
+          <Clock size={15} aria-hidden="true" /> {past && <span className="label">{T.asOf.year(past.short)}</span>}
+        </button>
         <label className="timeline">
           <History size={15} aria-hidden="true" />
           <span className="sr-only">{T.workspace.timeline}</span>
@@ -1130,6 +1200,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           <LogOut size={15} aria-hidden="true" /> <span className="label">{T.workspace.closeUniverse}</span>
         </button>
       </header>
+      <Band onStep={(at) => void viewDate(at).then(lookAt).catch(fail)} onAsk={() => setAskingDate(true)} onBack={backToNow} />
 
       <nav
         ref={sidebarRef}
@@ -1239,7 +1310,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
                           className={`tree-item leaf${active === e.id ? " selected" : ""}`}
                           onClick={() => open(e)}
                         >
-                          {named(e.name)}
+                          {named(e.name)}{e.perhaps && <Perhaps />}
                         </button>
                       </li>
                     ))}
@@ -1301,7 +1372,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
           ref={page}
           className={`page${isTies(active) ? " whole" : ""}${holding ? " taking" : ""}`}
           role="region"
-          aria-label={named(history[pos].name)}
+          aria-label={past ? T.asOf.onPage(named(history[pos].name), past.words) : named(history[pos].name)}
           tabIndex={-1}
           onScroll={(e) => {
             if (e.target === e.currentTarget && backdrop.current) backdrop.current.style.translate = `0 ${-e.currentTarget.scrollTop}px`;
@@ -1565,7 +1636,7 @@ function Overview({
       ) : (
         categories && (
           <>
-            <p>{T.workspace.total(total, categories.length)}</p>
+            <p>{asOf.now() ? T.asOf.total(total) : T.workspace.total(total, categories.length)}</p>
             <ul className="stat-grid">
               {categories.map((c) => (
                 <li key={c.type_id}>
@@ -1654,6 +1725,7 @@ function CategoryPage({
             <button type="button" className="card-button" data-picture={`entry:${e.id}`} data-name={e.name} onClick={() => onOpen(e)}>
               <Terrain owner={`entry:${e.id}`} seed={e.id} zoom={85} />
               <span className="entry-name">{named(e.name)}</span>
+              {e.perhaps && <Perhaps />}
               <span className="muted">{e.summary || T.workspace.noSummary}</span>
             </button>
           </li>

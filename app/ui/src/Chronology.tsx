@@ -4,6 +4,8 @@ import type { Editor } from "./EntryEditor";
 import { named } from "./shown";
 import { lineData } from "./sideRows";
 import { T } from "./texts";
+import { Clock } from "lucide-react";
+import { flushSync } from "react-dom";
 
 /** What a right-click on one of the entry's own dates is told: the ids of its boxes, the first that of the date itself. */
 export const MOMENT = "moment:";
@@ -32,6 +34,8 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
   const [moments, setMoments] = useState<Moment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  /** What comes after the date that is looked at is shown as well. */
+  const [later, setLater] = useState(false);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     let live = true;
@@ -42,6 +46,8 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
   }, [ed.timeline, entry.id, revision, ed.saves]);
   if (!moments.length && !error) return null;
 
+  const coming = moments.filter((m) => m.later).length;
+  const told = later ? moments : moments.filter((m) => !m.later);
   const more = () => {
     setAll(true);
     // The button goes: on to the first line it stood for.
@@ -54,6 +60,7 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
     const box = (key: string) => `${key ? `field-${key}` : "date"}-${m.end === "ends" && !m.also.some(([k]) => k === key) ? "to" : "from"}`;
     const kind = r && kinds.find((k) => k.id === r.kind);
     const marks = [
+      m.perhaps !== undefined && <small key="perhaps">{T.asOf.perhapsWhen(m.perhaps)}</small>,
       m.side && <small key="side">{T.chronology.side(m.side)}</small>,
       r && r.canon_status !== entry.canon_status && (
         <span key="canon" className="tag">
@@ -67,7 +74,7 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
       ? lineData(r, kinds, canon)
       : { "data-picture": MOMENT + [m.field, ...m.also.map(([key]) => key)].map(box).join(" "), "data-name": what, "data-bare": true };
     return (
-      <li key={i} className={m.unread ? "unread" : m.unsure ? "unsure" : undefined} {...about}>
+      <li key={i} className={[m.unread ? "unread" : (m.unsure || m.perhaps !== undefined) && "unsure", m.later && "to-come"].filter(Boolean).join(" ") || undefined} {...about}>
         <span className="chron-when">{m.when}</span>
         <span className="happened">
           {end && <em>{end} </em>}
@@ -93,11 +100,28 @@ export default function Chronology({ ed, revision, canon, kinds, onOpen }: Props
     <section className="chron" aria-label={T.chronology.heading} data-part>
       <h2>{T.chronology.heading}</h2>
       {error && <p role="alert" className="banner">{error}</p>}
-      <ol ref={list}>{(all ? moments : moments.slice(0, MOST)).map(line)}</ol>
-      {!all && moments.length > MOST && (
+      <ol ref={list}>{(all ? told : told.slice(0, MOST)).map(line)}</ol>
+      {!all && told.length > MOST && (
         <button type="button" className="ghost" onClick={more}>
-          {T.chronology.all(moments.length)}
+          {T.chronology.all(told.length)}
         </button>
+      )}
+      {coming > 0 && !later && (
+        <p className="later">
+          <Clock size={14} aria-hidden="true" /> {T.asOf.later(coming)}
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              const at = told.length;
+              flushSync(() => (setLater(true), setAll(true)));
+              // The button is gone: on to the first line it stood for.
+              list.current?.children[at]?.querySelector<HTMLElement>("button, b")?.focus();
+            }}
+          >
+            {T.asOf.showLater}
+          </button>
+        </p>
       )}
     </section>
   );

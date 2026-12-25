@@ -4872,6 +4872,11 @@ article .holder > .fact-box {
   margin: 0;
 }
 /* Names stand below each other, whether or not each has a picture. */
+/* Beside the first line of the name. */
+.people li > .hollow,
+.unsided li > .hollow {
+  margin-top: 0.5em;
+}
 .people ul:has(.seal) .linked:not(:has(.seal)) {
   padding-left: calc(20px + 0.4rem);
 }
@@ -5520,4 +5525,154 @@ article .holder > .fact-box {
     forced-color-adjust: none;
     background: repeating-linear-gradient(135deg, transparent 0 3px, Canvas 3px 6px);
   }
+}
+
+/* The world as of a date (#26): a band on every page, and everything in sepia, so that nobody takes it for now. */
+.past {
+  --bg: #15110c;
+  --panel: #0f0c08;
+  --surface: #15110c;
+  --raised: #241c13;
+  --border: #3a2e20;
+  --border-strong: #5c4a35;
+  --edge: #8a7458;
+  --muted: #b7a58c;
+  --glass: rgba(24, 18, 12, 0.8);
+  background: var(--bg);
+}
+:root[data-theme="light"] .past {
+  --bg: #f7f0e2;
+  --panel: #fffaf0;
+  --surface: #f7f0e2;
+  --raised: #fffaf0;
+  --border: #e0d3b8;
+  --border-strong: #c4b18d;
+  --edge: #8a7650;
+  --muted: #655638;
+  --glass: rgba(255, 250, 240, 0.88);
+}
+.past .terrain.drawn {
+  filter: sepia(0.9) saturate(1.15);
+}
+/* The band shares the top bar's place in the grid, so that every width of the window keeps its own areas. */
+.workspace.past {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.past .topbar {
+  height: 58px;
+  margin-bottom: 44px;
+}
+.band {
+  grid-area: top;
+  align-self: end;
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 44px;
+  padding: 0 1.5rem;
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  color: var(--strong);
+  box-shadow: inset 0 -2px var(--accent);
+  white-space: nowrap;
+}
+.band svg {
+  flex: none;
+}
+.band > svg {
+  color: var(--accent);
+}
+.band strong {
+  font: 600 17px var(--display);
+  margin-right: 0.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.band button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: pre;
+  background: transparent;
+  border-color: transparent;
+  color: var(--strong);
+  padding: 0.25rem 0.7rem;
+  font-size: 14px;
+}
+.band button:hover {
+  background: var(--hover);
+}
+.band button.all {
+  gap: 0;
+  border-color: currentColor;
+  font-weight: 600;
+}
+.past.workspace > .backdrop::after {
+  background: linear-gradient(90deg, var(--bg) 0, color-mix(in srgb, var(--bg) 94%, transparent) 215px, transparent 340px), linear-gradient(transparent 100px, color-mix(in srgb, var(--bg) 60%, transparent) 108px 136px, transparent 150px);
+}
+.topbar .clock.on {
+  color: var(--accent);
+}
+@media (max-width: 759px) {
+  .band {
+    gap: 0.1rem;
+    padding: 0 0.6rem;
+  }
+  .band strong {
+    font-size: 15px;
+  }
+  .band strong::first-letter {
+    text-transform: uppercase;
+  }
+  .band .wide {
+    display: none;
+  }
+}
+@media (max-width: 479px) {
+  .band > svg,
+  .band .year {
+    display: none;
+  }
+}
+.perhaps {
+  color: var(--muted);
+}
+.hollow {
+  flex: none;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 0.35rem;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+.later {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  margin: 0.7rem 0 0;
+}
+.later button {
+  padding: 0.15rem 0.7rem;
+}
+.chron .to-come {
+  color: var(--muted);
+}
+.one-text,
+.all-of-time {
+  width: fit-content;
+  margin: 0.9rem 0;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--ring);
+  font-size: 14px;
+}
+.search-dialog .all-of-time {
+  margin: 0.6rem 1rem;
+}
+.dialog.as-of .date-box {
+  margin-bottom: 0.6rem;
 }

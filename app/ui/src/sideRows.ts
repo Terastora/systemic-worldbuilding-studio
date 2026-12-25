@@ -117,6 +117,8 @@ export const lineData = (r: Related, kinds: RelationshipType[], canon: boolean) 
     "data-archived": r.other.archived || undefined,
     "data-rel": r.id,
     "data-phrase": r.phrase,
+    "data-from": r.from || undefined,
+    "data-to": r.to || undefined,
     "data-own": (!canon && r.own_version) || undefined,
     "data-fixed": !!kind?.damaged || undefined,
   };

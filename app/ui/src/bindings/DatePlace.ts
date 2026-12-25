@@ -5,7 +5,7 @@
  */
 export type DatePlace = { timeline: string, 
 /**
- * Of the entry, or the relationship.
+ * Of the entry, or the relationship. Empty: a date to look at the world at, which belongs to nothing.
  */
 id: string, relationship: boolean, 
 /**

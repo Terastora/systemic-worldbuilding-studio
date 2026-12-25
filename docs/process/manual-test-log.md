@@ -801,3 +801,15 @@ A release build of `9c4814d` and scratch universes, dark mode, 1400×900.
 | 4 | Type in From: "year 991", "circa 991", "between 988 and 991", "sometime", "year 9 day 400" | Pass: each says how it is understood or why not; To never changed; the chronology follows; Ctrl+Z goes back step by step |
 
 Not tried: the buttons of the offers, date fields and relationships in the box, export and import, undoing a change from before the upgrade, the light theme, a narrow window, Linux, a screen reader.
+
+## 2026-12-25: the date box again, Windows 11 Pro 10.0.26300
+
+A release build of `686ae61` and a scratch universe of version 14, dark mode, 1400×900.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | An old "circa 412" without stored bounds: save the other end | Pass: it stays exactly as stored, and says "Doesn't count yet" with the offer |
+| 2 | Escape in the box | Pass: only the line goes away; the focus and the editing stay |
+| 3 | Type "circa 961", then Ctrl+Z | Pass: the stored date and the line are the old ones again |
+| 4 | The box at the lower edge of a window 420 pixels high | Pass: the page scrolls just enough for its line and offers (412 of 420) |
+| 5 | Leave the box from row 1 | Its short remark said "Not understood" although the date merely doesn't count yet; changed since, not looked at again by hand |

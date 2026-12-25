@@ -1,6 +1,7 @@
 //! Systemic Worldbuilding Studio core: storage, model and services. No UI or network dependencies.
 
 mod archive;
+mod as_of;
 mod attachments;
 mod browse;
 mod calculated;
@@ -30,6 +31,7 @@ mod universe;
 mod validate;
 
 pub use archive::{BackupInfo, auto_backup, backup, backups, restore};
+pub use as_of::{Presence, Then, ViewAt, ViewDate, ViewStep};
 pub use attachments::{
     Attached, Attachment, AttachmentEdit, PastAttachment, StoredCopy, UnusedFile, UnusedFiles,
     Upload, read_picture,

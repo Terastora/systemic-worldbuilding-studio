@@ -3,6 +3,7 @@ import type { Attachment } from "./Attachment";
 import type { Calculated } from "./Calculated";
 import type { EntrySummary } from "./EntrySummary";
 import type { LinkTarget } from "./LinkTarget";
+import type { Then } from "./Then";
 
 /**
  * One entry as it stands in a timeline. `attributes` and `dates_meta` are JSON text.
@@ -43,4 +44,9 @@ attachments: Array<Attachment>,
 /**
  * The type's calculated fields, worked out now. Never stored.
  */
-calculated: Array<Calculated>, };
+calculated: Array<Calculated>, 
+/**
+ * Only while the world is looked at as of a date. What comes after it is then left out of the dates, so such an
+ * entry is for reading only.
+ */
+then?: Then, };

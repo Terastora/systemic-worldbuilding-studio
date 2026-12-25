@@ -8,6 +8,7 @@ import { inTime, named, show, when } from "./shown";
 import { lineData } from "./sideRows";
 import { isStep, Marks } from "./Strength";
 import Terrain from "./Terrain";
+import { Perhaps } from "./AsOf";
 import { T } from "./texts";
 
 /** An entry was dragged here from the folders. */
@@ -306,6 +307,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
     const refusal = refused?.id === r.id ? refused.message : ed.refusal(r.id);
     const { short, full } = dates(r);
     const marks = [
+      r.perhaps && <Perhaps key="perhaps" />,
       r.status && <small key="status">{r.status}</small>,
       isStep(r.strength) && (
         <small key="strength" className="rel-strength" title={T.relationships.strengthName}>

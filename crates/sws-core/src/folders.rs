@@ -4,11 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use rusqlite::{Connection, OptionalExtension, named_params, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::browse::{LIVE, SUMMARY_COLUMNS, split_aliases};
+use crate::browse::{BY_IDS, LIVE, SUMMARY_COLUMNS, split_aliases};
 use crate::entries::refused;
 use crate::resolve::{Fact, resolved};
 use crate::{CoreError, EntrySummary, Universe};
@@ -264,11 +264,18 @@ impl Universe {
         let (places, order) = self.places()?;
         let mut counts: HashMap<&str, u32> = places.keys().map(|id| (id.as_str(), 0)).collect();
         let mut unfiled = 0;
+        let ids = self.ids_then(timeline)?;
+        let mut of: Vec<(&str, &dyn ToSql)> = vec![(":tl", &timeline)];
+        let mut filter = String::new();
+        if let Some(ids) = &ids {
+            of.push((":ids", ids));
+            filter = format!("WHERE {BY_IDS}");
+        }
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT folder_id, count(*) FROM ({}) GROUP BY folder_id",
+            "SELECT folder_id, count(*) FROM ({}) x {filter} GROUP BY folder_id",
             filed_sql("q.entity_id")
         ))?;
-        let mut rows = stmt.query(named_params! {":tl": timeline})?;
+        let mut rows = stmt.query(&of[..])?;
         while let Some(r) = rows.next()? {
             let folder: Option<String> = r.get(0)?;
             let count: u32 = r.get(1)?;
@@ -304,10 +311,11 @@ impl Universe {
     ) -> Result<Vec<EntrySummary>, CoreError> {
         let mut entries = match folder {
             Some(id) => self.summaries(
+                timeline,
                 &folder_entries_sql(),
                 named_params! {":tl": timeline, ":id": id},
             )?,
-            None => self.summaries(&unfiled_sql(), named_params! {":tl": timeline})?,
+            None => self.summaries(timeline, &unfiled_sql(), named_params! {":tl": timeline})?,
         };
         by_name(&mut entries);
         Ok(entries)
@@ -337,6 +345,7 @@ impl Universe {
                 name: r.get(1)?,
                 summary: r.get(2)?,
                 aliases: split_aliases(r.get(3)?),
+                perhaps: false,
             };
             if matches(&entry.name) || entry.aliases.iter().any(|a| matches(a)) {
                 let folder_id: Option<String> = r.get(4)?;
@@ -346,6 +355,7 @@ impl Universe {
                 });
             }
         }
+        self.keep_then(timeline, &mut found.entries, |f| &mut f.entry)?;
         let key = |f: &FiledEntry| (sort_key(&f.entry.name), f.entry.id.clone());
         found.entries.sort_by_cached_key(key);
         found.more = found.entries.len() > LIMIT;

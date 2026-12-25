@@ -43,6 +43,8 @@ import type { Pictures } from "./PlacedPicture";
 import { named, show } from "./shown";
 import Terrain from "./Terrain";
 import { Notes, Sources } from "./Notes";
+import { leaving } from "./AsOf";
+import { MOMENT } from "./Chronology";
 import { T } from "./texts";
 
 /** JSON text from the core; a damaged value shows as empty rather than breaking the page. */
@@ -453,7 +455,7 @@ export function useEntryEditor(entry: Entry | null | undefined, timeline: string
     const pages = [...jobs.filter((j) => !!j).map((j) => pageOf(j!)), ...[...kept.current].filter(([, parts]) => parts.size).map(([page]) => page)];
     return [...new Set(pages)].map((page) => known.current.get(page)?.name ?? "");
   };
-  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, loads, stored: known.current.get(key), changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
+  return { timeline, draft, unsaved, unsavedIn, waiting: waits, adopt, editing, setEditing: setEditing as (on: boolean) => void, done, flush: saveAll, setName, status, saveError: saveError ?? keptOf(key).values().next().value?.message ?? failedOf(key)[0]?.message ?? null, setSaveError, problems, fields, targets, linked, statuses, change, setField, setDates, setProblems, saves, loads, stored: known.current.get(key), changeRelationship, typed, forget, forgetEntry, forgetText, retype, refusal: (id: string) => failed.current.get(at({ timeline, id }))?.message };
 }
 export type Editor = ReturnType<typeof useEntryEditor>;
 
@@ -538,6 +540,11 @@ export function EntryArticle({
           </button>
         </div>
       )}
+      {e.then && e.then.presence !== "there" && (
+        <div className="banner notice">
+          {e.then.presence === "not_yet" ? T.asOf.notYet(e.then.words) : e.then.presence === "over" ? T.asOf.over(e.then.words) : T.asOf.unsure}
+        </div>
+      )}
       {ed.editing && !isCanon && <div className="banner notice">{T.entry.onlyHere(timelineName)}</div>}
       <div className="entry-head">
         {crumbs}
@@ -570,11 +577,11 @@ export function EntryArticle({
             <span className="title-actions">
               {!e.archived && (
                 <button type="button" className="ghost" onClick={() => ed.setEditing(true)}>
-                  <Pencil size={14} aria-hidden="true" /> {T.entry.edit}
+                  <Pencil size={14} aria-hidden="true" /> {leaving(T.entry.edit)}
                 </button>
               )}
               <button type="button" className="ghost" title={T.entry.historyHow} onClick={onHistory}>
-                <FileClock size={14} aria-hidden="true" /> {T.common.history}
+                <FileClock size={14} aria-hidden="true" /> {leaving(T.common.history)}
               </button>
               <button type="button" className="ghost" title={T.ties.show} onClick={onTies}>
                 <Network size={14} aria-hidden="true" /> {T.ties.chart}
@@ -613,6 +620,7 @@ export function EntryArticle({
       <div className={`entry-cols${list ? " with-contents" : ""}`}>
       {list}
       <div ref={text} className="entry-text">
+      {e.then && !facts && e.body_md.trim() && <p className="one-text">{T.asOf.article}</p>}
       {facts ?? (ed.editing || e.body_md.trim() ? (
         <BodyEditor
           key={`${timeline}|${e.id}`}
@@ -883,6 +891,8 @@ function CalculatedValue({ c, label, ed, onEditType }: { c: Calculated | undefin
   );
 }
 
+/** What a right-click on a date in the fact box is told: the ids of its boxes. */
+const dateRow = (label: string, boxes: string[]) => ({ "data-picture": MOMENT + boxes.join(" "), "data-name": label, "data-bare": true });
 /** What a right-click on a result is told about it. */
 export const RESULT = "result:";
 const ofResult = (f: FieldDef | undefined) => (f?.kind === "calculated" ? { "data-picture": RESULT + f.key, "data-name": f.label, "data-bare": true } : {});
@@ -990,7 +1000,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
   const calculated = (f: FieldDef) => <CalculatedValue c={results.get(f.key)} label={f.label} ed={ed} onEditType={onEditType} />;
   const wide = (f: FieldDef | undefined) => (f?.kind === "rich_text" ? "wide" : undefined);
   const read = (k: string, label: string, f?: FieldDef) => (
-    <div key={k} className={wide(f)} {...ofResult(f)}>
+    <div key={k} className={wide(f)} {...ofResult(f)} {...(f?.kind === "date" && dateRow(f.label, [`field-${f.key}-from`, `field-${f.key}-to`]))}>
       <dt>{label}</dt>
       <dd>
         {f?.kind === "calculated" ? calculated(f) : f?.kind === "relationships" ? tied(f) : <FieldValue f={f} value={attrs[k]} ed={ed} links={e.links} onOpen={onOpen} />}
@@ -1046,7 +1056,7 @@ function factsOf(ed: Editor, e: Entry, onOpen: OnOpen, onEditType: EditType, tie
   const end = (at: "from" | "to") => {
     if (ed.editing) return <DateInput key={at} id={`date-${at}`} label={T.common[at]} end={at} dates={dates} of={here} problem={wrong && "date-problem"} onChange={ed.setDates} />;
     return dates[at]?.entered && (
-      <div key={at}>
+      <div key={at} {...dateRow(T.common[at], [`date-${at}`])}>
         <dt>{T.common[at]}</dt>
         <dd>{dates[at].entered}</dd>
       </div>

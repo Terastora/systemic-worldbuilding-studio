@@ -16,6 +16,7 @@ export const COMMANDS = {
   details: "Ctrl+Shift+D",
   view: "Ctrl+Shift+L",
   contents: "Ctrl+Shift+O",
+  asOf: "Ctrl+Shift+Y",
   newEntry: "Ctrl+Shift+N",
   theme: "",
 } as const;

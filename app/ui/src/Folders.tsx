@@ -6,6 +6,7 @@ import { type Command, Palette, type PaletteWords } from "./Commands";
 import type { MenuItem, Target } from "./pictures";
 import { ENTRY_DROPPED } from "./Relationships";
 import { named } from "./shown";
+import { Perhaps } from "./AsOf";
 import { T } from "./texts";
 
 /** What the right-click menu can do with the folders. */
@@ -584,7 +585,7 @@ export default function FolderTree(p: Props) {
                 // A menu on a row that isn't picked is about that row alone.
                 onContextMenu={() => picked.includes(e.id) || pick([], `e:${e.id}`)}
               >
-                <span className="grow">{named(e.name)}</span>
+                <span className="grow">{named(e.name)}{e.perhaps && <Perhaps />}</span>
               </button>
               {dots(named(e.name))}
             </div>

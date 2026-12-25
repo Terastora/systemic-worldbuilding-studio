@@ -61,7 +61,7 @@ export type Target = {
   /** A relationship's line, or what found an entry on a chart of ties: its kind. */
   kind?: { id: string; name: string };
   /** A relationship's line: which, how it reads, whether it can be changed, and whether this timeline has its own version. */
-  line?: { id: string; phrase: string; own: boolean; fixed: boolean };
+  line?: { id: string; phrase: string; own: boolean; fixed: boolean; /** Its dates as typed. */ from?: string; to?: string };
 };
 export type MenuItem = { label: string; icon: ReactNode; keys?: string; disabled?: boolean; run: () => void };
 
@@ -176,8 +176,8 @@ export function PageMenu({
       const at = el.getBoundingClientRect();
       const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [at.left + 16, at.top + 16];
       if (card) {
-        const { picture, name, title, filed, kind, kindName, rel, phrase, tab } = card.dataset;
-        const line = rel ? { id: rel, phrase: phrase!, own: "own" in card.dataset, fixed: "fixed" in card.dataset } : undefined;
+        const { picture, name, title, filed, kind, kindName, rel, phrase, from, to, tab } = card.dataset;
+        const line = rel ? { id: rel, phrase: phrase!, from, to, own: "own" in card.dataset, fixed: "fixed" in card.dataset } : undefined;
         openAt({ line, filed, tab, ties: "ties" in card.dataset, owner: picture!, name: name!, title, kind: kind ? { id: kind, name: kindName! } : undefined, archived: "archived" in card.dataset, bare: "bare" in card.dataset }, "card", x, y);
       }
       else openAt({ ...pageRef.current, within: el.closest<HTMLElement>("[data-menu]")?.dataset.menu }, "page", x, y);

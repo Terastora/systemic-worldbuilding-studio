@@ -24,6 +24,11 @@ unread: boolean,
  */
 backwards: boolean, 
 /**
+ * It comes after the moment that is looked at (see `Universe::as_of`), or (`perhaps`) only may have happened by then:
+ * how its words are understood.
+ */
+later?: boolean, perhaps?: string, 
+/**
  * The key and label of a date field; empty for the entry itself and for a relationship.
  */
 field: string, label: string, 
