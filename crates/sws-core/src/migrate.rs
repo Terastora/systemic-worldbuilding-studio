@@ -69,6 +69,9 @@ pub(crate) fn upgrade_alone(dir: &Path, conn: &mut Connection, from: u32) -> Res
     done.and(released)
 }
 
+pub(crate) const OPEN_ELSEWHERE: &str =
+    "This universe is open in another window or program. Close it there, then open it again.";
+
 /// Leaving WAL works only for the last connection there is, in this program or another.
 fn hold(conn: &Connection) -> Result<(), CoreError> {
     let held = conn
@@ -77,7 +80,7 @@ fn hold(conn: &Connection) -> Result<(), CoreError> {
         .and_then(|()| conn.execute_batch("BEGIN EXCLUSIVE; COMMIT"));
     held.map_err(|e| match e.sqlite_error_code() {
         Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
-            CoreError::Refused("This universe is open in another window or program. Close it there, then open it again.".into())
+            CoreError::Refused(OPEN_ELSEWHERE.into())
         }
         _ => e.into(),
     })

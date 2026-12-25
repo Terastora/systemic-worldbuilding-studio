@@ -28,7 +28,7 @@ Universes are isolated by construction: separate folders, separate databases. **
 1. Walk the timeline chain upward from the requested timeline.
 2. Each logical record resolves to its row in the **nearest** timeline that has one.
 3. A tombstone hides the record.
-4. A row inherited from an ancestor is visible only if it **may have started before the divergence point** (`start_lo < cutoff`; the cutoff is the smallest divergence point on the way down).
+4. A row inherited from an ancestor is visible only if it **may have started before the divergence point** (`start_lo < cutoff`; the cutoff is the smallest divergence point on the way down). A row whose dates are damaged has no time to compare and is not visible.
 5. Inherited facts keep their recorded end dates until the author overrides them in the branch. A validation rule (info severity) can list inherited facts that extend past the divergence point, for review.
 6. If the nearest version starts after a child timeline's divergence, it has not happened yet when that child branches off. The record is then not visible in the child, and older ancestor versions do not reappear.
 

@@ -351,6 +351,30 @@ fn an_end_never_stands_above_its_own_beginning() {
     );
 }
 
+/// "before 500" can be any time before; with an end in 400 it was before that.
+#[test]
+fn a_start_known_only_as_before_a_date_does_not_push_the_end_behind_it() {
+    let w = world();
+    for (to, told) in [
+        ("year 400", "year 400: Reign ends"),
+        ("before 400", "before 400: Reign ends ~"),
+        ("circa 400", "circa 400: Reign ends ~"),
+    ] {
+        let a = w.add("A");
+        let reign = json!({"from": {"entered": "before 500"}, "to": {"entered": to}});
+        w.dates(
+            &a,
+            json!({}),
+            json!({"reign": reign, "died": {"from": at(450)}}),
+        );
+        let lines = w.tell("canon", &a);
+        assert_eq!(
+            lines,
+            ["before 500: Reign begins ~", told, "year 450: Died"]
+        );
+    }
+}
+
 #[test]
 fn one_day_told_twice_is_one_line_only_if_it_is_the_same_day() {
     let w = world();

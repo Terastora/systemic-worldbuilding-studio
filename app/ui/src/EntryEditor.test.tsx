@@ -533,6 +533,27 @@ test("a_year_from_before_can_be_counted_whole_and_keeps_its_words", async () => 
   expect(from.value).toBe("year 961");
 });
 
+test("undo_of_counting_the_whole_year_says_again_how_the_date_counts", async () => {
+  const before = '{"from":{"calendar":"plain","entered":"year 961"}}';
+  ilse.dates_meta = before;
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation((cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "entry_history") return Promise.resolve([2, 1].map((seq) => ({ seq, changed_at: "2026-01-01T00:00:00Z", changes: ["Dates"] })));
+    if (cmd === "restore_revision") return Promise.resolve({ entry: (ilse = { ...ilse, dates_meta: before }), problems: [] });
+    return plain(cmd, args);
+  });
+  await edit();
+  const from = await within(details()).findByLabelText<HTMLInputElement>("From");
+  act(() => from.focus());
+  fireEvent.click(await within(details()).findByRole("button", { name: "Count the whole year" }));
+  await within(details()).findByText("Some time in year 961", { selector: "p" });
+  // Leaving the box asks once more by itself.
+  await act(async () => (from.blur(), void (await new Promise((r) => setTimeout(r, 50)))));
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  await screen.findByText("Undone: Dates");
+  expect(await within(details()).findByText("Counts as year 961 day 1, as before", { selector: "p" })).toBeTruthy();
+});
+
 const born = (value: unknown) => {
   personType.fields = [f("born", { kind: "date" })];
   ilse.attributes = JSON.stringify(value === undefined ? {} : { born: value });
@@ -571,6 +592,23 @@ test("what_the_core_says_about_a_date_field_is_tied_to_both_boxes", async () => 
     expect(box.getAttribute("aria-invalid")).toBe("true");
     expect(box.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent)).toContain("Born: the start is after the end");
   }
+});
+
+test("an_unread_date_field_is_spoken_of_only_at_its_box_also_while_typing", async () => {
+  born(undefined);
+  const plain = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (cmd: string, args: unknown) => {
+    const answer = await plain(cmd, args);
+    return cmd === "update_entry" ? { ...answer, problems: [{ key: "born", message: "Born: a date needs a readable year" }] } : answer;
+  });
+  await edit();
+  const from = await dateBox("Born From");
+  fireEvent.change(from, { target: { value: "some" } });
+  await waitFor(() => expect(JSON.parse(ilse.attributes).born?.from.calendar).toBe("plain"), { timeout: 2000 });
+  await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  expect(within(details()).queryByText(/readable year/)).toBeNull();
+  fireEvent.change(from, { target: { value: "somet" } });
+  expect(within(details()).queryByText(/readable year/)).toBeNull();
 });
 
 test("a_date_field_kept_as_text_shows_as_the_start_and_becomes_a_date", async () => {

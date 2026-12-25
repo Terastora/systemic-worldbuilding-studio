@@ -87,7 +87,7 @@ export function AskDate({ timeline, onLook, onClose }: { timeline: string; onLoo
       >
         <h2>{T.asOf.see}</h2>
         <p className="muted">{T.asOf.how}</p>
-        <DateBox of={{ timeline, id: "", relationship: false, saves: 0 }} end="from" value={text} onChange={(t) => (setText(t), setError(""))} onAnew={() => {}} input={{ "aria-label": T.asOf.ask }} />
+        <DateBox of={{ timeline, id: "", relationship: false, loads: 0 }} end="from" value={text} onChange={(t) => (setText(t), setError(""))} onAnew={() => {}} input={{ "aria-label": T.asOf.ask }} />
         {error && <p role="alert" className="field-problem">{error}</p>}
         <div className="row">
           <button type="button" className="ghost" onClick={onClose}>{T.common.cancel}</button>

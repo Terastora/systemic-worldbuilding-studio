@@ -191,6 +191,16 @@ impl Universe {
     }
 
     fn open_inner(dir: &Path, sink: &dyn EventSink, upgrade: bool) -> Result<Self, CoreError> {
+        // Somebody else upgrades it just now, or has it to themselves for another reason.
+        Self::open_once(dir, sink, upgrade).map_err(|e| match e {
+            CoreError::Db(why) if why == "database is locked" => {
+                CoreError::Refused(migrate::OPEN_ELSEWHERE.into())
+            }
+            e => e,
+        })
+    }
+
+    fn open_once(dir: &Path, sink: &dyn EventSink, upgrade: bool) -> Result<Self, CoreError> {
         let db = dir.join(DB_FILE);
         if !db.is_file() {
             return Err(CoreError::NotAUniverse(dir.display().to_string()));

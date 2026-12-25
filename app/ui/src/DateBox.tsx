@@ -4,8 +4,8 @@ import type { DateLook } from "./bindings/DateLook";
 import type { DatePlace } from "./bindings/DatePlace";
 import { T } from "./texts";
 
-/** Whose dates are typed; an empty id: a date to look at the world at, which nobody keeps. `saves` counts saves: after one a date can count in another way. */
-export type DatesOf = Pick<DatePlace, "timeline" | "id" | "relationship"> & { saves: number };
+/** Whose dates are typed; an empty id: a date to look at the world at, which nobody keeps. `loads` counts how often they came from the core: each time a date can count in another way. */
+export type DatesOf = Pick<DatePlace, "timeline" | "id" | "relationship"> & { loads: number };
 
 const PAUSE = 250;
 /** Before a screen reader hears it: not in the middle of a word. */
@@ -36,13 +36,16 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
   // Undo changes the date from outside; while typing, only spaces around it differ.
   useEffect(() => setText((t) => (t.trim() === value.trim() ? t : value)), [value]);
   const [on, setOn] = useState(false);
+  /** Put away with Escape, until something is typed or the box is left. */
+  const [away, setAway] = useState(false);
+  const open = on && !away;
   const [answer, setAnswer] = useState<{ to: string; look: DateLook } | null>(null);
   const [said, setSaid] = useState("");
   const typed = useRef(false);
   const box = useRef<HTMLInputElement>(null);
   const help = useRef<HTMLDivElement>(null);
   const line = useId();
-  const { timeline, id, relationship, saves } = of;
+  const { timeline, id, relationship, loads } = of;
 
   useEffect(() => {
     if (!text.trim()) return setAnswer(null);
@@ -60,11 +63,11 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
       live = false;
       clearTimeout(timer);
     };
-  }, [text, timeline, id, relationship, field, end, saves, on]);
+  }, [text, timeline, id, relationship, field, end, loads, on]);
 
   const look = answer?.look;
   const now = answer?.to === text;
-  const offers = look && on && now ? [
+  const offers = look && open && now ? [
     ...(look.anew ? [{ label: look.anew, press: () => (setAnswer({ to: text, look: { ...look, anew: null } }), onAnew()) }] : []),
     ...(look.lasted && onBoth ? [{ label: T.dates.lasted(...look.lasted), press: () => (setText(look.lasted![end === "from" ? 0 : 1]), onBoth(...look.lasted!)) }] : []),
     ...look.offers.map((offer) => ({ label: offer, press: () => (setText(offer), onChange(offer)) })),
@@ -72,6 +75,8 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
   const full = look?.line ? (look.read ? look.line : id ? `${look.line} ${T.dates.kept}` : look.line) : "";
   // Left, it says only what the words don't.
   const short = !look?.line ? "" : !look.read ? (id ? T.dates.onlyWords : look.line) : look.line.toLowerCase() === text.trim().toLowerCase() ? "" : look.line;
+
+  const visible = open ? full : on ? "" : short;
 
   const aloud = now && full ? `${full} ${offers.length ? T.dates.offers(offers.length) : ""}`.trim() : "";
   useEffect(() => {
@@ -88,20 +93,32 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
     if (!el || !room) return;
     el.style.left = "0px";
     const all = room.getBoundingClientRect();
-    el.style.maxWidth = on ? `min(20rem, ${all.width - 16}px)` : "";
+    el.style.maxWidth = open ? `min(20rem, ${all.width - 16}px)` : "";
     const mine = el.getBoundingClientRect();
     el.style.left = `${Math.max(Math.min(0, all.right - mine.right - 8), all.left - mine.left + 8)}px`;
   });
 
   const refused = !!look && now && !look.read && !!look.line;
+  // At the lower edge of the window it would lie below it. Only when there is more to see, not at every key.
+  useEffect(() => {
+    if (open && full) help.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open && !!full, refused, offers.length > 0]);
   return (
     <div
-      className={on ? "date-box on" : "date-box"}
+      className={open ? "date-box on" : "date-box"}
       onFocus={() => setOn(true)}
       onBlur={(e) => {
         if (e.currentTarget.contains(e.relatedTarget)) return;
         setOn(false);
+        setAway(false);
         typed.current = false;
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open || !full) return;
+        // Only this; the next one closes what is around the box.
+        e.stopPropagation();
+        box.current?.focus();
+        setAway(true);
       }}
     >
       <input
@@ -114,15 +131,16 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
         value={text}
         onChange={(e) => {
           typed.current = true;
+          setAway(false);
           setText(e.target.value);
           onChange(e.target.value);
         }}
       />
       <div className="date-room">
-        {(on ? full : short) && (
+        {visible && (
           // Pressing an offer must not take the focus out of the box first.
           <div ref={help} className={`date-help${refused ? " unread" : ""}${now ? "" : " waiting"}`} onMouseDown={(e) => e.preventDefault()}>
-            <p aria-hidden="true">{on ? full : short}</p>
+            <p aria-hidden="true">{visible}</p>
             {offers.length > 0 && (
               <div className="date-offers" role="group" aria-label={T.dates.instead}>
                 {offers.map((o) => (

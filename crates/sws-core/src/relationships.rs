@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use crate::as_of::{Presence, known, presence};
 use crate::browse::BY_IDS;
-use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, crossed, unread, whole};
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, bounds, crossed, unread, whole};
 use crate::entries::{json_object, refused};
 use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
@@ -548,7 +548,7 @@ impl<'a> Look<'a> {
         ];
         for (_, id) in must.into_iter().filter(|(must, _)| *must && !backwards) {
             if let Some(life) = self.lives.get(id) {
-                for message in outside(row, life) {
+                for message in outside(row, life, &self.calendars) {
                     add("dates", message);
                 }
             }
@@ -746,8 +746,16 @@ fn not_allowed(kind: &RelationshipType, name: &str, type_name: &str) -> String {
 }
 
 /// How a relationship certainly goes beyond the life of an entry. An open end isn't compared (KI-010).
-fn outside(row: &Row, life: &Life) -> Vec<String> {
-    let dates = object(&life.dates);
+fn outside(row: &Row, life: &Life, calendars: &Calendars) -> Vec<String> {
+    let dates = whole(&life.dates, life.from, life.to);
+    // A year from before that is stored as its first day ends with its last one. An end that lies before its start
+    // isn't in force: `to` is another one then.
+    let closes = |dates: &Map<String, Value>, to: Bounds| {
+        let own = bounds(dates, "to") == Some(to);
+        let meant = own.then(|| calendars.meant(dates, "to")).flatten();
+        meant.unwrap_or(to).1
+    };
+    let (row_ends, life_ends) = (closes(&row.whole_dates(), row.to), closes(&dates, life.to));
     let who = |end: &str| match entered(&dates, end) {
         "" => named(&life.name).to_string(),
         date => format!("{} ({end} {date})", named(&life.name)),
@@ -756,12 +764,12 @@ fn outside(row: &Row, life: &Life) -> Vec<String> {
     let mut out = vec![];
     if starts && row.from.1 < life.from.0 {
         out.push(format!("This starts before {}", who("from")));
-    } else if ends && row.to.1 < life.from.0 {
+    } else if ends && row_ends < life.from.0 {
         out.push(format!("This ends before {}", who("from")));
     }
-    if starts && row.from.0 > life.to.1 {
+    if starts && row.from.0 > life_ends {
         out.push(format!("This starts after {}", who("to")));
-    } else if ends && row.to.0 > life.to.1 {
+    } else if ends && row.to.0 > life_ends {
         out.push(format!("This lasts longer than {}", who("to")));
     }
     out

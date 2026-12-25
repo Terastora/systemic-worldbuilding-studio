@@ -166,7 +166,7 @@ fn a_start_within_an_old_year_is_accepted_and_the_year_stays_as_it_was() {
 }
 
 #[test]
-fn words_that_could_not_be_read_are_read_when_they_are_saved_again() {
+fn typing_in_one_end_makes_no_unread_other_end_count() {
     let w = Old::new(("circa 400", 0), ("year 412", 412 * 365));
     w.db()
         .execute_batch(&format!(
@@ -175,12 +175,15 @@ fn words_that_could_not_be_read_are_read_when_they_are_saved_again() {
             i64::MIN
         ))
         .unwrap();
-    // The other end is typed, or only the same words come back.
-    assert_eq!(
-        w.types("circa 400", "year 413"),
-        [vec![], vec![] as Vec<String>]
+    // It is still said to be unread.
+    let hints = w.types("circa 400", "year 413");
+    assert!(
+        hints
+            .iter()
+            .all(|h| h.len() == 1 && h[0].contains("couldn't be read")),
+        "{hints:?}"
     );
-    let ends = [(395 * YEAR, 406 * YEAR - 1), (413 * YEAR, 414 * YEAR - 1)];
+    let ends = [(i64::MIN, i64::MIN), (413 * YEAR, 414 * YEAR - 1)];
     assert_eq!(w.ends(), [ends, ends]);
 }
 
@@ -256,6 +259,20 @@ fn an_upgrade_waits_until_nobody_else_has_the_universe_open() {
     assert_eq!(one::<String>(&db(&dir), "PRAGMA journal_mode"), "wal");
     // Open and current: any number may look, as before.
     let (_a, _b) = (Universe::open(&dir).unwrap(), Universe::open(&dir).unwrap());
+}
+
+/// Of several that open an old universe at once, one upgrades it; the others hear why not, in words.
+#[test]
+fn a_locked_universe_is_refused_in_words() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("u");
+    let other = old("odd-365", &dir);
+    other.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert_eq!(Universe::open(&dir).unwrap_err().to_string(), BUSY);
+    let mut session = Session::new(tmp.path().join("recent.json"));
+    let refused = session.open(&dir, &sws_core::NoopSink).unwrap_err();
+    assert_eq!(refused.to_string(), BUSY);
 }
 
 /// Run by the test below in a process of its own: has the universe open until its input ends.
@@ -493,4 +510,97 @@ fn the_same_words_in_another_calendar_are_another_date() {
     };
     w.u.update_entry("canon", &w.ada, &patch).unwrap();
     assert_eq!(w.ends()[0], [(500 * DAY, 600 * DAY - 1), to]);
+}
+
+/// Its dates stayed in days, which mean another time in a branch, where the parent's rows end at a second.
+#[test]
+fn a_record_with_damaged_dates_is_not_in_a_branch_and_harms_nothing_there() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    w.db()
+        .execute_batch(
+            "PRAGMA ignore_check_constraints = ON;
+             INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('alt', 'Alt', 'alternate', 'canon', 172800000);
+             UPDATE relationship SET valid_from_lo = 1825, valid_from_hi = 1825, valid_to_lo = 3285, valid_to_hi = 'zz';",
+        )
+        .unwrap();
+    let ties = |w: &Old| w.u.relationships("alt", &w.ada).map(|all| all.len());
+    assert_eq!(ties(&w).unwrap(), 0);
+    w.db()
+        .execute_batch("PRAGMA ignore_check_constraints = ON; UPDATE entity_version SET exists_from_hi = 'zz' WHERE dates_meta <> '{}'")
+        .unwrap();
+    assert!(w.u.entry("alt", &w.ada).unwrap().is_none());
+    // A branch point that is no number is named by the check.
+    let dir = w.tmp.path().join("u");
+    let named = || {
+        validate(&dir)
+            .unwrap()
+            .damage
+            .iter()
+            .any(|d| d.contains("timeline Soon"))
+    };
+    assert!(!named());
+    w.db().execute_batch("INSERT INTO timeline(id, name, kind, parent_id, diverges_at) VALUES ('soon', 'Soon', 'alternate', 'canon', 'soon')").unwrap();
+    assert!(named());
+}
+
+/// Side by side with an exact day an old "year 9" is all of that year, as an end too.
+#[test]
+fn an_old_end_year_closes_with_its_last_day_for_what_belongs_to_it() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    let must = "UPDATE relationship_type SET source_must_exist = 1";
+    w.db().execute_batch(must).unwrap();
+    let hints = |from: &str, to: &str| {
+        let patch = RelationshipPatch {
+            from: Some(from.into()),
+            to: Some(to.into()),
+            ..Default::default()
+        };
+        let tie =
+            w.u.update_relationship("canon", &w.ada, &w.tie, &patch)
+                .unwrap();
+        tie.problems
+            .into_iter()
+            .map(|p| p.message)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(hints("year 9 day 40", ""), [""; 0]);
+    assert_eq!(hints("year 7", "year 9 day 40"), [""; 0]);
+    assert_eq!(hints("year 10", ""), ["This starts after Ada (to year 9)"]);
+    assert_eq!(
+        hints("year 7", "year 10"),
+        ["This lasts longer than Ada (to year 9)"]
+    );
+    // An end before its start is not in force: nothing is outside it.
+    let dates = json!({"from": {"entered": "year 5"}, "to": {"entered": "year 2"}});
+    let patch = EntryPatch {
+        dates_meta: Some(dates.to_string()),
+        ..Default::default()
+    };
+    w.db().execute_batch("UPDATE entity_version SET dates_meta = '{}', exists_from_lo = -9223372036854775807 - 1, exists_from_hi = -9223372036854775807 - 1, exists_to_lo = 9223372036854775807, exists_to_hi = 9223372036854775807").unwrap();
+    w.u.update_entry("canon", &w.ada, &patch).unwrap();
+    assert_eq!(hints("year 6", "year 7"), [""; 0]);
+}
+
+/// The other way round: the relationship's own old end year reaches into the year its entry begins in.
+#[test]
+fn an_old_end_year_of_a_relationship_is_all_of_that_year() {
+    let w = Old::new(("year 5", 5 * 365), ("year 9", 9 * 365));
+    w.db()
+        .execute_batch("UPDATE relationship_type SET source_must_exist = 1; UPDATE relationship SET dates_meta = json_remove(dates_meta, '$.from'), valid_from_lo = -9223372036854775807 - 1, valid_from_hi = -9223372036854775807 - 1")
+        .unwrap();
+    let begins = |text: &str| {
+        let patch = EntryPatch {
+            dates_meta: Some(json!({"from": {"entered": text}}).to_string()),
+            ..Default::default()
+        };
+        w.u.update_entry("canon", &w.ada, &patch).unwrap();
+        let all = w.u.relationships("canon", &w.ada).unwrap();
+        all[0]
+            .problems
+            .iter()
+            .map(|p| p.message.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(begins("year 9 day 40"), [""; 0]);
+    assert_eq!(begins("year 10"), ["This ends before Ada (from year 10)"]);
 }

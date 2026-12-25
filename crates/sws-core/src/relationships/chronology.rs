@@ -158,6 +158,11 @@ fn tell(
     let both = start.zip(stop);
     let same = both.is_some_and(|(a, b)| a == b && !a.unsure);
     let backwards = both.is_some_and(|(a, b)| a.first > b.last);
+    // Known only as before a date, it was before the end too.
+    let begun = start.map(|start| match (start.first, stop.filter(|_| !backwards)) {
+        (i64::MIN, Some(stop)) => start.last.min(stop.last),
+        _ => start.at(),
+    });
     let single = same || (alone && to.is_none());
     let ends = [
         (from, MomentEnd::Begins, ranks[0]),
@@ -170,10 +175,12 @@ fn tell(
         let (mut day, last) = at.map_or((0, 0), |p| (p.at(), p.last));
         let mut rank = rank;
         // An end that may lie before its start stands after it all the same.
-        if let Some((start, _)) = both.filter(|_| end == MomentEnd::Ends && !backwards)
-            && day <= start.at()
-        {
-            (day, rank) = (start.at(), rank.max(AFTER_ITS_START));
+        match (end, begun) {
+            (MomentEnd::Begins, Some(begun)) => day = begun,
+            (MomentEnd::Ends, Some(begun)) if at.is_some() && !backwards && day <= begun => {
+                (day, rank) = (begun, rank.max(AFTER_ITS_START));
+            }
+            _ => {}
         }
         let name = blank.line.as_ref().map_or(&blank.label, |r| &r.other.name);
         let order = (at.is_none(), day, rank, last, name.to_lowercase());

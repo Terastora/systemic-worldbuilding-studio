@@ -32,7 +32,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const of = { timeline: "canon", id: "a", relationship: false, saves: 0 };
+const of = { timeline: "canon", id: "a", relationship: false, loads: 0 };
 function Two({ start = "", other = "" }: { start?: string; other?: string }) {
   const [value, setValue] = useState(start);
   return (
@@ -163,4 +163,62 @@ test("a date from before says how it counts and is read anew without other words
   expect(changes).toEqual(["anew"]);
   expect(box().value).toBe("year 961");
   expect(document.activeElement).toBe(box());
+});
+
+test("the panel comes into view when it appears and when it gets offers, not at every key", async () => {
+  const seen = vi.fn();
+  Element.prototype.scrollIntoView = function (at) {
+    seen((this as Element).className, at);
+  };
+  render(<Two />);
+  act(() => box().focus());
+  type("412");
+  await wait(300);
+  expect(seen.mock.calls).toEqual([["date-help", { block: "nearest" }]]);
+  type("year 5 day 3");
+  await wait(300);
+  expect(seen).toHaveBeenCalledTimes(1);
+  type("3 Frostfal 412");
+  await wait(300);
+  expect(seen).toHaveBeenCalledTimes(2);
+});
+
+test("Escape puts the line away first, and only then what is around it", async () => {
+  const around = vi.fn();
+  render(<div onKeyDown={around}><Two /></div>);
+  act(() => box().focus());
+  type("3 Frostfal 412");
+  await wait(300);
+  act(() => screen.getByRole("button", { name: "3 Frostfall 412" }).focus());
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(around).not.toHaveBeenCalled();
+  expect(shown()).toBe("");
+  expect(document.activeElement).toBe(box());
+  fireEvent.keyDown(box(), { key: "Escape" });
+  expect(around).toHaveBeenCalledTimes(1);
+  // Typing on brings it back.
+  type("412");
+  await wait(300);
+  expect(shown()).toBe("Some time in 412 AF");
+});
+
+test("offers for words that were changed since are gone at once", async () => {
+  render(<Two />);
+  act(() => box().focus());
+  type("3 Frostfal 412");
+  await wait(300);
+  expect(screen.getByRole("group")).toBeTruthy();
+  type("3 Frostfal 41");
+  expect(screen.queryByRole("group")).toBeNull();
+});
+
+test("a range pressed in the box of the end leaves the end there", async () => {
+  const both = vi.fn();
+  render(<DateBox of={of} end="to" value="412-415" input={{ "aria-label": "From" }} onChange={() => {}} onAnew={() => {}} onBoth={both} />);
+  act(() => box().focus());
+  await wait(0);
+  fireEvent.click(screen.getByRole("button", { name: "It lasted from 412 to 415" }));
+  // Also before the change comes back from outside.
+  expect(both).toHaveBeenCalledWith("412", "415");
+  expect(box().value).toBe("415");
 });

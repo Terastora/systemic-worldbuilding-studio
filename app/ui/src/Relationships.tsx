@@ -105,6 +105,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
   const entry = ed.draft!;
   const { editing, statuses } = ed;
   const [lines, setLines] = useState<Related[]>([]);
+  const [loads, setLoads] = useState(0);
   const [error, setError] = useState<string | null>(null);
   /** The line that is open for editing. */
   const [open, setOpen] = useState<string | null>(null);
@@ -138,7 +139,8 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
           setOpen(null);
         }
         // What is still being typed stands over what was stored.
-        setLines((r ?? []).map((l) => ({ ...l, ...ed.typed(l.id) })));
+        setLines((r ?? []).map((l) => ({ ...l, stored: l.metadata, ...ed.typed(l.id) })));
+        setLoads((n) => n + 1);
         // Opened from elsewhere before there were any lines: only now is there a box for the focus.
         if (latest.current.open && !latest.current.lines.length) want.current = "[data-first]";
         setError(null);
@@ -292,7 +294,7 @@ export default function Relationships({ timeline, ed, revision, canon, kinds, ty
             kind={kind}
             statuses={statuses}
             states={states}
-            of={{ timeline, id: r.id, relationship: true, saves: ed.saves }}
+            of={{ timeline, id: r.id, relationship: true, loads }}
             refusal={refused?.id === r.id ? refused.message : ed.refusal(r.id)}
             onChange={(patch) => change(r.id, patch)}
             onLeave={() => void ed.flush()}
