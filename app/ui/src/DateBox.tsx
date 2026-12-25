@@ -74,7 +74,7 @@ export default function DateBox({ of, field, end, value, onChange, onAnew, onBot
   ] : [];
   const full = look?.line ? (look.read ? look.line : id ? `${look.line} ${T.dates.kept}` : look.line) : "";
   // Left, it says only what the words don't.
-  const short = !look?.line ? "" : !look.read ? (id ? T.dates.onlyWords : look.line) : look.line.toLowerCase() === text.trim().toLowerCase() ? "" : look.line;
+  const short = !look?.line ? "" : !look.read ? (look.anew ? T.dates.notYet : id ? T.dates.onlyWords : look.line) : look.line.toLowerCase() === text.trim().toLowerCase() ? "" : look.line;
 
   const visible = open ? full : on ? "" : short;
 

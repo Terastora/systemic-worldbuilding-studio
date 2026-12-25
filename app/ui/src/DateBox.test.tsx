@@ -222,3 +222,10 @@ test("a range pressed in the box of the end leaves the end there", async () => {
   expect(both).toHaveBeenCalledWith("412", "415");
   expect(box().value).toBe("415");
 });
+
+test("left, words that could be read by now say that they don't count yet", async () => {
+  answers["circa 412"] = look("Doesn't count yet: it couldn't be read before", { read: false, anew: "Count it: about year 412" });
+  render(<Two start="circa 412" />);
+  await wait(0);
+  expect(shown()).toBe("Doesn't count yet");
+});
