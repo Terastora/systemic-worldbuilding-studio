@@ -36,23 +36,23 @@ export function Band({ onStep, onAsk, onBack }: { onStep: (at: ViewAt) => void; 
   return (
     <div className="band" role="region" aria-label={T.asOf.band}>
       <Clock size={17} aria-hidden="true" />
-      <strong>{T.asOf.world(view.words)}</strong>
+      <strong title={T.asOf.world(view.words)}><span className="wide">{T.asOf.world("")}</span>{view.words}</strong>
       {before && (
         <button type="button" aria-label={T.asOf.year(before.short)} onClick={() => onStep(before.at)}>
-          <ChevronLeft size={14} aria-hidden="true" /> {before.short}
+          <ChevronLeft size={14} aria-hidden="true" /><span className="year">{before.short}</span>
         </button>
       )}
       {after && (
         <button type="button" aria-label={T.asOf.year(after.short)} onClick={() => onStep(after.at)}>
-          {after.short} <ChevronRight size={14} aria-hidden="true" />
+          <span className="year">{after.short}</span><ChevronRight size={14} aria-hidden="true" />
         </button>
       )}
-      <button type="button" onClick={onAsk}>
-        <Pencil size={13} aria-hidden="true" /> {T.asOf.other}
+      <button type="button" aria-label={T.asOf.other} title={T.asOf.other} onClick={onAsk}>
+        <Pencil size={13} aria-hidden="true" /><span className="wide">{T.asOf.other}</span>
       </button>
       <span className="spacer" />
-      <button type="button" className="all" onClick={onBack}>
-        {T.asOf.back}
+      <button type="button" className="all" aria-label={T.asOf.back} onClick={onBack}>
+        {T.asOf.backShort}<span className="year">{T.asOf.backRest}</span>
       </button>
     </div>
   );

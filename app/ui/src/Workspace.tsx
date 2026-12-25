@@ -1170,7 +1170,7 @@ export default function Workspace({ universe, onClose }: { universe: UniverseInf
         </button>
         <span className="spacer" />
         <button type="button" className={`ghost clock${past ? " on" : ""}`} title={T.workspace.withKeys(T.asOf.see, shortcuts.asOf)} aria-label={past ? T.asOf.onPage(T.asOf.year(past.short), T.asOf.see) : T.asOf.see} onClick={() => setAskingDate(true)}>
-          <Clock size={15} aria-hidden="true" /> {past && <span>{T.asOf.year(past.short)}</span>}
+          <Clock size={15} aria-hidden="true" /> {past && <span className="label">{T.asOf.year(past.short)}</span>}
         </button>
         <label className="timeline">
           <History size={15} aria-hidden="true" />

@@ -784,6 +784,9 @@ export const T = {
     show: "Show",
     other: "Another date…",
     back: "Back to all of time",
+    /** The same in two parts: a narrow window shows only the first. */
+    backShort: "Back",
+    backRest: " to all of time",
     backSaid: "All of time is shown again.",
     leaves: (action: string, short: string) => `${action} (leaves ${short})`,
     perhaps: "perhaps",

@@ -70,7 +70,7 @@ function More({ of }: { of: string }) {
 }
 
 function Person({ r, how, told, children }: { r: Related; how: How; told?: string; children?: ReactNode }) {
-  const notes = [told, r.perhaps && T.asOf.perhaps, ...(how.note?.(r) ?? [])].filter(Boolean);
+  const notes = [[told, r.perhaps && T.asOf.perhaps].filter(Boolean).join(", "), ...(how.note?.(r) ?? [])].filter(Boolean);
   return (
     <li>
       {r.perhaps && <span className="hollow" aria-hidden="true" />}

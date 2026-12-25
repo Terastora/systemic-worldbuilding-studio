@@ -4872,6 +4872,11 @@ article .holder > .fact-box {
   margin: 0;
 }
 /* Names stand below each other, whether or not each has a picture. */
+/* Beside the first line of the name. */
+.people li > .hollow,
+.unsided li > .hollow {
+  margin-top: 0.5em;
+}
 .people ul:has(.seal) .linked:not(:has(.seal)) {
   padding-left: calc(20px + 0.4rem);
 }
@@ -5585,6 +5590,10 @@ article .holder > .fact-box {
   text-overflow: ellipsis;
 }
 .band button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: pre;
   background: transparent;
   border-color: transparent;
   color: var(--strong);
@@ -5595,6 +5604,7 @@ article .holder > .fact-box {
   background: var(--hover);
 }
 .band button.all {
+  gap: 0;
   border-color: currentColor;
   font-weight: 600;
 }
@@ -5612,11 +5622,24 @@ article .holder > .fact-box {
   .band strong {
     font-size: 15px;
   }
+  .band strong::first-letter {
+    text-transform: uppercase;
+  }
+  .band .wide {
+    display: none;
+  }
+}
+@media (max-width: 479px) {
+  .band > svg,
+  .band .year {
+    display: none;
+  }
 }
 .perhaps {
   color: var(--muted);
 }
 .hollow {
+  flex: none;
   display: inline-block;
   width: 9px;
   height: 9px;
