@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
 use crate::browse::BY_IDS;
-use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, crossed, unread, whole};
+use crate::dates::{Bounds, Calendars, OPEN_END, OPEN_START, bounds, crossed, unread, whole};
 use crate::entries::{json_object, refused};
 use crate::resolve::{Fact, resolved, resolved_from, versions};
 use crate::types::{Schema, bad};
@@ -709,9 +709,13 @@ fn not_allowed(kind: &RelationshipType, name: &str, type_name: &str) -> String {
 /// How a relationship certainly goes beyond the life of an entry. An open end isn't compared (KI-010).
 fn outside(row: &Row, life: &Life, calendars: &Calendars) -> Vec<String> {
     let dates = whole(&life.dates, life.from, life.to);
-    // A year from before that is stored as its first day ends with its last one.
-    let closes =
-        |dates: &Map<String, Value>, to: Bounds| calendars.meant(dates, "to").unwrap_or(to).1;
+    // A year from before that is stored as its first day ends with its last one. An end that lies before its start
+    // isn't in force: `to` is another one then.
+    let closes = |dates: &Map<String, Value>, to: Bounds| {
+        let own = bounds(dates, "to") == Some(to);
+        let meant = own.then(|| calendars.meant(dates, "to")).flatten();
+        meant.unwrap_or(to).1
+    };
     let (row_ends, life_ends) = (closes(&row.whole_dates(), row.to), closes(&dates, life.to));
     let who = |end: &str| match entered(&dates, end) {
         "" => named(&life.name).to_string(),

@@ -570,6 +570,15 @@ fn an_old_end_year_closes_with_its_last_day_for_what_belongs_to_it() {
         hints("year 7", "year 10"),
         ["This lasts longer than Ada (to year 9)"]
     );
+    // An end before its start is not in force: nothing is outside it.
+    let dates = json!({"from": {"entered": "year 5"}, "to": {"entered": "year 2"}});
+    let patch = EntryPatch {
+        dates_meta: Some(dates.to_string()),
+        ..Default::default()
+    };
+    w.db().execute_batch("UPDATE entity_version SET dates_meta = '{}', exists_from_lo = -9223372036854775807 - 1, exists_from_hi = -9223372036854775807 - 1, exists_to_lo = 9223372036854775807, exists_to_hi = 9223372036854775807").unwrap();
+    w.u.update_entry("canon", &w.ada, &patch).unwrap();
+    assert_eq!(hints("year 6", "year 7"), [""; 0]);
 }
 
 /// The other way round: the relationship's own old end year reaches into the year its entry begins in.
